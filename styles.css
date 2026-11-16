@@ -97,6 +97,9 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
   transform:rotate(45deg)
 }
 .privacy-popover strong{display:block;color:#dff5ec;font-weight:600;margin-bottom:3px}
+.privacy-popover ul{margin:4px 0 6px;padding-left:16px}
+.privacy-popover li{margin:2px 0}
+.privacy-verify{display:block;color:#8fc2ad}
 
 .btn{
   background:var(--panel-2);border:1px solid var(--rule);border-radius:var(--r);

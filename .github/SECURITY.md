@@ -30,8 +30,8 @@ Labels are escaped before Mermaid and XML output, Mermaid renders with
 `securityLevel: 'strict'` in the security suite, and hostile labels and
 attributes are covered by checked-in fixtures.
 
-Organisations embedding the app should add a Content Security Policy and serve
-it from a trusted location. See [docs/SECURITY.md](../docs/SECURITY.md#rendering-boundaries).
+Each page ships a Content Security Policy with `connect-src 'none'`, so the
+browser blocks any network request. See [docs/SECURITY.md](../docs/SECURITY.md#rendering-boundaries).
 
 ## Release verification
 

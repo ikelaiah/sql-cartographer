@@ -17,9 +17,20 @@ The runtime still handles untrusted text. Do not paste secrets into a shared
 screen, browser profile, or exported workspace without following your
 organisation's policy.
 
+## Verify
+
+- DevTools → **Network**: no requests while you paste, analyse or export.
+- Offline mode: every feature still works.
+- Third-party runtime code: only `vendor/mermaid/`, same origin.
+- Zero-host option: open a checksum-verified release archive from disk.
+
 ## Rendering boundaries
 
-- Mermaid rendering uses `securityLevel: 'strict'` in the security fixture.
+- Each page ships a Content Security Policy: `default-src 'none'`, scripts
+  from `'self'` only, `connect-src 'none'`, `form-action 'none'`,
+  `base-uri 'none'`, `object-src 'none'`. Inline styles are allowed for
+  Mermaid's SVG output.
+- Mermaid rendering uses `securityLevel: 'strict'`.
 - Labels are escaped before Mermaid and XML output.
 - Provenance metadata is encoded when it contains markup-sensitive characters.
 - Draw.io output is parsed as XML in tests and is not executed as HTML.
@@ -27,8 +38,8 @@ organisation's policy.
   event-handler, `javascript:`, and `foreignObject` payloads.
 
 The browser's own file and clipboard permissions remain outside SQL Cartographer's
-control. Organisations embedding the app should add an appropriate Content
-Security Policy and serve it from a trusted location.
+control. A `<meta>` CSP cannot set `frame-ancestors`; if you host the app,
+send that as an HTTP header if framing matters to you.
 
 ## Release verification
 

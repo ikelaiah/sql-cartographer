@@ -130,11 +130,46 @@ coverage; see [Accuracy](docs/ACCURACY.md).
 
 ## Privacy and security
 
-Runtime analysis is local-only. Nothing is submitted to SQL Cartographer. Browser
-storage is opt-in through **Save to this browser**; workspace export and
-clipboard actions are explicit. Mermaid uses strict rendering in the security
-suite, and hostile labels are escaped for diagram/XML output. Read the full
-[Security and privacy](docs/SECURITY.md) policy before using sensitive data.
+**Your SQL never leaves the browser tab.** SQL Cartographer is static files with
+no backend, so there is nothing to send it to.
+
+| Question | Answer |
+| --- | --- |
+| Does it connect to my database? | No. It reads SQL text you paste or import. It has no driver, connection string or credentials. |
+| Does it send SQL anywhere? | No. After the page loads it makes no network requests. Parsing, diagrams and exports run in the tab. |
+| What stops it from sending? | A Content Security Policy in `index.html` and `erd.html`: `default-src 'none'; script-src 'self'; connect-src 'none'; form-action 'none'`. The browser blocks network requests, form posts and scripts from any other origin, even if code tried. |
+| Third-party code? | Only Mermaid, vendored in `vendor/mermaid/` and served from the same origin. No CDN, fonts, analytics or trackers. |
+| Accounts, cookies, telemetry? | None. |
+| What is stored? | Nothing by default. **Save to this browser** writes a workspace to `localStorage` only when you click it. **Forget saved workspace** removes it. |
+| What can leave the tab? | Only what you click: copy, export, download. |
+| Who sees the page load? | The host (GitHub Pages, or your own server) logs a normal file request. It never sees your SQL. |
+
+### Verify it yourself
+
+1. Open DevTools (**F12**) → **Network**, reload, then clear the list.
+2. Paste or import SQL and explore. The list stays empty.
+3. Go offline (DevTools **Offline** or airplane mode). Everything still works.
+4. View source: the CSP `<meta>` tag is near the top of each page.
+5. Search the shipped code: `grep -rnE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon" index.html erd.html dist/src`
+   returns nothing.
+
+For zero contact with any host, download a release archive, check its
+SHA-256 against `.release/SHA256SUMS.txt`, and open `index.html` from disk.
+
+### Hostile input
+
+SQL is treated as untrusted. Labels are escaped before Mermaid and Draw.io XML
+output, Mermaid runs with `securityLevel: 'strict'`, and checked-in
+fixtures cover `<script>`, event-handler, `javascript:` and `foreignObject`
+payloads.
+
+### Limits
+
+- Browser extensions with page access can read any page, this one included.
+- Copied text and exported files are then governed by where you put them.
+- On a shared browser profile, use **Forget saved workspace** when done.
+
+Details: [Security and privacy](docs/SECURITY.md).
 
 ## Documentation
 

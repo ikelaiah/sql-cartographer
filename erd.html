@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SQL Cartographer — ERD</title>
 <link rel="stylesheet" href="styles.css">
@@ -23,10 +24,15 @@
       Local only
     </summary>
     <div class="privacy-popover">
-      <strong>Your DDL stays in this browser.</strong>
-      SQL Cartographer does not connect to a database, upload schema definitions, or
-      send anything to an API. Imported files remain in this tab and are
-      discarded when it closes.
+      <strong>Your DDL never leaves this browser tab.</strong>
+      <ul>
+        <li>No backend, database connection, account, cookies or telemetry.</li>
+        <li>No network requests after the page loads. Works offline.</li>
+        <li>Enforced by the browser: the page's security policy blocks all network connections.</li>
+        <li>Imported files stay in this tab and are discarded when it closes.</li>
+        <li>Data leaves only when you copy, export or download.</li>
+      </ul>
+      <span class="privacy-verify">Check it: DevTools (F12) &rarr; Network stays empty while you work.</span>
     </div>
   </details>
   <div class="top-actions">

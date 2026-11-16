@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SQL Cartographer — SQL logic visualiser</title>
 <link rel="stylesheet" href="styles.css">
@@ -23,12 +24,16 @@
       Local only
     </summary>
     <div class="privacy-popover">
-      <strong>Your SQL stays in this browser.</strong>
-      SQL Cartographer does not upload SQL, connect to a database, or send it to an API.
-      Imported files remain in this tab and are discarded when it closes.
-      Workspace persistence is opt-in: nothing is saved to this browser unless
-      you choose Save in the Workspace menu, and saved workspaces are local-only,
-      exportable, and clearable.
+      <strong>Your SQL never leaves this browser tab.</strong>
+      <ul>
+        <li>No backend, database connection, account, cookies or telemetry.</li>
+        <li>No network requests after the page loads. Works offline.</li>
+        <li>Enforced by the browser: the page's security policy blocks all network connections.</li>
+        <li>No third-party code from CDNs. Mermaid is bundled with the app.</li>
+        <li>Nothing is saved unless you choose <em>Save to this browser</em>; <em>Forget saved workspace</em> removes it.</li>
+        <li>Data leaves only when you copy, export or download.</li>
+      </ul>
+      <span class="privacy-verify">Check it: DevTools (F12) &rarr; Network stays empty while you work.</span>
     </div>
   </details>
   <div class="top-actions">
