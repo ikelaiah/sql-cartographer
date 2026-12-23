@@ -912,10 +912,12 @@
         return policy.large;
     }
     function schedule() {
-        if (updateLargeInputNotice())
-            return;
         if (scheduleTimer !== null)
             clearTimeout(scheduleTimer);
+        if (typeof window.erdQueryPanelInvalidate === 'function')
+            window.erdQueryPanelInvalidate();
+        if (updateLargeInputNotice())
+            return;
         scheduleTimer = setTimeout(render, 220);
     }
     var scheduleTimer = null;
@@ -947,17 +949,23 @@
         var done = function () { flash($('btn-erd-copy'), 'Copied'); };
         copyText(text, done);
     }
+    var evidenceTrigger = null;
     if (sql) {
         sql.value = '';
         sql.addEventListener('input', schedule);
         sql.addEventListener('scroll', function () { if (gutter)
             gutter.scrollTop = sql.scrollTop; });
         sql.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && evidenceTrigger) {
+                evidenceTrigger.focus();
+                evidenceTrigger = null;
+            }
             if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
                 event.preventDefault();
                 render();
             }
         });
+        sql.addEventListener('blur', function () { evidenceTrigger = null; });
     }
     lessonPickerAttach({
         inputId: 'erd-sql', menuId: 'guided-lesson-menu', dialogId: 'lesson-confirm',
@@ -1306,7 +1314,14 @@
             selectEntity(null);
     });
     if (typeof window.erdQueryPanelInit === 'function') {
-        window.erdQueryPanelInit({ focusEntity: function (id) {
+        window.erdQueryPanelInit({ showDeclaration: function (source, span, trigger) {
+                if (source !== result || sql.value !== source.text) {
+                    window.erdQueryPanelInvalidate();
+                    return;
+                }
+                diagnosticSelectSource(sql, gutter, span);
+                evidenceTrigger = trigger;
+            }, focusEntity: function (id) {
                 tab('diagram');
                 selectEntity(id);
                 var card = cardEls[id];

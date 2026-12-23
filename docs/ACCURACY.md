@@ -40,6 +40,27 @@ SQL into a resolved dependency.
   and in the generated SQL; SQL Cartographer states that it cannot verify them.
 - Unsupported or malformed regions are retained as source spans and reported.
 
+## Join Detective
+
+The [builder review](QUERY_BUILDER.md#join-detective) compares a selected
+expectation with the effective join plan. **Proven** applies only to a
+structural implication under the supplied keys. **Possible** describes a
+risk, never observed missing or duplicate records. **Unresolved** identifies
+missing or ambiguous evidence. **Unsupported** marks a boundary of the
+check. These labels are independent of parser confidence.
+
+For one parent with m matches, INNER returns m rows and LEFT returns
+max(1, m). Only a declared single-column key on the matching child column
+establishes the upper bound here. A filtered or expression index cannot
+establish unconditional uniqueness. When key coverage is uncertain, the
+review can still explain LEFT preservation while withholding the repetition
+bound. The shared integer subset does not model live enforcement, migration
+history, session settings or dialect-specific conversions.
+
+An omitted target column list can use the referenced primary key. An
+unreadable or incomplete pairing between declared tables is diagnosed and
+excluded from automatic join planning. Explicit CROSS JOIN remains opt-in.
+
 ## Fixture evidence
 
 The v3.2.2 release snapshot is [metrics-v3.2.2.json](metrics-v3.2.2.json). It covers

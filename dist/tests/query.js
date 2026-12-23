@@ -8,6 +8,7 @@
    After this suite runs, SQL_CARTOGRAPHER_QUERY_PASS and SQL_CARTOGRAPHER_QUERY_RESULT gate
    the golden suite (tests/tests.ts). */
 (function () {
+    var _a, _b, _c;
     var results = [];
     function record(name, pass, detail) {
         results.push({ name: name, pass: pass, detail: pass ? '' : detail });
@@ -17,6 +18,22 @@
             return entity.id === id.toUpperCase();
         })[0] || null;
     }
+    var pairPicks = [{ entityId: 'P', column: 'id' }, { entityId: 'C', column: 'id' }];
+    function pairDDL(pk, ref) {
+        return 'CREATE TABLE P(id INT NOT NULL ' + pk + ', code INT);' +
+            'CREATE TABLE C(id INT NOT NULL PRIMARY KEY,pid INT NOT NULL REFERENCES P' + ref + ',active INT);';
+    }
+    [pairDDL('', ''), pairDDL('PRIMARY KEY', '(id,code)'), pairDDL('PRIMARY KEY', '()'),
+        pairDDL('PRIMARY KEY', '(missing)'), pairDDL('PRIMARY KEY', '(id,)')].forEach(function (ddl) {
+        var broken = parseSchema(ddl);
+        var disconnected = planFor(broken, pairPicks);
+        record('incomplete FK stays disconnected: ' + ddl, broken.diagnostics.length > 0 && !disconnected.joins.length && disconnected.problems.length === 1 &&
+            !sqlFor(broken, pairPicks).includes(' JOIN '), disconnected);
+    });
+    var implicit = planFor(parseSchema(pairDDL('PRIMARY KEY', '')), pairPicks);
+    record('omitted target list uses the single declared PK', queryPlanSQL(implicit, { comments: false, dialect: 'tsql' }).includes('ON p.[id] = c.[pid]'), implicit);
+    implicit.joins[0].rightColumns.push('code');
+    record('emitter rejects unmatched column lists even for a malformed plan', queryPlanSQL(implicit, { comments: false, dialect: 'tsql' }) === '', implicit);
     function sqlFor(result, selections, extra) {
         var input = { result: result, selections: selections };
         if (extra)
@@ -34,6 +51,79 @@
             });
         return queryBuildPlan(input);
     }
+    var plainRows = { distinct: false, rowLimit: 0, grouped: false };
+    var directDDL = pairDDL('PRIMARY KEY', '(id)');
+    var exactIndex = 'CREATE UNIQUE INDEX ux ON C(pid)';
+    var profiles = ['tsql', 'db2', 'postgres', 'sqlite'];
+    profiles.forEach(function (profile) {
+        [false, true].forEach(function (unique) {
+            var ddl = directDDL + (unique ? exactIndex : '');
+            if (profile === 'sqlite')
+                ddl = ddl.replace(/\bINT\b/g, 'INTEGER');
+            if (profile === 'db2')
+                ddl = ddl.replace('NOT NULL REFERENCES', 'NOT NULL CONSTRAINT parent_ref REFERENCES');
+            if (profile === 'postgres')
+                ddl = ddl.toLowerCase();
+            var data = parseSchema(ddl);
+            [false, true].forEach(function (inner) {
+                var selected = planFor(data, pairPicks, { policy: inner ? 'strict' : 'preserve' });
+                var options = { dialect: profile, comments: true };
+                var before = queryPlanSQL(selected, options);
+                ['exactly', 'at-most'].forEach(function (intent) {
+                    var check = reviewJoin(data, selected, intent, plainRows);
+                    var inclusion = check.findings[0], repetition = check.findings[1];
+                    record('row review ' + [profile, unique, inner, intent].join(' / '), check.findings.length === 2 && inclusion.rule === 'inclusion' &&
+                        inclusion.state === (inner ? 'possible' : 'proven') && inclusion.warning === (inner && intent === 'exactly') &&
+                        repetition.rule === 'repetition' && repetition.state === (unique ? 'proven' : 'possible') &&
+                        repetition.warning === !unique && check.evidence.length === (unique ? 3 : 2) &&
+                        /REFERENCES P\(id\)/i.test(ddl.slice(check.evidence[0].span.start, check.evidence[0].span.end)) &&
+                        JSON.stringify(check) === JSON.stringify(reviewJoin(data, selected, intent, plainRows)) &&
+                        queryPlanSQL(selected, options) === before, check);
+                });
+            });
+        });
+    });
+    var pairSchema = parseSchema(directDDL);
+    var pairPlan = planFor(pairSchema, pairPicks);
+    record('no intent produces no claim', !reviewJoin(pairSchema, pairPlan, '', plainRows).findings.length);
+    function refused(label, data, selected, options = plainRows) {
+        var r = reviewJoin(data, selected, 'exactly', options);
+        record('row review declines ' + label, !!r.message && !r.findings.length &&
+            (r.state === 'unsupported' || r.state === 'unresolved'), r);
+    }
+    refused('reverse direction', pairSchema, planFor(pairSchema, pairPicks.slice().reverse()));
+    refused('unprojected key', pairSchema, planFor(pairSchema, [{ entityId: 'P', column: 'code' }, pairPicks[1]]));
+    refused('distinct', pairSchema, pairPlan, Object.assign(Object.assign({}, plainRows), { distinct: true }));
+    refused('aggregate', pairSchema, pairPlan, Object.assign(Object.assign({}, plainRows), { grouped: true }));
+    refused('row limit', pairSchema, pairPlan, Object.assign(Object.assign({}, plainRows), { rowLimit: 5 }));
+    var heuristicSchema = parseSchema(directDDL.replace('TABLE P', 'TABLE dbo.P'));
+    var nameMatch = planFor(heuristicSchema, [{ entityId: 'DBO.P', column: 'id' }, pairPicks[1]]);
+    refused('heuristic target', heuristicSchema, nameMatch);
+    var missingPair = planFor(pairSchema, pairPicks);
+    missingPair.joins[0].leftColumns = [];
+    refused('missing join pair', pairSchema, missingPair);
+    var keyOnChild = parseSchema(directDDL.replace('pid INT NOT NULL', 'pid INT NOT NULL UNIQUE'));
+    var bounded = reviewJoin(keyOnChild, planFor(keyOnChild, pairPicks), 'exactly', plainRows);
+    var keySpan = (_a = bounded.evidence[2]) === null || _a === void 0 ? void 0 : _a.span;
+    record('inline UNIQUE proof points at the exact declaration', !!keySpan && keyOnChild.text.slice(keySpan.start, keySpan.end) === 'UNIQUE' &&
+        ((_b = bounded.findings[1]) === null || _b === void 0 ? void 0 : _b.state) === 'proven', bounded);
+    [directDDL.replace('pid INT NOT NULL', 'pid INT'), directDDL.replace('id INT NOT NULL', 'id INT'),
+        directDDL.replace('pid INT', 'pid VARCHAR(10)'),
+        directDDL.replace('NOT NULL PRIMARY KEY, code INT', 'NOT NULL, code INT, PRIMARY KEY(id,code)')
+            .replace('pid INT NOT NULL REFERENCES P(id),active INT', 'pid INT NOT NULL,active INT, FOREIGN KEY(pid,active) REFERENCES P(id,code)')].forEach(function (ddl) {
+        var data = parseSchema(ddl);
+        refused(ddl, data, planFor(data, pairPicks));
+    });
+    var compound = parseSchema(directDDL + 'CREATE UNIQUE INDEX ux ON C(pid,active);');
+    var repeated = reviewJoin(compound, planFor(compound, pairPicks), 'exactly', plainRows);
+    record('composite uniqueness does not bound one part', (_c = repeated.findings[1]) === null || _c === void 0 ? void 0 : _c.warning, repeated);
+    [exactIndex + ' WHERE active=1', 'CREATE UNIQUE INDEX ux ON C((pid+1))',
+        'ALTER TABLE C DROP CONSTRAINT uq'].forEach(function (index) {
+        var _a, _b;
+        var partial = parseSchema(directDDL + index);
+        var result = reviewJoin(partial, planFor(partial, pairPicks), 'exactly', plainRows);
+        record('incomplete child evidence preserves only LEFT inclusion ' + index, ((_a = result.findings[0]) === null || _a === void 0 ? void 0 : _a.state) === 'proven' && ((_b = result.findings[1]) === null || _b === void 0 ? void 0 : _b.state) === 'unsupported', result);
+    });
     var DDL = [
         'CREATE TABLE dbo.Customer (',
         '  CustomerId INT PRIMARY KEY,',
@@ -182,6 +272,7 @@
             { entityId: 'DBO.PRODUCT', column: 'Sku' },
             { entityId: 'DBO.CUSTOMER', column: 'Email' }
         ]);
+        refused('bridge', schema, bridge);
         record('v2.4.0 bridge tables are joined but never selected', bridge.joins.length === 3 &&
             bridge.bridges.join(',') === 'DBO.ORDERHEADER' &&
             bridge.joins[1].bridge === true &&
@@ -286,6 +377,7 @@
                 { id: 'm1', leftId: 'DBO.AUDITLOG', leftColumn: 'EntityId',
                     rightId: 'DBO.CUSTOMER', rightColumn: 'CustomerId' }
             ] });
+        refused('taught path', schema, taught);
         record('v2.4.0 a taught join resolves the orphan and is labelled not declared', taught.problems.length === 0 &&
             taught.joins[0].kind === 'manual' &&
             taught.joins[0].joinType === 'inner' &&
@@ -312,6 +404,7 @@
             { entityId: 'DBO.CUSTOMER', column: 'Email' },
             { entityId: 'DBO.AUDITLOG', column: 'EntityName' }
         ], { cross: ['DBO.AUDITLOG'] });
+        refused('explicit cross', schema, cross);
         record('v2.4.0 CROSS JOIN is an explicit opt-in and never overrides a declared path', cross.joins.length === 1 && cross.joins[0].kind === 'cross' &&
             sqlFor(schema, [
                 { entityId: 'DBO.CUSTOMER', column: 'Email' },
@@ -505,6 +598,7 @@
                 selfColumns: ['DisplayName'] }
         ];
         var selfPlan = planFor(schema, selfSelections, { manual: selfManual });
+        refused('self join', schema, selfPlan);
         var selfSql = queryPlanSQL(selfPlan, { dialect: 'tsql', comments: false });
         record('v2.4.0 self joins add a second aliased copy and route copy columns', selfPlan.joins.length === 1 && selfPlan.joins[0].selfJoin === true &&
             selfPlan.joins[0].copyColumns.join(',') === 'DisplayName' &&

@@ -205,6 +205,17 @@
           <div class="qb-picks" id="qb-picks"></div>
           <p class="qb-status" id="qb-status" role="status" aria-live="polite"></p>
           <pre id="qb-sql-out"></pre>
+          <details id="qb-review" hidden>
+            <summary>Join Detective <span>Check result rows</span></summary>
+            <label id="qb-review-choice">Expected rows per <strong id="qb-review-key"></strong>
+              <select id="qb-expectation">
+                <option value="">Choose an expectation</option>
+                <option value="exactly">Exactly one for every key</option>
+                <option value="at-most">At most one per key</option>
+              </select>
+            </label>
+            <div id="qb-review-result" aria-live="polite"></div>
+          </details>
           <div class="qb-plan-body" id="qb-plan-body"></div>
           <input type="file" id="qb-query-file" accept=".json,application/json" hidden>
         </div>
@@ -237,6 +248,7 @@
 <script src="dist/src/schema.js"></script>
 <script src="dist/src/erd.js"></script>
 <script src="dist/src/query.js"></script>
+<script src="dist/src/analysis/join-review.js"></script>
 <script src="dist/src/query-store.js"></script>
 <script src="dist/src/token-utils.js"></script>
 <script src="dist/src/workspace.js"></script>

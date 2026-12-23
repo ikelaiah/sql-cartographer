@@ -38,6 +38,7 @@ try {
   }
   const required = ["index.html", "erd.html", "styles.css", "README.txt",
     "dist/src/app.js", "dist/src/schema.js", "dist/src/erd.js",
+    "dist/src/analysis/join-review.js",
     "dist/src/analysis/confidence.js", "dist/src/ui/large-input.js",
     "dist/src/ui/splitter.js", "dist/src/ui/erd-page.js",
     "vendor/mermaid/mermaid.min.js"];

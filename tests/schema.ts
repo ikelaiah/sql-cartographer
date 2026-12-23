@@ -149,6 +149,14 @@
     record('v2.1.0 DDL parsing is deterministic',false,String(err&&err.stack||err));
   }
 
+  var filtered=parseSchema('CREATE TABLE P(id INT PRIMARY KEY);'+
+    'CREATE TABLE C(pid INT REFERENCES P(id),active INT);'+
+    'CREATE UNIQUE INDEX ux ON C(pid) WHERE active=1;');
+  record('filtered uniqueness cannot prove a one-to-one relationship',
+    filtered.relationships.length===1&&!filtered.relationships[0].unique&&
+      !filtered.entities[1].columns[0].unique&&
+      filtered.diagnostics.some(function(d){return d.code==='schema_limited_unique_index';}),filtered);
+
   /* ---- PostgreSQL: quoting, serial/identity, generated, unique index ---- */
   try{
     var p=parseSchema(PGSQL);

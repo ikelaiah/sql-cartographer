@@ -75,6 +75,7 @@ type DiagnosticCode =
   | 'schema_duplicate_entity'
   | 'schema_duplicate_column'
   | 'schema_unparsed_statement'
+  | 'schema_limited_unique_index'
   | 'schema_ignored_statement'
   | 'schema_columns_unknown'
   | 'schema_alter_unknown_table'
@@ -1006,7 +1007,13 @@ type SchemaKeyKind = 'pk' | 'unique' | 'fk';
 type SchemaLinkResolution = 'exact' | 'heuristic' | 'opaque';
 type SchemaCardinality = 'one-to-one' | 'one-to-many';
 
+interface ErdQueryPanelOptions {
+  focusEntity?: (id: string) => void;
+  showDeclaration?: (schema: SchemaResult, span: SourceSpan, trigger: HTMLElement) => void;
+}
+
 interface SchemaColumn {
+  explicitNotNull?: boolean;
   name: string;
   type: string;
   nullable: boolean;
@@ -1039,6 +1046,8 @@ interface SchemaKey {
 }
 
 interface SchemaEntity {
+  /* Constraints outside the row review subset cannot justify a match bound. */
+  reviewLimit?: SourceSpan;
   id: string;
   name: string;
   schema: string | null;
@@ -1492,7 +1501,8 @@ interface Window {
   SQL_CARTOGRAPHER_SECURITY_RESULT?: {passed: number; total: number};
   SQL_CARTOGRAPHER_SECURITY_DETAIL?: Array<{name: string; pass: boolean; detail?: unknown}>;
   /* v2.4.0 ERD query-builder panel (src/ui/erd-query.ts), mounted on erd.html. */
-  erdQueryPanelInit(options?: {focusEntity?: (id: string) => void}): void;
+  erdQueryPanelInit(options?: ErdQueryPanelOptions): void;
+  erdQueryPanelInvalidate(): void;
   erdQueryPanelSetSchema(result: SchemaResult): void;
   erdQueryPanelState(): ErdQueryDecoration;
   erdQueryPanelDecorate(): void;

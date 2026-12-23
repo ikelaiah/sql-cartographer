@@ -46,6 +46,41 @@
   var aggregates: Record<string, QueryAggregateFn>={};
   var plan: QueryPlan | null=null;
   var focusEntity: ((id: string) => void) | null=null;
+  var reviewEl=$('qb-review') as HTMLDetailsElement;
+  var expectationEl=$('qb-expectation') as HTMLSelectElement;
+  var reviewResult=$('qb-review-result') as HTMLElement;
+  var review: JoinReview | null=null;
+  var reviewKey='';
+  var stale=false;
+
+  function resetReview(): void {
+    expectationEl.value='';
+    reviewKey='';
+    review=null;
+  }
+
+  function renderReview(): void {
+    review=null;
+    reviewResult.textContent='';
+    reviewEl.hidden=!active||!plan||!plan.fromId;
+    $('qb-review-choice').hidden=true;
+    if(reviewEl.hidden||!plan||!schema) return;
+    if(stale){
+      reviewResult.textContent='DDL changed. Refresh the diagram to check this join.';
+      return;
+    }
+    if(!reviewEl.open) return;
+    var options={distinct:distinct,rowLimit:rowLimit,grouped:hasAggregates()};
+    review=reviewJoin(schema,plan,expectationEl.value as RowExpectation,options);
+    if(reviewKey!==review.key&&expectationEl.value){
+      expectationEl.value='';
+      review=reviewJoin(schema,plan,'',options);
+    }
+    reviewKey=review.key||'';
+    $('qb-review-key').textContent=reviewKey;
+    $('qb-review-choice').hidden=!review.joinType;
+    reviewResult.appendChild(qbViewReview(review));
+  }
   var manualSeq=0;
 
   function keyOf(entityId: string, column: string): string {
@@ -167,6 +202,7 @@
       delete cross[entityId];
     }
     if(!on){
+      if(reviewKey&&graph&&reviewKey===graph.nodes[entityId]?.name+'.'+column) resetReview();
       sorts=sorts.filter(function(sort){
         return !(sort.entityId===entityId&&
           schemaNormColumn(sort.column)===schemaNormColumn(column));
@@ -292,7 +328,7 @@
       aggTip.textContent='Aggregates collapse grouped rows; SUM and AVG over a one-to-many join can multiply unless the detail rows are pre-aggregated.';
       planEl.appendChild(aggTip);
     }
-    if(!distinct&&plan.warnings.some(function(warning){
+    if(!reviewEl.open&&!distinct&&plan.warnings.some(function(warning){
       return warning.indexOf('repeat rows')>=0;
     })){
       var tip=document.createElement('p');
@@ -368,6 +404,7 @@
     }):null;
     renderSummary();
     renderChips();
+    renderReview();
     renderPlanBody();
     renderSql();
     renderCount();
@@ -569,6 +606,7 @@
 
   /* Restoring never blocks: stale references are pruned and reported. */
   function applySavedState(state: ErdQuerySavedState): void {
+    resetReview();
     picks=state.selections.map(function(entry){
       return {entityId:entry.entityId,column:entry.column};
     });
@@ -712,6 +750,8 @@
 
   /* ===== schema changes ===== */
   function setSchema(result: SchemaResult): void {
+    stale=false;
+    if(schema&&schema.text!==result?.text) resetReview();
     schema=result||null;
     if(!schema){
       graph=null;
@@ -782,6 +822,7 @@
   }
 
   function beginDrag(event: PointerEvent): void {
+    if(getComputedStyle(floatEl).position==='static') return;
     if(event.button!==0) return;
     var target=event.target as HTMLElement;
     if(target&&target.closest&&target.closest('button')) return;
@@ -887,8 +928,20 @@
     });
   }
 
-  function init(options?: {focusEntity?: (id: string) => void}): void {
-    focusEntity=(options&&options.focusEntity)||null;
+  function init(options: ErdQueryPanelOptions={}): void {
+    reviewEl.addEventListener('toggle',function(){
+      renderReview();
+      renderPlanBody();
+    });
+    expectationEl.addEventListener('change',renderReview);
+    reviewResult.addEventListener('click',function(event){
+      var trigger=event.target as HTMLElement;
+      var index=trigger.getAttribute('data-evidence');
+      if(index===null||!schema||!review||stale) return;
+      var item=review.evidence[Number(index)];
+      if(item&&options.showDeclaration) options.showDeclaration(schema,item.span,trigger);
+    });
+    focusEntity=options.focusEntity||null;
     toggleBtn.addEventListener('click',function(){ setActive(!active); });
     if(closeBtn) closeBtn.addEventListener('click',function(){ setActive(false); });
     if(collapseBtn) collapseBtn.addEventListener('click',function(){
@@ -948,6 +1001,7 @@
       queryFileInput.value='';
     });
     if(clearBtn) clearBtn.addEventListener('click',function(){
+      resetReview();
       picks=[]; manual=[]; cross={}; excluded={};
       joinTypes={}; pathChoices={}; drafts={}; sorts=[]; aggregates={};
       refresh();
@@ -1016,6 +1070,8 @@
         var joinId=target.getAttribute('data-join');
         if(joinId) joinTypes[joinId]=target.value as QueryJoinType;
         refresh();
+        var replacement=planEl.querySelector('[data-role="join-type"]');
+        if(reviewEl.open&&replacement&&plan&&plan.joins.length===1) replacement.focus({preventScroll:true});
         return;
       }
       if(role==='path-choice'){
@@ -1092,6 +1148,10 @@
 
   window.erdQueryPanelInit=init;
   window.erdQueryPanelSetSchema=setSchema;
+  window.erdQueryPanelInvalidate=function(){
+    stale=true;
+    renderReview();
+  };
   window.erdQueryPanelState=state;
   window.erdQueryPanelDecorate=decorate;
   window.erdQueryPanelTogglePick=togglePick;
