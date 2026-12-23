@@ -779,8 +779,8 @@
         ?inPlan
         :(!active||rel.fromId===selectedId||rel.toId===selectedId);
       var dash=rel.resolution==='exact'?'':(rel.resolution==='heuristic'?'7 4':'2 4');
-      var color=rel.resolution==='opaque'?'#e4645e':
-        (rel.resolution==='heuristic'?'#e8a33d':'#7ea6e0');
+      var color=rel.resolution==='opaque'?'var(--coral)':
+        (rel.resolution==='heuristic'?'var(--marigold)':'var(--steel)');
       var bundle=bundleCounts[rel.fromId]||0;
       bundleCounts[rel.fromId]=bundle+1;
       var stagger=(bundle%6)*6;
@@ -823,7 +823,7 @@
           (rel.fromColumns.join(',')||'PK'));
         var mid=svgEl('text',{x:midAt.x,y:midAt.y,fill:color,'font-size':10,
           'font-family':'ui-monospace,Consolas,monospace',
-          stroke:'#101b23','stroke-width':3,'paint-order':'stroke',
+          stroke:'var(--canvas)','stroke-width':3,'paint-order':'stroke',
           'text-anchor':'middle','dominant-baseline':'middle'});
         mid.textContent=label;
         overlay.appendChild(mid);
@@ -836,7 +836,7 @@
       if(ring){
         overlay.appendChild(svgEl('rect',{x:ring.left-5,y:ring.top-5,
           width:ring.right-ring.left+10,height:ring.bottom-ring.top+10,rx:6,
-          fill:'none',stroke:'#e8a33d','stroke-width':2,'stroke-dasharray':'7 5'}));
+          fill:'none',stroke:'var(--marigold)','stroke-width':2,'stroke-dasharray':'7 5'}));
       }
     }
     /* Tables the declared graph cannot reach get a coral ring that matches
@@ -848,7 +848,7 @@
         overlay.appendChild(svgEl('rect',{x:problemRing.left-5,y:problemRing.top-5,
           width:problemRing.right-problemRing.left+10,
           height:problemRing.bottom-problemRing.top+10,rx:6,
-          fill:'none',stroke:'#e4645e','stroke-width':2,'stroke-dasharray':'6 4'}));
+          fill:'none',stroke:'var(--coral)','stroke-width':2,'stroke-dasharray':'6 4'}));
       });
     }
   }
