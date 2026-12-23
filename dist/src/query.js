@@ -676,14 +676,14 @@ function queryJoinCondition(join, dialect, aliasOf) {
     if (join.predicate)
         return join.predicate;
     var parts = [];
-    var count = Math.min(join.leftColumns.length, join.rightColumns.length);
+    var count = join.leftColumns.length;
     for (var i = 0; i < count; i++) {
         parts.push(aliasOf(join.attachToId) + '.' +
             queryQuoteIdent(join.leftColumns[i], dialect) + ' = ' +
             aliasOf(join.entityId) + '.' +
             queryQuoteIdent(join.rightColumns[i], dialect));
     }
-    return parts.join(' AND ') || '1 = 1';
+    return parts.join(' AND ');
 }
 /* ===== aggregates (v2.6.0) =====
    Picked columns can render inside an aggregate function; every remaining
@@ -705,6 +705,11 @@ function queryAggregateAlias(fn, tableAlias, column) {
 }
 function queryPlanSQL(plan, options) {
     if (!plan || !plan.fromId)
+        return '';
+    if (plan.joins.some(function (join) {
+        return join.joinType !== 'cross' && !join.predicate &&
+            (!join.leftColumns.length || join.leftColumns.length !== join.rightColumns.length);
+    }))
         return '';
     var dialect = options && options.dialect ? options.dialect : 'tsql';
     var withComments = !options || options.comments !== false;

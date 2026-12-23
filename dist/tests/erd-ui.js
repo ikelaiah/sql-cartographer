@@ -411,6 +411,58 @@
                 /Customer|OrderHeader|OrderLine/.test(get('erd-sql').value) &&
                 get('erd-tables').textContent === '3', { tables: get('erd-tables').textContent, source: get('erd-sql').value.slice(0, 100),
                 dialogOpen: lessonDialog.open, panelHidden: get('guided-lesson-panel').hidden });
+            get('btn-qb-clear').click();
+            if (get('qb-distinct').checked)
+                get('qb-distinct').click();
+            get('qb-limit').value = '0';
+            get('qb-limit').dispatchEvent(new Event('change'));
+            pick('DBO.CUSTOMER', 'CustomerId');
+            pick('DBO.ORDERHEADER', 'OrderId');
+            var beforeReview = sql();
+            var review = get('qb-review'), expectation = get('qb-expectation');
+            review.open = true;
+            await until(function () { return !get('qb-review-choice').hidden; }, POLL_TIMEOUT_MS);
+            function expectRows(value) {
+                expectation.value = value;
+                expectation.dispatchEvent(new Event('change'));
+            }
+            function riskCount() { return review.querySelectorAll('.risk').length; }
+            record('row review starts without a business expectation', !expectation.value && !riskCount() && beforeReview.includes('LEFT JOIN'), beforeReview);
+            expectRows('exactly');
+            record('reviewing LEFT preserves SQL, flags repetition and replaces the DISTINCT tip', sql() === beforeReview && riskCount() === 1 && !!review.querySelector('[data-rule="repetition"].risk') &&
+                !d.querySelector('[data-action="set-distinct"]'), review.textContent);
+            var joinSelector = get('qb-plan-body').querySelector('[data-role="join-type"]');
+            joinSelector.value = 'inner';
+            joinSelector.dispatchEvent(new Event('change', { bubbles: true }));
+            record('INNER exposes loss and repetition', riskCount() === 2, review.textContent);
+            expectRows('at-most');
+            record('at most allows loss but still flags repetition', riskCount() === 1 &&
+                !!review.querySelector('[data-rule="repetition"].risk'), review.textContent);
+            var sourceButton = review.querySelector('[data-evidence="0"]');
+            sourceButton.click();
+            var editor = get('erd-sql');
+            record('join evidence selects the declared FK in the DDL', editor.value.slice(editor.selectionStart, editor.selectionEnd).includes('FK_Order_Customer'));
+            editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            record('Escape returns to the evidence button', d.activeElement === sourceButton);
+            get('qb-distinct').click();
+            record('distinct withholds the row assessment', !riskCount() && review.textContent.includes('Outside this check'));
+            get('qb-distinct').click();
+            get('btn-qb-save').click();
+            get('btn-qb-restore').click();
+            record('saved query does not restore row intent', !expectation.value && !riskCount());
+            get('btn-qb-forget').click();
+            expectRows('exactly');
+            frame.style.width = '720px';
+            var builderBounds = get('qb-float').getBoundingClientRect();
+            var diagramBounds = get('erd-canvas').getBoundingClientRect();
+            record('narrow builder keeps diagram picks reachable above the review', builderBounds.top >= diagramBounds.bottom && diagramBounds.height > 0 &&
+                review.scrollWidth <= review.clientWidth);
+            frame.style.width = '1280px';
+            editor.value += ' '.repeat(100001);
+            editor.dispatchEvent(new Event('input'));
+            record('paused large input immediately invalidates join evidence', !review.querySelector('[data-evidence]') && !riskCount() && review.textContent.includes('Refresh'));
+            get('btn-qb-clear').click();
+            record('clearing the builder resets review state', !expectation.value && review.hidden);
             var longEntityName = 'dbo.BillingAdjustmentAwaitingFinanceApproval';
             get('erd-sql').value = 'CREATE TABLE ' + longEntityName + ' (Id INT PRIMARY KEY);';
             get('btn-erd-draw').click();

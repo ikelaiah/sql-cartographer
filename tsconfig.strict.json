@@ -9,6 +9,7 @@
   "files": [
     "src/types.d.ts",
     "src/analysis/confidence.ts",
+    "src/analysis/join-review.ts",
     "src/ui/large-input.ts",
     "src/ui/flow-diagram.ts",
     "src/ui/diagnostics.ts",

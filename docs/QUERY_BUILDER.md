@@ -16,6 +16,7 @@ decision records are
   - [Bridge tables](#bridge-tables)
   - [When two paths tie](#when-two-paths-tie)
 - [Join direction and row policy](#join-direction-and-row-policy)
+- [Join Detective](#join-detective)
 - [Unjoinable picks](#unjoinable-picks)
 - [Self joins](#self-joins)
 - [SQL emission](#sql-emission)
@@ -111,6 +112,42 @@ default:
 INNER/LEFT switch. Every card also carries a sentence explaining the direction,
 optionality, and whether the join can repeat rows. A one-to-many traversal adds
 a plan warning; when it does, a tip offers `DISTINCT`.
+
+## Join Detective
+
+To try the check, load **Guided lessons → Understand a schema join** in ERD.
+Open **Query builder**. Pick `Customer.CustomerId` first and then
+`OrderHeader.OrderId`. Expand **Join Detective** below the SQL preview.
+The first pick sets the base table. Its projected primary key identifies the
+rows to check. Choose an expectation.
+
+- **Exactly one for every key** warns if a base row may disappear or repeat.
+- **At most one per key** allows missing rows and warns about repetition.
+
+The default LEFT join keeps customers with no orders. Two orders can still
+produce two rows for one customer. Switch the existing join selector to INNER
+and customers with no orders can disappear. A unique key on the child join
+column would limit matches to one without requiring a match.
+
+Use **Show relationship**, **Show primary key** or **Show child key** to
+select the supporting DDL. Press Escape in the editor to return. DDL edits
+invalidate old evidence immediately. For large inputs, press Refresh.
+The expectation stays out of saved queries, exports and generated SQL.
+
+The check covers one direct, exactly resolved parent-to-child LEFT or INNER
+join between declared tables. Project the parent's single-column primary key.
+Both join columns must explicitly declare `INT` or `INTEGER` and `NOT NULL`.
+Sorting and comments are fine. Remove DISTINCT, aggregates and row limits to
+check detail rows. Bridges, self joins, taught predicates, CROSS joins,
+composite pairs and uncertain bindings receive an explanation instead.
+The builder remains available for those plans.
+
+The check assumes the declared constraints hold. It does not inspect data or
+execute SQL. See [the accuracy limits](ACCURACY.md#join-detective).
+
+At narrow widths and high zoom, the builder docks below the diagram so that
+the column checkboxes remain reachable. Dragging and resizing are available
+when the builder floats.
 
 ## Unjoinable picks
 

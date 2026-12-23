@@ -157,10 +157,10 @@ function schemaParseReference(toks, i) {
     var j = id.next;
     if (toks[j] && toks[j].v === '(') {
         var parsed = schemaParseColumns(toks, j);
-        if (parsed) {
-            target.columns = parsed.names;
-            j = parsed.end;
-        }
+        if (!parsed)
+            return null;
+        target.columns = parsed.names;
+        j = parsed.end;
     }
     var onDelete, onUpdate, deferrable;
     while (j < toks.length) {
@@ -207,10 +207,14 @@ function schemaParseColumns(toks, i) {
     while (j < toks.length) {
         var t = toks[j];
         if (t.v === ')')
-            return { names: names, end: j + 1 };
-        if (t.v === ',') {
+            return names.length ? { names: names, end: j + 1 } : null;
+        if (names.length) {
+            if (t.v !== ',')
+                return null;
             j++;
-            continue;
+            t = toks[j];
+            if (!t)
+                return null;
         }
         if (t.type === 'word') {
             var id = schemaIdent(toks, j);
@@ -384,6 +388,7 @@ function schemaParseColumnItem(ctx, entity, item, constraintName) {
         }
         if (c.type === 'word' && c.u === 'NOT' && item[i + 1] && item[i + 1].u === 'NULL') {
             col.nullable = false;
+            col.explicitNotNull = true;
             i += 2;
             continue;
         }
@@ -421,8 +426,10 @@ function schemaParseColumnItem(ctx, entity, item, constraintName) {
                     span: schemaSpan(refStart.pos, item[ref.end - 1].end) });
                 i = ref.end;
             }
-            else
-                i++;
+            else {
+                schemaIssue(ctx, 'warning', 'schema_unparsed_statement', 'Could not read the REFERENCES target on "' + entity.name + '.' + col.name + '".', schemaSpan(c.pos, item[item.length - 1].end));
+                break;
+            }
             continue;
         }
         if (c.type === 'word' && c.u === 'CHECK') {
@@ -501,6 +508,11 @@ function schemaParseColumnItem(ctx, entity, item, constraintName) {
 function schemaParseTableItem(ctx, entity, item, constraintName) {
     if (!item.length)
         return;
+    if (item.some(function (t) {
+        return t.type === 'word' && /^(CHECK|EXCLUDE|COLLATE|DISABLE|ENFORCED|WHERE|INHERITS|LIKE|INDEX)$/.test(t.u);
+    })) {
+        entity.reviewLimit = schemaSpan(item[0].pos, item[item.length - 1].end);
+    }
     var i = 0, spanStart = item[0].pos;
     if (item[0].type === 'word' && item[0].u === 'CONSTRAINT') {
         if (item[1])
@@ -710,19 +722,22 @@ function schemaParseCreateIndex(ctx, toks) {
     var table = schemaIdent(toks, i + 1);
     if (!table)
         return false;
-    var cols = [];
-    if (toks[table.next] && toks[table.next].v === '(') {
+    if (unique) {
         var parsed = schemaParseColumns(toks, table.next);
-        if (parsed)
-            cols = parsed.names;
-    }
-    if (unique && cols.length) {
+        var span = schemaSpan(toks[0].pos, toks[toks.length - 1].end);
+        /* A predicate can restrict uniqueness to a subset of the table. */
+        var limited = !parsed || toks.slice(parsed.end).some(function (t) { return t.u === 'WHERE' || t.u === 'EXCLUDE'; });
+        if (limited) {
+            schemaIssue(ctx, 'warning', 'schema_limited_unique_index', 'Filtered or unsupported unique index on "' + table.parts.join('.') +
+                '" cannot establish unconditional uniqueness.', span);
+        }
         ctx.pendingIndexes.push({
+            limited: limited,
             tableNorm: schemaNormName(table.parts),
             tableName: table.parts.join('.'),
-            columns: cols,
+            columns: parsed ? parsed.names : [],
             name: name ? name.parts.join('.') : undefined,
-            span: schemaSpan(toks[0].pos, toks[toks.length - 1].end)
+            span: span
         });
     }
     return true;
@@ -738,6 +753,8 @@ function schemaParseAlterTable(ctx, toks) {
     while (i < toks.length) {
         if (toks[i].u !== 'ADD') {
             /* ALTER/DROP/etc. actions do not change the declared entity model. */
+            if (entity)
+                entity.reviewLimit = schemaSpan(toks[i].pos, toks[toks.length - 1].end);
             while (i < toks.length && !(toks[i].v === ',' && true))
                 i++;
             if (toks[i] && toks[i].v === ',') {
@@ -829,6 +846,10 @@ function schemaApplyIndexes(ctx) {
             return; /* defined nowhere; not an ERD claim */
         if (entity.unresolved)
             return;
+        if (index.limited) {
+            entity.reviewLimit = index.span;
+            return;
+        }
         entity.keys.push({ kind: 'unique', columns: index.columns, name: index.name,
             span: index.span });
         schemaMarkUnique(entity, index.columns);
@@ -846,6 +867,13 @@ function schemaForeignKeyIsUnique(entity, fkColumns) {
             return false;
         var keyCols = key.columns.map(schemaNormColumn);
         return keyCols.every(function (c) { return fk.indexOf(c) >= 0; });
+    });
+}
+function schemaHasKeyColumns(entity, names) {
+    var columns = names.map(schemaNormColumn);
+    return columns.length > 0 && columns.every(function (name, index) {
+        return columns.indexOf(name) === index &&
+            entity.columns.some(function (column) { return schemaNormColumn(column.name) === name; });
     });
 }
 function schemaEnsureExternal(ctx, ref, span) {
@@ -917,6 +945,12 @@ function schemaResolve(ctx) {
             var fromColumns = ref.columns.length ? ref.columns : target.keys
                 .filter(function (k) { return k.kind === 'pk'; })
                 .map(function (k) { return k.columns; })[0] || [];
+            if (!target.unresolved && (fromColumns.length !== key.columns.length ||
+                !schemaHasKeyColumns(target, fromColumns) || !schemaHasKeyColumns(entity, key.columns))) {
+                schemaIssue(ctx, 'warning', 'schema_unresolved_reference', 'Foreign key on "' + entity.name + '" has no complete column pairing with "' +
+                    target.name + '". The relationship was omitted.', key.span);
+                return;
+            }
             relationships.push({
                 id: 'rel:' + (relIndex++),
                 fromId: target.id,

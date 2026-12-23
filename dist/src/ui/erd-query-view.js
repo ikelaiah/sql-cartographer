@@ -5,6 +5,42 @@ function qbViewTag(text, className) {
     tagEl.textContent = text;
     return tagEl;
 }
+function qbViewReview(review) {
+    var fragment = document.createDocumentFragment();
+    function line(text) {
+        var p = document.createElement('p');
+        p.textContent = text;
+        fragment.appendChild(p);
+        return p;
+    }
+    if (review.message) {
+        line((review.state === 'unsupported' ? 'Outside this check · ' : 'Unresolved · ') + review.message);
+    }
+    else if (!review.expectation) {
+        line('Choose whether each base key must appear or may be missing.');
+    }
+    else {
+        line(String(review.joinType).toUpperCase() + ' JOIN · Assuming declared keys hold · No records inspected');
+        review.findings.forEach(function (finding) {
+            var row = line(finding.reason);
+            row.className = 'qb-finding' + (finding.warning ? ' risk' : '');
+            row.setAttribute('data-rule', finding.rule);
+            var title = document.createElement('strong');
+            title.textContent = finding.title + ' · ' + finding.state;
+            row.insertBefore(title, row.firstChild);
+        });
+    }
+    review.evidence.forEach(function (item, index) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn quiet';
+        button.textContent = item.label;
+        button.title = 'Select in DDL. Press Escape in the editor to return.';
+        button.setAttribute('data-evidence', String(index));
+        fragment.appendChild(button);
+    });
+    return fragment;
+}
 function qbViewShowButton(entityId) {
     var button = document.createElement('button');
     button.type = 'button';
