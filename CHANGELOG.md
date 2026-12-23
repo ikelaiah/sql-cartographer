@@ -4,6 +4,14 @@ All notable SQL Cartographer release changes are recorded here. Candidate
 entries identify their publication state. Detailed verification evidence lives
 in the canonical note under `docs/releases/`.
 
+## v3.2.2 — Readable menus and Data Sources
+
+Released 23 December 2026. See [the release note](docs/releases/v3.2.2.md).
+
+- Keep menu labels, form fields, ERD cards and query controls readable in both system themes.
+- Group Catalogue and Reports under Data Sources and preserve direct SQL import.
+- Open the appropriate source panel when following a diagnostic to metadata or report XML.
+
 ## v3.2.1 — Free canvas panning
 
 Released 13 October 2026. Details in

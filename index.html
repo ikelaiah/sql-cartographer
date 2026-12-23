@@ -153,50 +153,56 @@
             <label class="opt" id="lbl-sources" style="display:none"><input type="checkbox" id="opt-sources" checked> Source tables</label>
           </div>
         </details>
-        <details class="command-menu" id="catalogue-menu">
-          <summary class="btn">Catalogue</summary>
-          <div class="command-menu-panel settings-panel catalogue-panel" aria-label="Catalogue metadata import and object resolution" role="group">
-            <p class="ws-note">Paste or import table/view/column metadata so
-            unresolved object references resolve to their exact identity
-            instead of an external label.</p>
-            <label class="opt">Catalogue
-              <textarea id="catalogue-text" rows="7" spellcheck="false"
-                placeholder="dbo.student TABLE student&#10;salesdb.dbo.orders TABLE&#10;COL dbo.orders.OrderId&#10;… (JSON is also accepted)"></textarea>
-            </label>
-            <div class="catalogue-actions">
-              <input id="catalogue-file-input" type="file"
-                accept=".json,.cat,.txt,.sql,text/plain,application/json" hidden>
-              <button class="menu-action" id="btn-catalogue-import">Import file</button>
-              <button class="menu-action primary-action" id="btn-catalogue-apply">Apply catalogue</button>
-              <button class="menu-action" id="btn-catalogue-clear">Clear</button>
-            </div>
-            <p class="ws-note" id="catalogue-status">No catalogue loaded.</p>
-          </div>
-        </details>
-        <details class="command-menu" id="report-menu">
-          <summary class="btn">Reports</summary>
-          <div class="command-menu-panel settings-panel report-panel" aria-label="SSRS/RDL report definition import" role="group">
-            <p class="ws-note">Paste or import an SSRS/RDL report definition so
-            its datasets link to their SQL analysis. Embedded, shared, and
-            unresolved datasets are distinguished, and each embedded dataset's
-            query can be opened and analysed from the Dataset picker.</p>
-            <label class="opt">Report definition (RDL/XML)
-              <textarea id="report-text" rows="7" spellcheck="false"
-                placeholder="&lt;Report&gt;&#10;  &lt;DataSources&gt;…&lt;/DataSources&gt;&#10;  &lt;DataSets&gt;&#10;    &lt;DataSet Name=&quot;Students&quot;&gt;&#10;      &lt;Query&gt;&#10;        &lt;CommandText&gt;SELECT * FROM dbo.Student&lt;/CommandText&gt;&#10;      &lt;/Query&gt;&#10;    &lt;/DataSet&gt;&#10;  &lt;/DataSets&gt;&#10;&lt;/Report&gt;"></textarea>
-            </label>
-            <div class="catalogue-actions">
-              <input id="report-file-input" type="file"
-                accept=".rdl,.xml,text/xml,application/xml" hidden>
-              <button class="menu-action" id="btn-report-import">Import file</button>
-              <button class="menu-action primary-action" id="btn-report-apply">Apply report</button>
-              <button class="menu-action" id="btn-report-clear">Clear</button>
-            </div>
-            <label class="opt">Dataset
-              <select id="report-dataset-select" disabled>
-                <option value="">No report loaded</option>
-              </select>
-            </label>
-            <p class="ws-note" id="report-status">No report definition loaded.</p>
+        <details class="command-menu" id="data-sources-menu">
+          <summary class="btn">Data Sources<span id="source-count" hidden></span></summary>
+          <div class="command-menu-panel source-list">
+            <button class="menu-action" id="source-import">Import SQL files</button>
+            <details name="source" id="catalogue-menu">
+              <summary>Catalogue</summary>
+              <div class="settings-panel catalogue-panel" aria-label="Catalogue metadata import and object resolution" role="group">
+                <p class="ws-note">Paste or import table/view/column metadata so
+                unresolved object references resolve to their exact identity
+                instead of an external label.</p>
+                <label class="opt">Catalogue
+                  <textarea id="catalogue-text" rows="7" spellcheck="false"
+                    placeholder="dbo.student TABLE student&#10;salesdb.dbo.orders TABLE&#10;COL dbo.orders.OrderId&#10;… (JSON is also accepted)"></textarea>
+                </label>
+                <div class="catalogue-actions">
+                  <input id="catalogue-file-input" type="file"
+                    accept=".json,.cat,.txt,.sql,text/plain,application/json" hidden>
+                  <button class="menu-action" id="btn-catalogue-import">Import file</button>
+                  <button class="menu-action primary-action" id="btn-catalogue-apply">Apply catalogue</button>
+                  <button class="menu-action" id="btn-catalogue-clear">Clear</button>
+                </div>
+                <p class="ws-note" id="catalogue-status">No catalogue loaded.</p>
+              </div>
+            </details>
+            <details name="source" id="report-menu">
+              <summary>Reports (SSRS/RDL)</summary>
+              <div class="settings-panel report-panel" aria-label="SSRS/RDL report definition import" role="group">
+                <p class="ws-note">Paste or import an SSRS/RDL report definition so
+                its datasets link to their SQL analysis. Embedded, shared, and
+                unresolved datasets are distinguished, and each embedded dataset's
+                query can be opened and analysed from the Dataset picker.</p>
+                <label class="opt">Report definition (RDL/XML)
+                  <textarea id="report-text" rows="7" spellcheck="false"
+                    placeholder="&lt;Report&gt;&#10;  &lt;DataSources&gt;…&lt;/DataSources&gt;&#10;  &lt;DataSets&gt;&#10;    &lt;DataSet Name=&quot;Students&quot;&gt;&#10;      &lt;Query&gt;&#10;        &lt;CommandText&gt;SELECT * FROM dbo.Student&lt;/CommandText&gt;&#10;      &lt;/Query&gt;&#10;    &lt;/DataSet&gt;&#10;  &lt;/DataSets&gt;&#10;&lt;/Report&gt;"></textarea>
+                </label>
+                <div class="catalogue-actions">
+                  <input id="report-file-input" type="file"
+                    accept=".rdl,.xml,text/xml,application/xml" hidden>
+                  <button class="menu-action" id="btn-report-import">Import file</button>
+                  <button class="menu-action primary-action" id="btn-report-apply">Apply report</button>
+                  <button class="menu-action" id="btn-report-clear">Clear</button>
+                </div>
+                <label class="opt">Dataset
+                  <select id="report-dataset-select" disabled>
+                    <option value="">No report loaded</option>
+                  </select>
+                </label>
+                <p class="ws-note" id="report-status">No report definition loaded.</p>
+              </div>
+            </details>
           </div>
         </details>
         <details class="command-menu" id="export-menu">

@@ -622,7 +622,8 @@
                         reportAction.click();
                     results.push({ name: 'a report finding selects report XML without replacing SQL',
                         pass: !!reportAction && get('report-text').selectionEnd > get('report-text').selectionStart &&
-                            get('sql').value === sqlBeforeReport && get('report-menu').open });
+                            get('sql').value === sqlBeforeReport && get('data-sources-menu').open &&
+                            get('report-menu').open && get('report-text').getClientRects().length > 0 });
                     setTimeout(function () {
                         var datasetNode = Array.prototype.filter.call(d.querySelectorAll('#stage .node'), function (element) { return /Students/.test(element.textContent || ''); })[0];
                         if (datasetNode)

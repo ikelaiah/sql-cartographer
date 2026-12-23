@@ -45,12 +45,13 @@ match `package.json`.
 
 ## Current release
 
-[v3.2.1 — Free canvas panning](releases/v3.2.1.md)
+[v3.2.2 — Readable menus and Data Sources](releases/v3.2.2.md)
 
 ## Historical releases
 
 Canonical notes, newest first:
 
+- [v3.2.1 — Free canvas panning](releases/v3.2.1.md)
 - [v3.2.0](releases/v3.2.0.md)
 - [v3.1.0](releases/v3.1.0.md)
 - [v3.0.0](releases/v3.0.0.md)

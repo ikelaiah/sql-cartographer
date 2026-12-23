@@ -27,9 +27,9 @@ SSRS/RDL report definition and renders an explorable diagram.
 
 ## First run
 
-1. Download the v3.2.1 runtime ZIP from the
-   [GitHub release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v3.2.1),
-   or clone the repository for development.
+1. Download the v3.2.2 runtime ZIP from the
+   [GitHub release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v3.2.2)
+   and extract it.
 2. Open `index.html` in a current Chromium, Firefox, or Edge browser. The
    runtime does not require a server or a database connection.
 3. Paste SQL, choose **Auto** or a dialect, and select **Refresh**.
@@ -307,7 +307,7 @@ builder never does — are in [Query builder](QUERY_BUILDER.md).
 
 ### Report and dataset review
 
-Open **Reports**, paste or import an `.rdl`/`.xml` report, and choose **Apply
+Open **Data Sources → Reports**, paste or import an `.rdl`/`.xml` report, and choose **Apply
 report**. Embedded dataset queries are analysed; shared and unresolved datasets
 remain explicit with diagnostics. Choose a dataset to inspect its SQL. The
 **Report dependencies** scope shows the report → dataset → object → column
@@ -332,7 +332,7 @@ rather than being guessed at.
 
 ### Catalogue-assisted resolution
 
-Open **Catalogue** and paste JSON or the supported line format, then choose
+Open **Data Sources → Catalogue** and paste JSON or the supported line format, then choose
 **Apply catalogue**. Exact full-name matches and explicit synonyms can verify
 object identity. Partial, conflicting, or ambiguous matches remain external
 and receive a diagnostic rather than being silently guessed.

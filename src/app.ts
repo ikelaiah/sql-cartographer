@@ -116,7 +116,7 @@
     $('cc-note').textContent = deps
       ? 'Select an object to move from estate dependencies into its internal logic.'
       : (rep
-        ? 'Select a dataset in the Reports menu to open its SQL analysis.'
+        ? 'Select a dataset in Data Sources → Reports to open its SQL analysis.'
         : (q ? qNote(val) : ccNote(val)));
   }
 
@@ -139,7 +139,14 @@
   }
 
   /* v1.9.0 — catalogue status panel. */
+  function updateSourceCount(): void {
+    var count=Number(!!currentCatalogue)+Number(!!currentReport);
+    $('source-count').hidden=!count;
+    $('source-count').textContent=count?'('+count+')':'';
+  }
+
   function updateCatalogueStatus(): void {
+    updateSourceCount();
     var el=$('catalogue-status');
     if(!currentCatalogue){
       el.textContent='No catalogue loaded.';
@@ -207,6 +214,7 @@
 
   /* v1.12.0 — report status panel. */
   function updateReportStatus(): void {
+    updateSourceCount();
     var el=$('report-status');
     if(!currentReport){
       el.textContent='No report definition loaded.';
@@ -336,6 +344,7 @@
         showMsg('Apply the edited input before navigating to its source.');
         return;
       }
+      $('data-sources-menu').open=true;
       $(menuId).open=true;
       diagnosticSelectSource($(id),null,span);
     }};
@@ -478,9 +487,9 @@
       $('lbl-fanin').style.display='none';
       $('lbl-sources').style.display='none';
       if(!currentReport||!currentReport.reportCount){
-        showMsg('Load a report definition in the Reports menu, then switch to Report dependencies scope.');
+        showMsg('Load a report definition in Data Sources → Reports, then switch to Report dependencies scope.');
         out.textContent='flowchart TD';
-        stage.innerHTML='<div class="empty"><p>Apply a report definition in the Reports menu to see its report → dataset → object → column dependencies.</p></div>';
+        stage.innerHTML='<div class="empty"><p>Apply a report definition in Data Sources → Reports to see its report → dataset → object → column dependencies.</p></div>';
         stage.classList.add('empty-stage');
         setStats('report',{reports:0,datasets:0,objects:0,columns:0,
           embedded:0,shared:0,unresolved:0});
@@ -748,7 +757,10 @@
   });
   document.addEventListener('keydown',function(e){
     if(e.key!=='Escape') return;
-    Array.prototype.forEach.call(commandMenus,function(menu){menu.open=false;});
+    Array.prototype.forEach.call(commandMenus,function(menu){
+      if(menu.open&&menu.contains(document.activeElement)) menu.querySelector('summary').focus();
+      menu.open=false;
+    });
   });
   Array.prototype.forEach.call(document.querySelectorAll('.menu-action'),function(action){
     action.addEventListener('click',function(){
@@ -756,7 +768,7 @@
     });
   });
   $('btn-draw').onclick=run;
-  $('btn-import').onclick=function(){ $('file-input').click(); };
+  $('source-import').onclick=$('btn-import').onclick=function(){ $('file-input').click(); };
   $('file-input').onchange=function(){
     var files=Array.prototype.slice.call(this.files||[]);
     if(!files.length) return;
