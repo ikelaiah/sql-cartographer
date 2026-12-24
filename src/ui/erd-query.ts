@@ -49,6 +49,7 @@
   var reviewEl=$('qb-review') as HTMLDetailsElement;
   var expectationEl=$('qb-expectation') as HTMLSelectElement;
   var reviewResult=$('qb-review-result') as HTMLElement;
+  var exampleDialog=$('join-example') as HTMLDialogElement;
   var review: JoinReview | null=null;
   var reviewKey='';
   var stale=false;
@@ -60,6 +61,7 @@
   }
 
   function renderReview(): void {
+    if(exampleDialog.open) exampleDialog.close();
     review=null;
     reviewResult.textContent='';
     reviewEl.hidden=!active||!plan||!plan.fromId;
@@ -936,6 +938,12 @@
     expectationEl.addEventListener('change',renderReview);
     reviewResult.addEventListener('click',function(event){
       var trigger=event.target as HTMLElement;
+      if(trigger.dataset.action==='example'&&schema&&plan&&review&&!stale){
+        var search=searchJoinExamples(schema,plan,review.expectation,
+          {distinct:distinct,rowLimit:rowLimit,grouped:hasAggregates()},schemaStatements(tokenize(schema.text)));
+        showJoinExample(exampleDialog,search,review.expectation,dialect);
+        return;
+      }
       var index=trigger.getAttribute('data-evidence');
       if(index===null||!schema||!review||stale) return;
       var item=review.evidence[Number(index)];
@@ -975,6 +983,7 @@
       else startTeaching();
     });
     document.addEventListener('keydown',function(event: KeyboardEvent){
+      if(exampleDialog.open) return;
       if(event.key==='Escape'){
         if(teaching) cancelTeaching();
         return;

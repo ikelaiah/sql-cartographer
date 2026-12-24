@@ -37,6 +37,7 @@
     var reviewEl = $('qb-review');
     var expectationEl = $('qb-expectation');
     var reviewResult = $('qb-review-result');
+    var exampleDialog = $('join-example');
     var review = null;
     var reviewKey = '';
     var stale = false;
@@ -46,6 +47,8 @@
         review = null;
     }
     function renderReview() {
+        if (exampleDialog.open)
+            exampleDialog.close();
         review = null;
         reviewResult.textContent = '';
         reviewEl.hidden = !active || !plan || !plan.fromId;
@@ -961,6 +964,11 @@
         expectationEl.addEventListener('change', renderReview);
         reviewResult.addEventListener('click', function (event) {
             var trigger = event.target;
+            if (trigger.dataset.action === 'example' && schema && plan && review && !stale) {
+                var search = searchJoinExamples(schema, plan, review.expectation, { distinct: distinct, rowLimit: rowLimit, grouped: hasAggregates() }, schemaStatements(tokenize(schema.text)));
+                showJoinExample(exampleDialog, search, review.expectation, dialect);
+                return;
+            }
             var index = trigger.getAttribute('data-evidence');
             if (index === null || !schema || !review || stale)
                 return;
@@ -1012,6 +1020,8 @@
                     startTeaching();
             });
         document.addEventListener('keydown', function (event) {
+            if (exampleDialog.open)
+                return;
             if (event.key === 'Escape') {
                 if (teaching)
                     cancelTeaching();

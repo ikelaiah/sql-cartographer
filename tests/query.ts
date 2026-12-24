@@ -64,6 +64,7 @@
       if(profile==='sqlite') ddl=ddl.replace(/\bINT\b/g,'INTEGER');
       if(profile==='db2') ddl=ddl.replace('NOT NULL REFERENCES','NOT NULL CONSTRAINT parent_ref REFERENCES');
       if(profile==='postgres') ddl=ddl.toLowerCase();
+      if(!unique) record('synthetic count model for '+profile,simulate(ddl,pairPicks).fixture?.counts.join()==='2,0,1');
       var data=parseSchema(ddl);
       [false,true].forEach(function(inner){
         var selected=planFor(data,pairPicks,{policy:inner?'strict':'preserve'});
@@ -127,6 +128,50 @@
     record('incomplete child evidence preserves only LEFT inclusion '+index,
       result.findings[0]?.state==='proven'&&result.findings[1]?.state==='unsupported',result);
   });
+
+  var students='CREATE TABLE Student(id INT NOT NULL PRIMARY KEY,name VARCHAR(40) NOT NULL,fee INT NOT NULL);'+
+    'CREATE TABLE Guardian(id INT NOT NULL PRIMARY KEY,student_id INT NOT NULL REFERENCES Student(id));';
+  var studentPicks=['id','name','fee'].map(function(column){return {entityId:'STUDENT',column:column};})
+    .concat({entityId:'GUARDIAN',column:'id'});
+  function simulate(ddl: string, picks=studentPicks, policy: 'strict'|'preserve'='strict', budget?: number): JoinExample {
+    var data=parseSchema(ddl);
+    var search=searchJoinExamples(data,planFor(data,picks,{policy:policy}),'exactly',plainRows,
+      schemaStatements(tokenize(ddl)),budget);
+    var step=search.next();
+    while(!step.done) step=search.next();
+    return step.value;
+  }
+  var worked=simulate(students);
+  record('same totals conceal a repeated and a missing student',
+    JSON.stringify(worked.fixture?.output)==='[[1,"Alice",5000,1],[1,"Alice",5000,2],[3,"Charlie",5000,3]]'&&
+    worked.fixture?.counts.join()==='2,0,1'&&worked.compact?.inputs[0].length===2&&
+    worked.compact.counts.join()==='2,0'&&JSON.stringify(worked)===JSON.stringify(simulate(students)),worked);
+  var padded=simulate(students,studentPicks,'preserve');
+  record('LEFT supplies one padded row without losing Bob',padded.fixture?.counts.join()==='2,1,1'&&
+    JSON.stringify(padded.fixture.output[2])==='[2,"Bob",5000,null]'&&padded.compact?.counts.join()==='2',padded);
+  if(worked.fixture){
+    var parents=worked.fixture.inputs[0];
+    var repaired=evaluateExample(worked,[parents,[[1,1],[2,2],[3,3]]]);
+    record('moving one guardian from Alice to Bob restores exact coverage',
+      repaired.counts.join()==='1,1,1'&&repaired.output.length===3,repaired);
+    record('fixture validation rejects orphan, duplicate and missing keys',
+      !validExample(worked.tables,[parents,[[1,4]]])&&!validExample(worked.tables,[parents,[[1,1],[1,2]]])&&
+      !validExample(worked.tables,[parents,[[null,1]]]));
+  }
+  record('finite search and interrupted search stay inconclusive',
+    simulate(students.replace('REFERENCES','UNIQUE REFERENCES'),studentPicks,'preserve').status==='exhausted'&&
+    simulate(students,studentPicks,'strict',0).status==='interrupted');
+  record('conflicting child primary keys give no fixture',
+    simulate(students.replace('NOT NULL REFERENCES','NOT NULL PRIMARY KEY REFERENCES')).status==='inconsistent');
+  [students.replace('fee INT','fee INT CHECK(fee>0)'),students.replace('fee INT','fee INT DEFAULT 5'),
+    students+'CREATE UNIQUE INDEX idx ON Guardian(student_id) WHERE id>0;',
+    students+'CREATE TRIGGER t AFTER INSERT ON Guardian BEGIN SELECT 1; END;'].forEach(function(ddl){
+    record('unsupported declarations prevent simulation',simulate(ddl).status==='unsupported',ddl);
+  });
+  var sibling=simulate(directDDL+'CREATE TABLE D(id INT NOT NULL PRIMARY KEY,pid INT NOT NULL REFERENCES P(id));',
+    pairPicks.concat({entityId:'D',column:'id'}));
+  record('independent matches multiply and shrink to two by two',
+    sibling.fixture?.counts.join()==='6'&&sibling.compact?.counts.join()==='4',sibling);
 
   var DDL=[
     'CREATE TABLE dbo.Customer (',

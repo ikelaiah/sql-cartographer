@@ -8,7 +8,7 @@
    After this suite runs, SQL_CARTOGRAPHER_QUERY_PASS and SQL_CARTOGRAPHER_QUERY_RESULT gate
    the golden suite (tests/tests.ts). */
 (function () {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
     var results = [];
     function record(name, pass, detail) {
         results.push({ name: name, pass: pass, detail: pass ? '' : detail });
@@ -57,6 +57,7 @@
     var profiles = ['tsql', 'db2', 'postgres', 'sqlite'];
     profiles.forEach(function (profile) {
         [false, true].forEach(function (unique) {
+            var _a;
             var ddl = directDDL + (unique ? exactIndex : '');
             if (profile === 'sqlite')
                 ddl = ddl.replace(/\bINT\b/g, 'INTEGER');
@@ -64,6 +65,8 @@
                 ddl = ddl.replace('NOT NULL REFERENCES', 'NOT NULL CONSTRAINT parent_ref REFERENCES');
             if (profile === 'postgres')
                 ddl = ddl.toLowerCase();
+            if (!unique)
+                record('synthetic count model for ' + profile, ((_a = simulate(ddl, pairPicks).fixture) === null || _a === void 0 ? void 0 : _a.counts.join()) === '2,0,1');
             var data = parseSchema(ddl);
             [false, true].forEach(function (inner) {
                 var selected = planFor(data, pairPicks, { policy: inner ? 'strict' : 'preserve' });
@@ -124,6 +127,42 @@
         var result = reviewJoin(partial, planFor(partial, pairPicks), 'exactly', plainRows);
         record('incomplete child evidence preserves only LEFT inclusion ' + index, ((_a = result.findings[0]) === null || _a === void 0 ? void 0 : _a.state) === 'proven' && ((_b = result.findings[1]) === null || _b === void 0 ? void 0 : _b.state) === 'unsupported', result);
     });
+    var students = 'CREATE TABLE Student(id INT NOT NULL PRIMARY KEY,name VARCHAR(40) NOT NULL,fee INT NOT NULL);' +
+        'CREATE TABLE Guardian(id INT NOT NULL PRIMARY KEY,student_id INT NOT NULL REFERENCES Student(id));';
+    var studentPicks = ['id', 'name', 'fee'].map(function (column) { return { entityId: 'STUDENT', column: column }; })
+        .concat({ entityId: 'GUARDIAN', column: 'id' });
+    function simulate(ddl, picks = studentPicks, policy = 'strict', budget) {
+        var data = parseSchema(ddl);
+        var search = searchJoinExamples(data, planFor(data, picks, { policy: policy }), 'exactly', plainRows, schemaStatements(tokenize(ddl)), budget);
+        var step = search.next();
+        while (!step.done)
+            step = search.next();
+        return step.value;
+    }
+    var worked = simulate(students);
+    record('same totals conceal a repeated and a missing student', JSON.stringify((_d = worked.fixture) === null || _d === void 0 ? void 0 : _d.output) === '[[1,"Alice",5000,1],[1,"Alice",5000,2],[3,"Charlie",5000,3]]' &&
+        ((_e = worked.fixture) === null || _e === void 0 ? void 0 : _e.counts.join()) === '2,0,1' && ((_f = worked.compact) === null || _f === void 0 ? void 0 : _f.inputs[0].length) === 2 &&
+        worked.compact.counts.join() === '2,0' && JSON.stringify(worked) === JSON.stringify(simulate(students)), worked);
+    var padded = simulate(students, studentPicks, 'preserve');
+    record('LEFT supplies one padded row without losing Bob', ((_g = padded.fixture) === null || _g === void 0 ? void 0 : _g.counts.join()) === '2,1,1' &&
+        JSON.stringify(padded.fixture.output[2]) === '[2,"Bob",5000,null]' && ((_h = padded.compact) === null || _h === void 0 ? void 0 : _h.counts.join()) === '2', padded);
+    if (worked.fixture) {
+        var parents = worked.fixture.inputs[0];
+        var repaired = evaluateExample(worked, [parents, [[1, 1], [2, 2], [3, 3]]]);
+        record('moving one guardian from Alice to Bob restores exact coverage', repaired.counts.join() === '1,1,1' && repaired.output.length === 3, repaired);
+        record('fixture validation rejects orphan, duplicate and missing keys', !validExample(worked.tables, [parents, [[1, 4]]]) && !validExample(worked.tables, [parents, [[1, 1], [1, 2]]]) &&
+            !validExample(worked.tables, [parents, [[null, 1]]]));
+    }
+    record('finite search and interrupted search stay inconclusive', simulate(students.replace('REFERENCES', 'UNIQUE REFERENCES'), studentPicks, 'preserve').status === 'exhausted' &&
+        simulate(students, studentPicks, 'strict', 0).status === 'interrupted');
+    record('conflicting child primary keys give no fixture', simulate(students.replace('NOT NULL REFERENCES', 'NOT NULL PRIMARY KEY REFERENCES')).status === 'inconsistent');
+    [students.replace('fee INT', 'fee INT CHECK(fee>0)'), students.replace('fee INT', 'fee INT DEFAULT 5'),
+        students + 'CREATE UNIQUE INDEX idx ON Guardian(student_id) WHERE id>0;',
+        students + 'CREATE TRIGGER t AFTER INSERT ON Guardian BEGIN SELECT 1; END;'].forEach(function (ddl) {
+        record('unsupported declarations prevent simulation', simulate(ddl).status === 'unsupported', ddl);
+    });
+    var sibling = simulate(directDDL + 'CREATE TABLE D(id INT NOT NULL PRIMARY KEY,pid INT NOT NULL REFERENCES P(id));', pairPicks.concat({ entityId: 'D', column: 'id' }));
+    record('independent matches multiply and shrink to two by two', ((_j = sibling.fixture) === null || _j === void 0 ? void 0 : _j.counts.join()) === '6' && ((_k = sibling.compact) === null || _k === void 0 ? void 0 : _k.counts.join()) === '4', sibling);
     var DDL = [
         'CREATE TABLE dbo.Customer (',
         '  CustomerId INT PRIMARY KEY,',

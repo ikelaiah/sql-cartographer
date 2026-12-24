@@ -716,6 +716,42 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .qb-finding strong{display:block;color:var(--ink)}
 .qb-finding.risk{border-color:var(--marigold)}
 .qb-finding.risk strong{color:var(--marigold)}
+
+#join-example{
+  width:min(900px,calc(100vw - 24px));max-height:90vh;overflow:auto;
+  padding:0 18px 12px;border:1px solid var(--rule);border-radius:6px;
+  background:var(--panel);color:var(--ink);font-size:13px;overflow-wrap:anywhere
+}
+#join-example::backdrop{background:#081017c9}
+#join-example form,.example-summary,.example-summary div{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap
+}
+#join-example form{position:sticky;top:0;padding:12px 0;background:var(--panel);border-bottom:1px solid var(--rule)}
+#join-example h2{font-size:17px;margin:0}
+.example-label{font-size:12px;color:var(--ink-dim)}
+.example-summary{margin:14px 0}
+.example-summary .btn[aria-pressed="true"]{border-color:var(--marigold);background:var(--chosen)}
+.example-metrics,.example-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.example-metrics div{padding:10px 12px;background:var(--panel-2);color:var(--ink-dim)}
+.example-metrics strong{display:block;font:600 17px var(--mono);color:var(--ink);margin-top:6px}
+.example-conclusion{color:var(--marigold);font-weight:600}
+.example-table{overflow:auto;border:1px solid var(--rule);border-radius:var(--r)}
+.example-table table{width:100%;border-collapse:collapse;text-align:left;font:12px var(--mono)}
+.example-table caption{text-align:left;background:var(--panel-2);padding:9px;font-weight:600}
+.example-table th,.example-table td{padding:6px 9px;border-top:1px solid var(--rule-soft);white-space:nowrap}
+.example-table th{color:var(--ink-dim);font-weight:400}
+.example-table tbody tr,.example-table button{cursor:pointer}
+.example-table button{padding:3px 5px;min-width:26px;border:0;background:transparent;color:var(--steel);text-decoration:underline}
+.example-table button:focus-visible{outline:2px solid var(--steel)}
+.example-table tr:hover{background:var(--hover)}
+.example-table tr.linked{background:var(--chosen);box-shadow:inset 3px 0 var(--marigold)}
+.example-table tr.linked button{color:var(--marigold);font-weight:700}
+.example-detail{padding:10px;background:var(--toolbar);border-left:3px solid var(--steel);line-height:1.6}
+@media(max-width:540px){
+  #join-example{padding:0 10px 10px}
+  .example-metrics div{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+  .example-metrics strong{margin:0;font-size:14px}
+}
 .qb-status{
   position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
   clip:rect(0 0 0 0);white-space:nowrap;border:0

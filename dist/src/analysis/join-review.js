@@ -16,8 +16,57 @@ function reviewJoin(schema, plan, expectation, options) {
     if (!parent || parent.unresolved || plan.problems.length || plan.ambiguities.length) {
         return stop('unresolved', 'Choose an unambiguous path between two declared tables.');
     }
-    if (plan.joins.length > 1 || plan.bridges.length) {
-        return stop('unsupported', 'Check one direct join without bridge tables or additional joins.');
+    if (plan.joins.length > 2 || plan.bridges.length) {
+        return stop('unsupported', 'Check one or two direct joins without bridge tables.');
+    }
+    if (plan.joins.length === 2) {
+        // Independent child branches share a base key. Each pair of matches
+        // contributes a row, including an unmatched LEFT branch's NULL row.
+        var [a, b] = plan.joins;
+        if (a.entityId === b.entityId || !a.reverse || !b.reverse ||
+            a.attachToId !== parent.id || b.attachToId !== parent.id) {
+            return stop('unsupported', 'Both child tables must join directly to the same parent.');
+        }
+        var first = reviewJoin(schema, Object.assign(Object.assign({}, plan), { joins: [a] }), expectation, options);
+        var second = reviewJoin(schema, Object.assign(Object.assign({}, plan), { joins: [b] }), expectation, options);
+        if (first.message)
+            return first;
+        if (second.message)
+            return second;
+        var children = schema.entities.filter(function (e) { return e.id === a.entityId || e.id === b.entityId; });
+        if (children.some(function (e) {
+            return e.keys.some(function (k) {
+                var _a;
+                return k.kind === 'fk' && ((_a = k.referenced) === null || _a === void 0 ? void 0 : _a.entityId) !== parent.id;
+            });
+        })) {
+            return stop('unsupported', 'Additional child relationships may constrain these matches.');
+        }
+        first.siblingType = b.joinType;
+        if (!expectation)
+            return first;
+        first.evidence[0].label = 'Show first join';
+        second.evidence[0].label = 'Show second join';
+        first.evidence.push(...second.evidence.filter(function (e) { return e.label !== 'Show primary key'; }));
+        if (b.joinType === 'inner')
+            first.findings[0] = second.findings[0];
+        first.findings[0].reason = a.joinType === 'left' && b.joinType === 'left'
+            ? 'Each LEFT JOIN preserves unmatched base rows.'
+            : 'A base row disappears if any INNER JOIN has no match.';
+        const left = first.findings[1], right = second.findings[1];
+        if (right.state === 'unsupported')
+            first.findings[1] = right;
+        else if (left.state !== 'unsupported') {
+            if (left.warning && right.warning) {
+                left.title = 'Independent child fan-out';
+                left.reason = 'Two matches in the first child and three in the second would produce six rows for one base key.';
+            }
+            else if (right.warning)
+                first.findings[1] = right;
+            else if (!left.warning)
+                left.reason = 'Both child join columns have single-column keys.';
+        }
+        return first;
     }
     var join = plan.joins[0];
     if (join && (join.kind !== 'declared' || join.predicate || join.selfJoin || !join.reverse ||

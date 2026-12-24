@@ -57,6 +57,28 @@ review can still explain LEFT preservation while withholding the repetition
 bound. The shared integer subset does not model live enforcement, migration
 history, session settings or dialect-specific conversions.
 
+For two independent children, multiply their per-parent row counts after
+LEFT padding. Two matches in one child and three in the other produce six
+rows for that parent. A chain through another table is outside this rule.
+
+**Show example** uses a deterministic, local simulation. It checks up to
+three rows per table and 24 columns per table, with at most 516 match
+patterns for two children. It accepts simple unquoted CREATE TABLE
+declarations, INT or INTEGER, TEXT and short VARCHAR declarations,
+single-column keys and simple unconditional unique indexes. Each child
+must have just the reviewed foreign key and the parent must have none.
+Values are synthetic and non-null in the inputs. An unmatched LEFT join
+adds NULLs only in the output. CHECK, triggers, defaults, generated values
+and other unmodelled declarations block examples, even if the structural
+review can still give a bound.
+
+The simulator compares rows with duplicates retained, ignoring order.
+It checks generated key values and references before evaluating joins.
+The smaller case minimises total input rows for the chosen failure within
+the search bounds. Exhaustion and cancellation prove nothing about the
+query. The dialect label identifies the builder setting. Only the shared
+model is simulated, with no connection to a database.
+
 An omitted target column list can use the referenced primary key. An
 unreadable or incomplete pairing between declared tables is diagnosed and
 excluded from automatic join planning. Explicit CROSS JOIN remains opt-in.
