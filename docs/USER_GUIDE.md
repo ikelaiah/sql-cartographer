@@ -258,7 +258,7 @@ resolved, and opaque constructs. These values describe parser evidence and do
 not guarantee semantic correctness; verify important findings against the
 input and target database.
 
-### Compare tables and columns
+### Compare tables, columns, keys and indexes
 
 In the development build, open ERD and paste this Before snapshot.
 
@@ -296,6 +296,38 @@ Press Escape to return to the row, then Escape again to close. **Discard**
 clears After. Closing keeps the draft in this tab. Editing either snapshot
 or changing dialect requires fresh confirmation. The diagram, query and DDL
 stay unchanged. See [comparison limits](ACCURACY.md#schema-comparison).
+
+#### Review a composite foreign key
+
+Try this Before snapshot in **Compare schemas** with T-SQL selected.
+
+```sql
+CREATE TABLE dbo.Student (
+  SchoolId INT, Id INT,
+  PRIMARY KEY (SchoolId, Id), UNIQUE (Id, SchoolId)
+);
+CREATE TABLE dbo.Fee (
+  SchoolId INT, StudentId INT,
+  CONSTRAINT FK_Student FOREIGN KEY (SchoolId, StudentId)
+    REFERENCES dbo.Student (SchoolId, Id)
+);
+```
+
+Copy it into After. Change only the REFERENCES clause to
+`REFERENCES dbo.Student (Id, SchoolId) ON DELETE CASCADE`. Confirm the
+shared scope and compare. Filter by `FK_Student` and open the modified
+foreign key. SchoolId now references Id and StudentId references SchoolId.
+The two column pairs and the new delete action belong to **one** modified
+key. The highlighted clauses come from the original text on each side.
+
+Check **All keys and indexes listed** separately for each snapshot if you
+know its declarations are complete. This allows the review to count a
+missing declaration as an addition or removal. Otherwise the row stays
+unverified. Table inventories and column lists have their own controls.
+
+Changing only the constraint name produces **Name only**. A filtered index
+such as `CREATE INDEX IX_Fee ON dbo.Fee (StudentId) WHERE StudentId > 0;`
+stays unverified. Select it to see the unsupported clause.
 
 ### Investigate a column or table drop
 

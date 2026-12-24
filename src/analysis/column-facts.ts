@@ -63,9 +63,6 @@ function comparisonColumn(name:string,item:Token[],ordinal:number,dialect:Impact
     if((word==='NULL'||word==='NOT'&&item[i]?.u==='NULL')&&!facts.Nullability){
       if(word==='NOT') i++;
       fact('Nullability',word==='NULL'?'NULL':'NOT NULL',start,i);
-    }else if(word==='PRIMARY'&&item[i]?.u==='KEY'&&!column.primary){
-      column.primary=true;
-      i++;
     }else if(word==='DEFAULT'&&!facts.Default){
       var sign=item[i]?.v==='-'||item[i]?.v==='+';
       if(sign) i++;
@@ -108,7 +105,6 @@ function comparisonColumn(name:string,item:Token[],ordinal:number,dialect:Impact
       }else return unknown('Unsupported generated clause');
     }else return unknown('Unsupported column clause');
   }
-  if(column.primary&&facts.Nullability?.value==='NULL') return unknown('Check explicit NULL on a primary key');
   return column;
 }
 

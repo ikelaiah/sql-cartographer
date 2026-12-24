@@ -10,6 +10,7 @@ function createSchemaComparison() {
     var status = get('status'), results = get('results'), evidence = get('evidence');
     var profile = get('profile'), filter = get('filter');
     var oldSchemas = get('left-schemas'), newSchemas = get('right-schemas');
+    var oldKeys = get('left-keys'), newKeys = get('right-keys');
     var revision = 0, timer;
     var trigger = null;
     var retry = null;
@@ -41,6 +42,7 @@ function createSchemaComparison() {
         results.replaceChildren();
         results.removeAttribute('aria-busy');
         get('totals').textContent = '';
+        get('key-totals').textContent = '';
         filter.hidden = true;
         filter.value = '';
         filter.oninput = null;
@@ -56,7 +58,7 @@ function createSchemaComparison() {
     function draftChanged(name = '') {
         draftName = name;
         newSchemas.value = '';
-        scope.checked = right.checked = false;
+        scope.checked = right.checked = newKeys.checked = false;
         unpaired = false;
         reset();
     }
@@ -94,6 +96,7 @@ function createSchemaComparison() {
         var table = id === 'old' ? group.before : group.after;
         var column = id === 'old' ? difference === null || difference === void 0 ? void 0 : difference.before : difference === null || difference === void 0 ? void 0 : difference.after;
         var fact = id === 'old' ? change === null || change === void 0 ? void 0 : change.before : change === null || change === void 0 ? void 0 : change.after;
+        note.className = '';
         code.replaceChildren();
         if (!table) {
             var schema = (group.before || group.after).schema;
@@ -121,7 +124,40 @@ function createSchemaComparison() {
             code.textContent = text.slice(span.start, span.end);
         }
     }
-    function inspect(button, group, a, b, title, difference) {
+    function keyDescription(key) {
+        var description = key.kind + (key.name ? ' ' + key.name : '');
+        if (key.kind === 'Index' && key.unique)
+            description += ' · Unique';
+        if (key.target)
+            description += ' → ' + key.target + (key.implicit ? ' (implicit primary key)' : '');
+        if (key.issue)
+            return description + ' · ' + key.issue;
+        var pairs = key.columns.map(function (column, i) {
+            if (key.remote)
+                return column + ' → ' + key.remote[i];
+            return column + (key.directions[i] ? ' ' + key.directions[i] : '');
+        });
+        var options = [key.onDelete && 'ON DELETE ' + key.onDelete, key.onUpdate && 'ON UPDATE ' + key.onUpdate, key.deferral];
+        return [description, pairs.join('  ·  '), options.filter(Boolean).join('  ·  ')].filter(Boolean).join('\n');
+    }
+    function showKeys(id, side, keys, table) {
+        var note = get(id + '-note'), code = get(id);
+        note.className = 'compare-key-note';
+        code.replaceChildren();
+        if (!keys.length) {
+            note.textContent = 'No matching declaration. ' + (side.keysComplete ? 'Key and index list confirmed.' : 'Key and index list unconfirmed.');
+            code.textContent = side.text.slice(table.span.start, table.span.end);
+            return;
+        }
+        note.textContent = keys.map(keyDescription).join('\n\n');
+        keys.forEach(function (key, i) {
+            var mark = document.createElement('mark');
+            mark.textContent = side.text.slice(key.span.start, key.span.end);
+            var line = side.text.slice(0, key.span.start).split('\n').length;
+            code.append((i ? '\n\n' : '') + 'Line ' + line + ' · ' + key.origin + '\n', mark);
+        });
+    }
+    function inspect(button, group, a, b, title, difference, keys) {
         var _a, _b, _c, _d, _e;
         if (!button.isConnected || !dialog.open)
             return;
@@ -144,7 +180,12 @@ function createSchemaComparison() {
             chip.onclick = function () { select(change); };
             facts.append(chip);
         }
-        select((_e = difference === null || difference === void 0 ? void 0 : difference.changes) === null || _e === void 0 ? void 0 : _e[0]);
+        if (keys) {
+            showKeys('old', a, keys.before, group.before);
+            showKeys('new', b, keys.after, group.after);
+        }
+        else
+            select((_e = difference === null || difference === void 0 ? void 0 : difference.changes) === null || _e === void 0 ? void 0 : _e[0]);
         get('review').hidden = true;
         evidence.hidden = false;
         dialog.scrollTop = 0;
@@ -157,16 +198,20 @@ function createSchemaComparison() {
             var _a;
             return (((_a = d.before) === null || _a === void 0 ? void 0 : _a.name) || d.after.name).toLowerCase().includes(query);
         });
-        if (!tableMatches && !rows.length)
+        var keys = tableMatches ? group.keyDifferences : group.keyDifferences.filter(function (d) {
+            return d.before.concat(d.after).some(k => (keyDescription(k) + ' ' + k.columns.join(' ')).toLowerCase().includes(query));
+        });
+        var total = rows.length + keys.length;
+        if (!tableMatches && !total)
             return;
-        function row(label, name, style, difference) {
+        function row(label, name, style, difference, key) {
             var button = document.createElement('button'), badge = document.createElement('span');
             badge.textContent = label;
             badge.className = style;
             var inspectLabel = document.createElement('span');
             inspectLabel.textContent = 'View declarations →';
             button.append(badge, name, inspectLabel);
-            button.onclick = function () { inspect(button, group, a, b, label, difference); };
+            button.onclick = function () { inspect(button, group, a, b, key ? label + ' · ' + name : label, difference, key); };
             return button;
         }
         if (group.membership || group.issue) {
@@ -176,10 +221,10 @@ function createSchemaComparison() {
             return;
         }
         var box = document.createElement('details'), header = document.createElement('summary');
-        header.textContent = group.name + ' · ' + (rows.length ? rows.length + ' to review' : 'No differences in checked attributes');
+        header.textContent = group.name + ' · ' + (total ? total + ' to review' : 'No differences in checked attributes');
         box.append(header);
-        box.open = !!rows.length;
-        if (!rows.length) {
+        box.open = !!total;
+        if (!total) {
             var names = document.createElement('p');
             names.textContent = Array.from(group.before.columns.values(), function (c) { return c.name; }).join(', ');
             box.append(names);
@@ -200,6 +245,17 @@ function createSchemaComparison() {
                 name += ' · Partial';
             box.append(row(badge, name, added ? 'compare-added' : removed ? 'compare-removed' : verified ? 'compare-modified' : 'compare-gap', difference));
         }
+        for (const edit of keys) {
+            var key = edit.before[0] || edit.after[0];
+            var caption = key.kind + ' · ' + (key.name || key.columns.join(', ') || 'Unnamed');
+            if (edit.verdict === 'Name only')
+                caption = key.kind + ' · ' + (key.name || 'Unnamed') + ' → ' + (edit.after[0].name || 'Unnamed');
+            else
+                caption += ' · ' + edit.detail;
+            var keyStyle = edit.verdict === 'Review' ? 'compare-gap' : edit.verdict === 'Added' ? 'compare-added' :
+                edit.verdict === 'Removed' ? 'compare-removed' : 'compare-modified';
+            box.append(row(edit.verdict === 'Review' ? 'Unverified' : edit.verdict, caption, keyStyle, undefined, edit));
+        }
         results.append(box);
     }
     function note(side) {
@@ -208,14 +264,15 @@ function createSchemaComparison() {
         var tables = Array.from(side.tables.values());
         var checked = tables.filter(function (t) { return !t.issue; });
         var columns = checked.reduce(function (n, t) { return n + t.columns.size; }, 0);
-        return checked.length + ' of ' + tables.length + ' tables supported · ' + columns + ' columns';
+        var keys = checked.reduce(function (n, t) { return n + t.keys.length; }, 0);
+        return checked.length + ' of ' + tables.length + ' tables supported · ' + columns + ' columns · ' + keys + ' keys and indexes';
     }
     function compare() {
         if (ready() || run.hidden)
             return;
         var job = busy('Checking table declarations…');
         var dialect = profile.value;
-        var work = compareSchemaColumns({ text: before.value, complete: left.checked, dialect: dialect, inventory: oldSchemas.value }, { text: after.value, complete: right.checked, dialect: dialect, inventory: newSchemas.value }, scope.checked);
+        var work = compareSchemaColumns({ text: before.value, complete: left.checked, dialect: dialect, inventory: oldSchemas.value, keysComplete: oldKeys.checked }, { text: after.value, complete: right.checked, dialect: dialect, inventory: newSchemas.value, keysComplete: newKeys.checked }, scope.checked);
         function advance() {
             if (job !== revision || !dialog.open)
                 return;
@@ -227,7 +284,7 @@ function createSchemaComparison() {
                     var summary = c.matched ? 'Column names · ' + c.matched + ' matched ' + (c.matched === 1 ? 'table' : 'tables') + ' · ' + c.retained + ' retained · ' + c.added + ' added · ' +
                         c.removed + ' removed' : 'No comparable tables in common';
                     if (c.gaps)
-                        summary += ' · ' + c.gaps + ' unverified';
+                        summary += ' · ' + c.gaps + ' unverified overall';
                     else if (c.matched && !c.added && !c.removed)
                         summary += ' · No column name differences in the matched tables.';
                     reset(review.blocked || summary);
@@ -236,6 +293,8 @@ function createSchemaComparison() {
                     if (!review.blocked) {
                         get('totals').textContent = 'Tables · ' + c.tablesAdded + ' added · ' + c.tablesRemoved + ' removed   |   Columns · ' +
                             c.modified + ' modified · ' + c.attributes + ' attribute changes · ' + c.shifted + ' position shifts';
+                        get('key-totals').textContent = 'Keys and indexes · ' + c.keysAdded + ' added · ' + c.keysRemoved + ' removed · ' +
+                            c.keysModified + ' modified · ' + c.keysRenamed + ' name only';
                         filter.hidden = false;
                         function draw() {
                             results.replaceChildren();
@@ -261,11 +320,11 @@ function createSchemaComparison() {
     oldSchemas.oninput = newSchemas.oninput = function () { reset(); };
     profile.onchange = function () {
         oldSchemas.value = newSchemas.value = '';
-        scope.checked = left.checked = right.checked = false;
+        scope.checked = left.checked = right.checked = oldKeys.checked = newKeys.checked = false;
         reset();
     };
     after.oninput = function () { draftChanged(); };
-    scope.onchange = left.onchange = right.onchange = function () { reset(); };
+    scope.onchange = left.onchange = right.onchange = oldKeys.onchange = newKeys.onchange = function () { reset(); };
     get('import').onclick = function () { file.click(); };
     file.onchange = function () {
         var _a;
@@ -314,7 +373,7 @@ function createSchemaComparison() {
         invalidate: function () {
             unpaired = !!after.value;
             oldSchemas.value = newSchemas.value = '';
-            left.checked = right.checked = scope.checked = false;
+            left.checked = right.checked = scope.checked = oldKeys.checked = newKeys.checked = false;
             if (dialog.open)
                 close();
         }
