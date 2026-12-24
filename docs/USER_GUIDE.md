@@ -299,14 +299,45 @@ maps the synonym `dbo.Pupil` to the declared table. Rerun with
 invalidates the result. A suffix, conflicting entry or case mismatch
 cannot establish the same binding.
 
-Use a single-database DDL snapshot without drops or renames. Match
-spelling and case. Separate statements with semicolons or a standalone GO.
-The [impact limits](ACCURACY.md#direct-impact) describe the T-SQL
-subset. Zero established uses cannot guarantee that a drop is safe.
+Use a single-database DDL snapshot without drops or renames. Select the
+matching dialect and separate statements with semicolons. T-SQL also
+accepts a standalone GO. Review the [dialect coverage](ACCURACY.md#manual-rename-and-dialect-coverage)
+before interpreting the results. Zero established uses cannot guarantee
+that a drop is safe.
 
 Use **Remove** for an individual file, **Retry** after a read error, or
 **Clear inputs** to discard the investigation's SQL, reports and catalogue. Returning to the
 diagram keeps the inputs available in this tab. Edits invalidate results.
+
+### Preview a manual rename
+
+Select `dbo.Student.Fee` in ERD and open **Investigate impact**.
+Choose **Rename column**, enter `Tuition`, then select **Confirm this name**.
+Paste this SQL and choose **Check impact**.
+
+```sql
+SELECT s.Fee FROM dbo.Student AS s;
+SELECT s.Tuition FROM dbo.Student AS s;
+SELECT * FROM dbo.Student;
+```
+
+The first reference loses its binding. The second becomes newly bound
+and does not count as a previous use. The wildcard still reads the table,
+but an output name may change. **Original declaration** opens the DDL.
+Select a role and location to see the unchanged consumer text.
+
+For a table rename, choose **Whole table**, then **Rename table**.
+Enter only the new table name, such as `Learner`. The schema stays fixed.
+Editing the name or changing the target or dialect requires confirmation
+again. **Cancel rename** clears the proposal and returns to **Show uses**.
+Confirmation authorizes a local comparison only. No SQL runs or changes.
+
+**Retained** means the same binding remains available in the model.
+**Retargeted** indicates a different declaration. **Newly ambiguous**
+means another source now matches the reference. **Untested references**
+identify gaps. To review an updated view, supply its revised definition
+separately in place of the old one. An explicit `Tuition AS Amount` can
+preserve `Amount` for readers of the view.
 
 ### Trace a column to a report
 

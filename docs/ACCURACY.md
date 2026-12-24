@@ -44,7 +44,7 @@ SQL into a resolved dependency.
 
 The ERD investigation tests direct references against the supplied DDL.
 It assumes unchanged SQL and a single database. It cannot predict whether
-a server will accept a drop or when a dependent statement will execute.
+a server will accept a change or when a dependent statement will execute.
 
 - Supported T-SQL reads include explicit projections, simple expressions,
   aliased joins and self-joins, WHERE, GROUP BY, HAVING and ORDER BY.
@@ -63,6 +63,37 @@ a server will accept a drop or when a dependent statement will execute.
 - Nested queries, complex procedure bodies, dynamic
   SQL and unsupported syntax need independent review. This check assumes
   syntactically valid input and does not validate the whole statement.
+
+### Manual rename and dialect coverage
+
+The investigation accepts a single new name in the same namespace.
+It compares each supported occurrence against the supplied declarations
+and a temporary lookup with that name changed. SQL, explicit aliases and
+catalogue targets remain fixed. The preview does not infer a rename or
+simulate database-specific rewrites, object IDs or cascading changes.
+
+| Profile | Drop column / table | Rename column / table | Identifier comparison | Additional inputs |
+|---|---|---|---|---|
+| [T-SQL](https://learn.microsoft.com/en-us/sql/relational-databases/databases/database-identifiers) | Both | Both | Exact spelling, brackets with doubled closing brackets | Procedures, catalogue, declared FKs and embedded SQL Server reports |
+| [PostgreSQL](https://www.postgresql.org/docs/current/sql-syntax-lexical.html) | Both | Both | Lowercase ordinary names, preserve double-quoted case | SQL and named views |
+| [DB2](https://www.ibm.com/docs/en/db2/12.1.x?topic=elements-identifiers) | Both | Both | Uppercase ordinary names, preserve double-quoted case | SQL and named views |
+| [SQLite](https://www.sqlite.org/lang_keywords.html) | Both | Both | ASCII case-insensitive, ordinary or double-quoted names | SQL and named views |
+
+All four profiles cover schema-qualified tables, named projections,
+simple reads and writes, and explicit named view outputs. The non-T-SQL
+profiles use ASCII names, accept doubled double quotes, and require
+semicolon-separated statements. They exclude GO, T-SQL assignment
+aliases and procedure calls. Qualify double-quoted SQLite columns with
+a table or alias to avoid [string literal ambiguity](https://www.sqlite.org/quirks.html).
+Choose the database profile explicitly. Server configuration and search
+paths are never inferred.
+
+Proposed names use a conservative ASCII subset with a 63-character limit
+for PostgreSQL and 128 for the other profiles. Delimit reserved words.
+Embedded dots, case-only changes, unsupported delimiters and collisions
+are rejected. The ERD can collapse objects that differ only by case.
+Resolve conflicting declarations first. The checks do not reproduce
+every server version's keyword list, collation or identifier limits.
 
 ### Downstream impact
 

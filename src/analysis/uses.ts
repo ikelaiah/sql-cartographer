@@ -10,6 +10,7 @@ type ImpactRole = 'Table read' | 'Projection' | 'Join' | 'Filter' | 'Grouping' |
   'Insert' | 'Positional insert' | 'Delete' | 'Local FK' | 'Referenced FK' | 'Call' | 'Contains dataset' | 'Command';
 
 interface ImpactReference extends SourceSpan {
+  change?: ImpactChange;
   role: ImpactRole;
   column?: string;
   evidence?: string;
@@ -39,7 +40,7 @@ interface ImpactUse extends ImpactReference {
 
 interface ImpactStatement {
   uses: ImpactUse[];
-  gaps: {span: SourceSpan; reason: string}[];
+  gaps: {span: SourceSpan; reason: string; lookup?: 'ambiguous' | 'missing'}[];
 }
 
 function impactIdentifier(token: Token | undefined): string | null {
@@ -124,7 +125,7 @@ function impactProjection(item: Token[]){
 }
 
 function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat?: Catalogue): ImpactStatement | string {
-  var unsupported='Unsupported statement or scope. Use direct T-SQL reads or named writes on declared tables.';
+  var unsupported='Unsupported statement or scope. Use direct reads or named writes on declared tables.';
   var result: ImpactStatement={uses:[],gaps:[]};
   var sources: ImpactRelation[]=[];
   var aliases=new Set<string>();
@@ -186,8 +187,9 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     }
     var bound=matches.filter(function(s){return s.table.columns.some(function(c){return c.name===column;});});
     if(bound.length!==1){
-      gap(span,bound.length?'Ambiguous column '+column+'. Qualify it with a table alias.':
-        'No exact source for '+column+'. Check the qualifier, spelling and case.');
+      result.gaps.push({span:span,lookup:bound.length?'ambiguous':'missing',
+        reason:bound.length?'Ambiguous column '+column+'. Qualify it with a table alias.':
+          'No exact source for '+column+'. Check the qualifier, spelling and case.'});
       return;
     }
     use(bound[0],span,role,column);

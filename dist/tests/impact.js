@@ -1,16 +1,16 @@
 "use strict";
 /* One consumer is a statement, even if a column is projected twice. */
 function runImpactFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x;
     var ddl = 'CREATE TABLE dbo.Student (Id INT, Fee INT);\nCREATE TABLE archive.Student (Id INT, Fee INT);';
     var query = '-- Fee 😀\r\nSELECT s.Fee, s.[Fee] AS Copy FROM dbo.Student AS s;';
     var other = 'SELECT Fee FROM archive.Student;';
     var dynamic = "EXEC(@sql);";
-    function check(texts, drop = false, baseline = ddl, column = 'Fee', catalogue = '') {
+    function check(texts, drop = false, baseline = ddl, column = 'Fee', catalogue = '', options = {}) {
         var schema = parseSchema(baseline);
         var files = texts.map(function (text, i) { return { id: i, name: 'fees.sql', text: text }; });
         var before = JSON.stringify([files, schema]);
-        var search = analyseImpact(schema, 'DBO.STUDENT', column, files, drop, catalogue ? parseCatalogue(catalogue).catalogue : undefined);
+        var search = analyseImpact(schema, 'DBO.STUDENT', column, files, drop, catalogue ? parseCatalogue(catalogue).catalogue : undefined, options);
         var step = search.next();
         while (!step.done)
             step = search.next();
@@ -229,5 +229,89 @@ function runImpactFixtures(record) {
         '<Report><DataSets>'];
     var unresolved = school(invalidReports);
     record('unknown providers, expressions, shared, missing, ambiguous and malformed commands stay gaps', unresolved.findings.length === 3 && unresolved.gaps.length === invalidReports.length + 1, unresolved);
+    function rename(name, dialect = 'tsql', confirmed = true) {
+        return { dialect: dialect, rename: { name: name, confirmed: confirmed } };
+    }
+    function changes(result) {
+        return result.findings.map(function (f) {
+            return f.references.map(function (r) {
+                var _a;
+                return ((_a = r.change) === null || _a === void 0 ? void 0 : _a.verdict) || f.effect;
+            }).join();
+        }).join('|');
+    }
+    for (const bad of ['', '   ', 'Fee', 'fee', 'Id', 'SELECT', 'TABLE', 'other.Tuition', '[a.b]', '[open',
+        'X; DROP TABLE x', '/*fee*/New', '<b>x</b>', '[x; DELETE]', '"Tuition"', 'x'.repeat(129)]) {
+        var rejected = check([query], false, ddl, 'Fee', '', rename(bad));
+        record('invalid or conflicting name is blocked ' + bad, !!rejected.blocked && !rejected.findings.length, rejected);
+    }
+    var unconfirmedName = check([query], false, ddl, 'Fee', '', rename('Tuition', 'tsql', false));
+    record('explicit confirmation is mandatory', !!unconfirmedName.blocked && !unconfirmedName.findings.length);
+    var escaped = check(['SELECT [New]]Fee] FROM dbo.Student'], false, ddl, 'Fee', '', rename('[New]]Fee]'));
+    record('escaped delimiters are one identifier', changes(escaped) === 'Newly bound' &&
+        ((_s = escaped.rename) === null || _s === void 0 ? void 0 : _s.after) === 'dbo.Student.New]Fee' && impactNewName('[Order]', 'tsql') === 'Order', escaped);
+    var sameName = 'SELECT Tuition FROM dbo.Student s JOIN dbo.Charges c ON s.Id=c.Id';
+    var extra = ddl + 'CREATE TABLE dbo.Charges (Id INT, Tuition INT);';
+    var ambiguousRename = check([sameName], false, extra, 'Fee', '', rename('Tuition'));
+    record('an existing unqualified reference can become ambiguous', changes(ambiguousRename) === 'Newly ambiguous' &&
+        ambiguousRename.findings[0].references[0].change.before === 'dbo.Charges.Tuition', ambiguousRename);
+    var mixedRename = check(['SELECT Fee, Tuition FROM dbo.Student', 'SELECT * FROM dbo.Student',
+        'INSERT INTO dbo.Student VALUES (1,2)', dynamic], false, ddl, 'Fee', '', rename('Tuition'));
+    record('loss, new binding, shape, positional retention and opaque SQL stay separate', changes(mixedRename) === 'Lost,Newly bound|Shape risk|Retained' && mixedRename.gaps.length === 1, mixedRename);
+    var revised = check([view.replace('s.Fee AS', 's.Tuition AS'), invoice], false, ddl, 'Fee', '', rename('Tuition'));
+    var unchanged = check([view, invoice], false, ddl, 'Fee', '', rename('Tuition'));
+    record('a separately supplied view can keep Amount valid for its reader', ((_t = revised.findings[0]) === null || _t === void 0 ? void 0 : _t.references[0].change.verdict) === 'Newly bound' && ((_u = revised.findings[1]) === null || _u === void 0 ? void 0 : _u.effect) === 'retained' &&
+        ((_v = unchanged.findings[0]) === null || _v === void 0 ? void 0 : _v.references[0].change.verdict) === 'Lost' && ((_w = unchanged.findings[1]) === null || _w === void 0 ? void 0 : _w.effect) === 'exposure', revised);
+    var tableAlias = 'SELECT s.Fee FROM dbo.Student AS s';
+    var tableRename = check([tableAlias, tableAlias.replace('dbo.Student', 'dbo.Learner'), other], false, ddl, null, '', rename('Learner'));
+    record('renaming a table rebinds both names without rewriting the explicit alias', changes(tableRename) === 'Lost,Lost|Newly bound,Newly bound' && tableRename.findings[0].references[0].start === tableAlias.indexOf('Fee') &&
+        tableRename.findings[1].references[0].change.after === 'dbo.Learner.Fee', tableRename);
+    var viaAlias = check([synonym], false, ddl, null, meta, rename('Learner'));
+    record('an unchanged synonym retains its provenance and still targets the old name', changes(viaAlias) === 'Lost,Lost' && ((_x = viaAlias.findings[0].references[0].evidence) === null || _x === void 0 ? void 0 : _x.includes('Pupil')) === true, viaAlias);
+    record('table proposals cannot replace another table, attached view or synonym', !!check([query], false, extra, null, '', rename('Charges')).blocked &&
+        !!check([view], false, ddl, null, '', rename('vFees')).blocked && !!check([query], false, ddl, null, meta, rename('Pupil')).blocked);
+    var pair = parseSchema(ddl).entities;
+    var baseline = parseSchema(ddl);
+    var bindingScope = impactScope(baseline, baseline.entities[0], 'Fee', rename('Tuition'));
+    var firstUse = { start: 0, end: 3, table: pair[0], role: 'Projection', column: 'Fee' };
+    record('equal spelling on a different source is a retarget', typeof bindingScope !== 'string' &&
+        impactChange(firstUse, Object.assign(Object.assign({}, firstUse), { table: pair[1] }), bindingScope, false).verdict === 'Retargeted');
+    for (const dialect of ['tsql', 'postgres', 'db2', 'sqlite']) {
+        var quoted = dialect === 'tsql' ? '[Fee]' : '"Fee"';
+        var table = dialect === 'tsql' ? 'dbo.[Student]' : 'dbo."Student"';
+        var data = 'CREATE TABLE ' + table + ' (Id INT, ' + quoted + ' INT); CREATE TABLE archive.Student (Id INT, Fee INT);';
+        var direct = 'SELECT s.' + quoted + ' FROM ' + table + ' AS s';
+        var missingName = 'SELECT ' + quoted + ' FROM Student';
+        var controls = [direct, other, missingName];
+        var dialectOpts = { dialect: dialect };
+        var profileView = check([view, invoice], true, ddl, 'Fee', '', dialectOpts);
+        record(dialect + ' preserves named outputs through a view', profileView.findings.length === 2 &&
+            profileView.findings[1].references[0].mapped && !profileView.gaps.length, profileView);
+        var namedWrites = check(['UPDATE dbo.Student SET Fee=Fee+1', 'DELETE FROM dbo.Student WHERE Fee=1',
+            'INSERT INTO dbo.Student (Id,Fee) VALUES (1,2)'], false, ddl, 'Fee', '', rename('Tuition', dialect));
+        record(dialect + ' rechecks named writes', changes(namedWrites) === 'Lost,Lost|Lost|Lost' && !namedWrites.gaps.length, namedWrites);
+        for (const col of ['Fee', null]) {
+            var removedSymbol = check(controls, true, data, col, '', dialectOpts);
+            var renamedSymbol = check(controls, false, data, col, '', rename(col ? 'Tuition' : 'Learner', dialect));
+            record(dialect + ' drop ' + (col || 'table') + ' binds one target and leaves the short name unresolved', removedSymbol.findings.length === 1 && removedSymbol.findings[0].effect === 'lost' && removedSymbol.gaps.length === 1 &&
+                removedSymbol.findings[0].sourceId === 0, removedSymbol);
+            record(dialect + ' rename ' + (col || 'table') + ' rechecks exact identity only', renamedSymbol.findings.length === 1 && renamedSymbol.findings[0].sourceId === 0 &&
+                renamedSymbol.findings[0].references[0].change.verdict === 'Lost' && renamedSymbol.gaps.length === 1, renamedSymbol);
+        }
+        var differentCase = check(['SELECT FEE FROM DBO.STUDENT'], true, ddl, 'Fee', '', dialectOpts);
+        record(dialect + ' ordinary case follows the selected profile', dialect === 'tsql' ? differentCase.gaps.length === 1 : differentCase.findings.length === 1, differentCase);
+        if (dialect !== 'tsql') {
+            var quotedCase = check(['SELECT s."fee" FROM DBO."Student" AS s'], true, data, 'Fee', '', dialectOpts);
+            record(dialect + ' quoted case is evaluated independently', dialect === 'sqlite' ? quotedCase.findings.length === 1 : !quotedCase.findings.length && quotedCase.gaps.length === 1, quotedCase);
+            record(dialect + ' rejects wrong delimiters and decodes doubled quotes', !impactNewName('[Tuition]', dialect) && !!impactNewName('"Tu""ition"', dialect) &&
+                !impactNewName('"A.B"', dialect) && !impactNewName('select', dialect));
+            var unsupportedScope = check(['SELECT [Fee] FROM dbo.Student', writer], true, ddl, 'Fee', '', dialectOpts);
+            record(dialect + ' unsupported T-SQL syntax remains unresolved', !unsupportedScope.findings.length && unsupportedScope.gaps.length === 2, unsupportedScope);
+            var comparison = check(['SELECT Fee=Id FROM dbo.Student'], true, ddl, 'Fee', '', dialectOpts);
+            record(dialect + ' cannot use a T-SQL assignment alias', !comparison.findings.length && comparison.gaps.length === 1, comparison);
+        }
+    }
+    var sqliteStrings = check(['SELECT "Fee" FROM dbo.Student'], false, ddl, 'Fee', '', rename('Tuition', 'sqlite'));
+    record('a SQLite double-quoted fallback stays uncertain', sqliteStrings.gaps.length === 1 && !sqliteStrings.findings.length);
 }
 //# sourceMappingURL=impact.js.map
