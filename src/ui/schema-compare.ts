@@ -30,7 +30,8 @@ function createSchemaComparison(impact:ReturnType<typeof createImpactView>){
       get('impact-note').textContent=proposal;
       return;
     }
-    get('impact-note').textContent=(proposal.nullability?'Review writes, comparisons and outputs for this nullability change. ':
+    get('impact-note').textContent=(proposal.numeric?'Review numeric capacity, writes and consumer conversions. ':
+      proposal.nullability?'Review writes, comparisons and outputs for this nullability change. ':
       proposal.reduction?'Check the smaller byte limit and any supplied consumers. ':
       'Selected change only · Check unchanged consumers against Before. ')+
       (proposal.excluded.length?proposal.excluded.length+' other differences excluded.':'');
@@ -46,7 +47,7 @@ function createSchemaComparison(impact:ReturnType<typeof createImpactView>){
         attached=summary;
         if(summary){
           var c=summary.counts;
-          const change=summary.nullability||summary.narrowing;
+          const change=summary.nullability||summary.narrowing||summary.numeric;
           get('attached').textContent='Selected change only · '+summary.changeId+' · '+
             (change?(change.attribute==='Length'?'Length reduced':change.before.value+' → '+change.after.value)+
               ' · Consumer coverage '+change.consumerCoverage+' · ':'')+c.direct+' direct · '+

@@ -60,9 +60,88 @@ function nullabilityChange(group, column, dialect) {
         warning: after.value === 'NOT NULL' ? 'Check stored NULLs and incoming writes. Existing rows were not inspected.' :
             'Future values may be NULL. Review comparisons, counts and outputs. No row changes are assumed.' };
 }
+function decimalCapacity(column) {
+    const { Type, Precision, Scale } = column.facts;
+    if (!Type || !COMPARISON_DECIMAL.test(Type.value) || !Precision || !Scale || !column.typeSpan)
+        return;
+    const precision = Number(Precision.value), scale = Number(Scale.value);
+    if (precision < 1 || precision > 38 || scale < 0 || scale > precision)
+        return;
+    return { value: Type.value + '(' + precision + ',' + scale + ')', span: column.typeSpan, precision, scale, wholeDigits: precision - scale };
+}
+// The signed BIGINT endpoints exceed JavaScript's safe integer range.
+// Keep exact decimal strings from the declaration review through JSON.
+function integerCapacity(column) {
+    const type = column.facts.Type;
+    if (!type)
+        return;
+    switch (type.value) {
+        case 'SMALLINT': return Object.assign(Object.assign({}, type), { bits: 16, minimum: '-32768', maximum: '32767' });
+        case 'INT':
+        case 'INTEGER': return Object.assign(Object.assign({}, type), { bits: 32, minimum: '-2147483648', maximum: '2147483647' });
+        case 'BIGINT': return Object.assign(Object.assign({}, type), { bits: 64, minimum: '-9223372036854775808', maximum: '9223372036854775807' });
+    }
+}
+function numericChange(group, column, dialect) {
+    var _a;
+    const a = column.before, b = column.after;
+    if (!a || !b || !a.facts.Type || !b.facts.Type)
+        return 'Both declared types must be verified.';
+    const left = integerCapacity(a), right = integerCapacity(b);
+    if (!(left && right) && !(COMPARISON_DECIMAL.test(a.facts.Type.value) && COMPARISON_DECIMAL.test(b.facts.Type.value))) {
+        return 'This conversion needs independent review. Choose two supported integers or two explicit decimal declarations.';
+    }
+    if (dialect !== 'tsql')
+        return 'Numeric impact is available for T-SQL only.';
+    const attributes = ((_a = column.changes) === null || _a === void 0 ? void 0 : _a.map(c => c.attribute)) || [];
+    if (a.issue || b.issue || group.renamed || a.name !== b.name || a.facts.Identity || b.facts.Identity ||
+        a.facts.Generated || b.facts.Generated || attributes.some(key => !['Type', 'Precision', 'Scale'].includes(key))) {
+        return 'Choose a verified numeric change with no rename, generated values or other edits to this column.';
+    }
+    if (left && right) {
+        if (left.bits === right.bits)
+            return 'The declared integer range is unchanged.';
+        const rangeReduced = right.bits < left.bits;
+        return { attribute: 'Numeric', attributes, family: 'integer', before: left, after: right, rangeReduced, scaleReduced: false,
+            warning: rangeReduced ? 'The integer range shrinks. Check stored values and incoming writes for overflow. No rows were inspected.' :
+                'The integer range expands. Review consumers that still expect the smaller range. No rows were inspected.' };
+    }
+    const before = decimalCapacity(a), after = decimalCapacity(b);
+    if (!before || !after)
+        return 'Specify precision (1–38) and scale (0 through precision) explicitly on both sides.';
+    if (before.precision === after.precision && before.scale === after.scale)
+        return 'The declared numeric capacity is unchanged.';
+    const rangeReduced = after.wholeDigits < before.wholeDigits, scaleReduced = after.scale < before.scale;
+    const warnings = [];
+    if (rangeReduced)
+        warnings.push('Fewer whole digits fit. Check large values for overflow.');
+    if (scaleReduced) {
+        warnings.push('Fewer fractional digits fit. Conversion may round values.');
+        if (after.wholeDigits === before.wholeDigits)
+            warnings.push('Rounding near the limit can also overflow.');
+    }
+    if (!warnings.length)
+        warnings.push('Capacity increases. Check whether downstream consumers can accept larger or more precise values.');
+    return { attribute: 'Numeric', attributes, family: 'decimal', before, after, rangeReduced, scaleReduced,
+        warning: warnings.join(' ') + ' No rows were inspected.' };
+}
 function assessmentScope(selected, result) {
     return { changeId: selected.changeId, revision: selected.revision, excluded: selected.excludedIds,
         consumerCoverage: !result.coverage.length ? 'unsupplied' : result.gaps.length ? 'partial' : 'checked' };
+}
+function numericAssessment(selected, result) {
+    if (!selected.numeric)
+        return undefined;
+    return Object.assign(Object.assign(Object.assign({}, assessmentScope(selected, result)), selected.numeric), { scope: 'Selected numeric change only · Before with unchanged consumers' });
+}
+function numericDetails(change) {
+    if (change.family === 'integer')
+        return [
+            'Before range · ' + change.before.minimum + ' to ' + change.before.maximum,
+            'After range · ' + change.after.minimum + ' to ' + change.after.maximum
+        ];
+    return ['Whole digits · ' + change.before.wholeDigits + ' → ' + change.after.wholeDigits,
+        'Fractional digits · ' + change.before.scale + ' → ' + change.after.scale];
 }
 function nullabilityAssessment(selected, result) {
     if (!selected.nullability)
@@ -77,13 +156,13 @@ function narrowingAssessment(selected, result) {
 /* Bind to the original parser spans. Display labels and folded comparison
    names need not match the diagram's spelling or its internal IDs. */
 function comparisonProposal(schema, review, items, item, revision) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m;
     const group = item.group, old = group.before, column = item.column, rename = item.verdict === 'Renamed';
     if (review.blocked || !items.includes(item) || schema.text !== review.before.text)
         return 'Refresh and compare the current Before declaration.';
     const modified = column && item.verdict === 'Modified';
     if (!old || group.issue || item.key || (!modified && !rename && item.verdict !== 'Removed' && item.verdict !== 'Table removed')) {
-        return 'Choose a verified removal, confirmed rename or supported T-SQL length or nullability change.';
+        return 'Choose a verified removal, confirmed rename or supported T-SQL column change.';
     }
     var table = schema.entities.find(t => t.kind === 'table' && !t.unresolved && t.span.start === old.span.start);
     if (!table)
@@ -97,13 +176,18 @@ function comparisonProposal(schema, review, items, item, revision) {
     const nullability = nullEdit ? nullabilityChange(group, column, dialect) : undefined;
     if (typeof nullability === 'string')
         return nullability;
-    const reduction = modified && !nullEdit ? lengthReduction(group, column, dialect) : undefined;
+    const numericEdit = modified && ((_b = column.changes) === null || _b === void 0 ? void 0 : _b.some(c => ['Type', 'Precision', 'Scale'].includes(c.attribute)));
+    const numeric = numericEdit ? numericChange(group, column, dialect) : undefined;
+    if (typeof numeric === 'string')
+        return numeric;
+    const reduction = modified && !nullEdit && !numericEdit ? lengthReduction(group, column, dialect) : undefined;
     if (typeof reduction === 'string')
         return reduction;
-    var proposal = { revision, changeId: item.id, operation: nullability ? 'nullability' : reduction ? 'narrow' : rename ? 'rename' : 'drop', dialect, table,
-        column: (_b = field === null || field === void 0 ? void 0 : field.name) !== null && _b !== void 0 ? _b : null, declaration: (original === null || original === void 0 ? void 0 : original.span) || old.span, excluded: [], excludedIds: [], reduction, nullability };
+    const operation = numeric ? 'numeric' : nullability ? 'nullability' : reduction ? 'narrow' : rename ? 'rename' : 'drop';
+    var proposal = { revision, changeId: item.id, operation, dialect, table,
+        column: (_c = field === null || field === void 0 ? void 0 : field.name) !== null && _c !== void 0 ? _c : null, declaration: (original === null || original === void 0 ? void 0 : original.span) || old.span, excluded: [], excludedIds: [], reduction, nullability, numeric };
     if (rename) {
-        var span = ((_c = column === null || column === void 0 ? void 0 : column.after) === null || _c === void 0 ? void 0 : _c.span) || ((_d = group.after) === null || _d === void 0 ? void 0 : _d.nameSpan);
+        var span = ((_d = column === null || column === void 0 ? void 0 : column.after) === null || _d === void 0 ? void 0 : _d.span) || ((_e = group.after) === null || _e === void 0 ? void 0 : _e.nameSpan);
         if (!span)
             return 'Missing replacement name.';
         proposal.proposed = review.after.text.slice(span.start, span.end);
@@ -114,12 +198,12 @@ function comparisonProposal(schema, review, items, item, revision) {
         if (other === item)
             continue;
         proposal.excludedIds.push(other.id);
-        var name = ((_f = (_e = other.column) === null || _e === void 0 ? void 0 : _e.before) === null || _f === void 0 ? void 0 : _f.name) || ((_h = (_g = other.column) === null || _g === void 0 ? void 0 : _g.after) === null || _h === void 0 ? void 0 : _h.name) || ((_j = other.key) === null || _j === void 0 ? void 0 : _j.detail);
+        var name = ((_g = (_f = other.column) === null || _f === void 0 ? void 0 : _f.before) === null || _g === void 0 ? void 0 : _g.name) || ((_j = (_h = other.column) === null || _h === void 0 ? void 0 : _h.after) === null || _j === void 0 ? void 0 : _j.name) || ((_k = other.key) === null || _k === void 0 ? void 0 : _k.detail);
         proposal.excluded.push(other.id + ' · ' + other.group.name + (name ? ' · ' + name : '') + ' · ' + other.verdict);
     }
-    if (!modified && ((_k = column === null || column === void 0 ? void 0 : column.changes) === null || _k === void 0 ? void 0 : _k.length))
+    if (!modified && ((_l = column === null || column === void 0 ? void 0 : column.changes) === null || _l === void 0 ? void 0 : _l.length))
         proposal.excluded.unshift('Other changes on this column · ' + column.changes.map(c => c.attribute).join(', '));
-    if ((original === null || original === void 0 ? void 0 : original.issue) || ((_l = column === null || column === void 0 ? void 0 : column.after) === null || _l === void 0 ? void 0 : _l.issue))
+    if ((original === null || original === void 0 ? void 0 : original.issue) || ((_m = column === null || column === void 0 ? void 0 : column.after) === null || _m === void 0 ? void 0 : _m.issue))
         proposal.excluded.unshift('Unverified column attributes');
     return proposal;
 }
@@ -174,12 +258,13 @@ function comparisonAssessment(review, decisions, revision, impact) {
                 ['Review', 'Case conflict', 'Only in Before', 'Only in After'].includes(verdict)) };
     });
     const current = (impact === null || impact === void 0 ? void 0 : impact.revision) === revision ? impact : undefined;
-    const checked = (current === null || current === void 0 ? void 0 : current.narrowing) || (current === null || current === void 0 ? void 0 : current.nullability);
+    const checked = (current === null || current === void 0 ? void 0 : current.narrowing) || (current === null || current === void 0 ? void 0 : current.nullability) || (current === null || current === void 0 ? void 0 : current.numeric);
+    const checkedAttributes = !checked ? [] : checked.attribute === 'Numeric' ? checked.attributes : [checked.attribute];
     return { format: 'sql-cartographer-comparison', version: checked ? 2 : 1, revision, direction: 'Before → After', scope: 'Full comparison · Same database',
         dialect: review.before.dialect, completion: partialComparison(review) ? 'partial' : 'complete',
         coverage: { before: comparisonCoverage(review.before), after: comparisonCoverage(review.after) }, counts: review.counts,
         decisions: { confirmed: decisions.confirmed.map(decision), rejected: decisions.rejected.map(decision) }, changes,
-        impact: current ? Object.assign(Object.assign({}, current), { scope: 'Selected change only · Before with unchanged consumers', excluded: changes.filter(c => c.id !== current.changeId).map(c => c.id), excludedFacets: ((_b = (_a = changes.find(c => c.id === current.changeId)) === null || _a === void 0 ? void 0 : _a.facets) === null || _b === void 0 ? void 0 : _b.map(c => c.attribute).filter(attribute => attribute !== (checked === null || checked === void 0 ? void 0 : checked.attribute))) || [] }) : null,
+        impact: current ? Object.assign(Object.assign({}, current), { scope: 'Selected change only · Before with unchanged consumers', excluded: changes.filter(c => c.id !== current.changeId).map(c => c.id), excludedFacets: ((_b = (_a = changes.find(c => c.id === current.changeId)) === null || _a === void 0 ? void 0 : _a.facets) === null || _b === void 0 ? void 0 : _b.map(c => c.attribute).filter(attribute => !checkedAttributes.includes(attribute))) || [] }) : null,
         limitations: ['Supplied declarations and confirmed coverage only. No combined After assessment.',
             'Ranges are zero-based UTF-16 offsets with exclusive ends. Missing declarations have no token range.',
             'Names may be sensitive. Unsafe names and default literals are omitted.'] };
@@ -199,8 +284,13 @@ function comparisonMarkdown(report) {
         for (const d of items)
             lines.push('- ' + action + ' · ' + d.from + (d.column ? '.' + d.column : '') + ' → ' + d.to + (d.replacement ? '.' + d.replacement : ''));
     }
-    if (report.impact)
-        lines.push('', '## Selected change only', '', report.impact.changeId + ' · ' + report.impact.operation, '', '```json', JSON.stringify(report.impact, null, 2), '```');
+    if (report.impact) {
+        lines.push('', '## Selected change only', '', report.impact.changeId + ' · ' + report.impact.operation);
+        const numeric = report.impact.numeric;
+        if (numeric)
+            lines.push('', numeric.before.value + ' → ' + numeric.after.value, '', ...numericDetails(numeric).map(s => '- ' + s), '', numeric.warning);
+        lines.push('', '```json', JSON.stringify(report.impact, null, 2), '```');
+    }
     lines.push('', '## Differences', '');
     for (const c of report.changes) {
         lines.push('### ' + c.id + ' · ' + c.kind + ' · ' + c.verdict + (c.unverified ? ' · Unverified' : ''), '');

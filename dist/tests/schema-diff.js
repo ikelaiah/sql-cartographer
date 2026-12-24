@@ -1,6 +1,6 @@
 "use strict";
 function runSchemaComparisonFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
     var school = 'CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);';
     var archive = school.replace('dbo', 'archive');
     var before = school + archive, after = before.replace('Fee', 'Tuition');
@@ -12,6 +12,51 @@ function runSchemaComparisonFixtures(record) {
         return step.value;
     }
     const email = 'CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Email VARCHAR(100) NULL);';
+    const amountDDL = (type) => 'CREATE TABLE dbo.Invoice (Id INT PRIMARY KEY, Amount ' + type + ' NULL);';
+    function numericProposal(from, to, profile = 'tsql') {
+        const left = amountDDL(from), right = amountDDL(to);
+        const review = compare(left, right, true, true, true, profile), items = comparisonChanges(review);
+        return items.length ? comparisonProposal(parseSchema(left), review, items, items[0], 4) : 'No verified change';
+    }
+    function capacities(from, to) {
+        const proposal = numericProposal(from, to);
+        if (typeof proposal === 'string' || !proposal.numeric)
+            throw new Error(from + ' → ' + to + ' missing numeric capacity');
+        return proposal.numeric;
+    }
+    const signedRanges = [
+        ['SMALLINT', '-32768', '32767'], ['INT', '-2147483648', '2147483647'],
+        ['BIGINT', '-9223372036854775808', '9223372036854775807']
+    ];
+    record('signed T-SQL capacity changes preserve exact endpoints in both directions', signedRanges.every(([from, min, max], i) => signedRanges.every(([to, low, high], j) => {
+        if (i === j)
+            return true;
+        const n = capacities(from, to);
+        return n.family === 'integer' && n.before.minimum === min && n.before.maximum === max &&
+            n.after.minimum === low && n.after.maximum === high && n.rangeReduced === (i > j) && !n.scaleReduced &&
+            n.attributes.join() === 'Type' && n.before.value === from && n.after.value === to;
+    })));
+    record('integer alias is equivalent to INT and cannot authorize cross-family or mixed changes', typeof numericProposal('INT', 'INTEGER') === 'string' && capacities('INTEGER', 'SMALLINT').rangeReduced &&
+        typeof numericProposal('INT', 'FLOAT') === 'string' && typeof numericProposal('INT', 'DECIMAL(9,0)') === 'string' &&
+        typeof numericProposal('INT IDENTITY', 'BIGINT IDENTITY') === 'string' &&
+        typeof numericProposal('BIGINT', 'INT DEFAULT 0') === 'string' && typeof numericProposal('BIGINT', 'INT', 'sqlite') === 'string');
+    const trade = capacities('DECIMAL(10,2)', 'DECIMAL ( 10 , 4 )');
+    record('higher scale reduces whole digits at constant precision', trade.family === 'decimal' &&
+        trade.before.wholeDigits === 8 && trade.after.wholeDigits === 6 && trade.after.scale === 4 &&
+        trade.rangeReduced && !trade.scaleReduced && trade.attributes.join() === 'Scale' &&
+        amountDDL('DECIMAL ( 10 , 4 )').slice(trade.after.span.start, trade.after.span.end) === 'DECIMAL ( 10 , 4 )', trade);
+    const fractions = capacities('DECIMAL(10,2)', 'DECIMAL(9,1)');
+    record('precision and scale edits are assessed together and rounding can carry', fractions.family === 'decimal' && fractions.attributes.join() === 'Precision,Scale' &&
+        fractions.before.wholeDigits === fractions.after.wholeDigits && fractions.scaleReduced && !fractions.rangeReduced &&
+        fractions.warning.includes('Rounding'), fractions);
+    const both = capacities('NUMERIC(38,10)', 'DECIMAL(6,1)');
+    const wider = capacities('DECIMAL(1,0)', 'DECIMAL(38,37)');
+    const pureFraction = capacities('NUMERIC(38,0)', 'NUMERIC(38,38)');
+    record('decimal boundaries include zero scale, full scale, mixed synonyms and widening', both.rangeReduced && both.scaleReduced && both.attributes.length === 3 && !wider.rangeReduced && !wider.scaleReduced &&
+        pureFraction.family === 'decimal' && pureFraction.after.wholeDigits === 0);
+    record('invalid or implicit dimensions, changed families and unsupported profiles withhold numeric conclusions', ['DECIMAL', 'DECIMAL(8)', 'DECIMAL(0,0)', 'DECIMAL(39,1)', 'DECIMAL(2,3)', 'DECIMAL(8,-2)',
+        'NUMERIC(10,2)', 'FLOAT', 'BIGINT', 'VARCHAR(8)', 'DECIMAL(2,1) DEFAULT 1'].every(type => typeof numericProposal('DECIMAL(10,2)', type) === 'string') &&
+        ['postgres', 'db2', 'sqlite'].every(profile => typeof numericProposal('DECIMAL(10,2)', 'DECIMAL(10,3)', profile) === 'string'));
     function lengthCheck(a, b, profile = 'tsql') {
         const review = compare(a, b, true, true, true, profile);
         const items = comparisonChanges(review);
@@ -69,6 +114,45 @@ function runSchemaComparisonFixtures(record) {
     const impact = { revision: 9, operation: selected.operation, impactRevision: 1, changeId: selected.changeId,
         counts: impactIndex(empty).counts, narrowing };
     const decisions = { confirmed: [], rejected: [] };
+    const oldAmount = amountDDL('DECIMAL(10,2)') + archive;
+    const newAmount = amountDDL('DECIMAL(9,1)') + archive.replace('Fee INT', 'Fee BIGINT');
+    const numericReview = compare(oldAmount, newAmount);
+    const numericItems = comparisonChanges(numericReview);
+    const numericTarget = comparisonProposal(parseSchema(oldAmount), numericReview, numericItems, numericItems.find(c => { var _a, _b; return ((_b = (_a = c.column) === null || _a === void 0 ? void 0 : _a.before) === null || _b === void 0 ? void 0 : _b.name) === 'Amount'; }), 12);
+    if (typeof numericTarget === 'string')
+        throw new Error(numericTarget);
+    const numeric = numericAssessment(numericTarget, empty);
+    const numericSummary = comparisonAssessment(numericReview, decisions, 12, { revision: 12, impactRevision: 1,
+        operation: numericTarget.operation, changeId: numericTarget.changeId, counts: impactIndex(empty).counts, numeric });
+    const numericExport = buildImpactAssessment(empty, impactIndex(empty), { operation: 'numeric', dialect: 'tsql',
+        table: 'dbo.Invoice', column: 'Amount', catalogue: false, numeric });
+    record('numeric review keeps both checked facets, separate unrelated changes and declaration-only coverage', numericSummary.version === 2 && ((_e = numericSummary.impact) === null || _e === void 0 ? void 0 : _e.excludedFacets.length) === 0 &&
+        numericSummary.impact.excluded.length === 1 && numericSummary.impact.excluded[0] === (numeric === null || numeric === void 0 ? void 0 : numeric.excluded[0]) &&
+        (numeric === null || numeric === void 0 ? void 0 : numeric.attributes.join()) === 'Precision,Scale' && numericExport.version === 2 && numericExport.completion === 'incomplete' &&
+        ((_f = numericExport.numeric) === null || _f === void 0 ? void 0 : _f.consumerCoverage) === 'unsupplied' && numericExport.counts.findings === 0 &&
+        [impactMarkdown(numericExport), comparisonMarkdown(numericSummary)].every(t => t.includes('Whole digits · 8 → 8') &&
+            t.includes('Fractional digits · 2 → 1') && t.includes('Rounding') && !t.includes('CREATE TABLE')), numericSummary);
+    const numericSQL = 'UPDATE dbo.Invoice SET Amount=@privateValue WHERE Amount>0; SELECT Amount FROM dbo.Invoice;';
+    const job = analyseImpact(parseSchema(oldAmount), 'DBO.INVOICE', 'Amount', [{ name: 'private.sql', id: 0, text: numericSQL }], false);
+    let step = job.next();
+    while (!step.done)
+        step = job.next();
+    const bound = step.value;
+    const exported = buildImpactAssessment(bound, impactIndex(bound), { operation: 'numeric', dialect: 'tsql',
+        table: 'dbo.Invoice', column: 'Amount', catalogue: false, numeric: numericAssessment(numericTarget, bound) });
+    record('numeric exports keep multiple roles and evidence without raw statements', ((_g = exported.numeric) === null || _g === void 0 ? void 0 : _g.consumerCoverage) === 'checked' && exported.counts.direct === 2 && exported.findings[0].paths[0].references.length === 2 &&
+        exported.findings[0].reason.includes('rounding') && exported.findings[0].reason.includes('Comparison') &&
+        exported.findings[1].reason.includes('receiving numeric type') &&
+        [impactMarkdown(exported), JSON.stringify(exported)].every(t => !t.includes('private') && !t.includes('UPDATE dbo')), exported);
+    const limitReview = numericProposal('BIGINT', 'INT');
+    if (typeof limitReview === 'string')
+        throw new Error(limitReview);
+    const limitsReport = buildImpactAssessment(empty, impactIndex(empty), { operation: 'numeric', dialect: 'tsql',
+        table: 'dbo.Invoice', column: 'Amount', catalogue: false, numeric: numericAssessment(limitReview, empty) });
+    record('numeric limits survive JSON and Markdown without unsafe integer rounding', [JSON.stringify(limitsReport), impactMarkdown(limitsReport)].every(t => t.includes('-9223372036854775808') &&
+        t.includes('9223372036854775807') && t.includes('-2147483648') && t.includes('2147483647')));
+    record('widening and mixed numeric risks give writers different guidance', numericWriteReason(wider).includes('increases') && !numericWriteReason(wider).includes('overflow') &&
+        numericWriteReason(both).includes('overflow and rounding') && numericWriteReason(trade).includes('overflow'));
     const withSecret = email.replace(' NULL);', " NULL DEFAULT 'private-value');");
     const withSecretAfter = withSecret.replace(' NULL DEFAULT', ' NOT NULL DEFAULT');
     const safeProposal = lengthCheck(withSecret, withSecretAfter);
@@ -79,14 +163,14 @@ function runSchemaComparisonFixtures(record) {
         operation: 'nullability', impactRevision: 3, changeId: safeProposal.changeId, counts: impactIndex(empty).counts, nullability });
     const nullExport = buildImpactAssessment(empty, impactIndex(empty), { operation: 'nullability', dialect: 'tsql',
         table: 'dbo.Student', column: 'Email', catalogue: false, nullability });
-    record('both nullability exports identify the checked change, withhold defaults and keep missing coverage explicit', nullSummary.version === 2 && ((_e = nullSummary.impact) === null || _e === void 0 ? void 0 : _e.excludedFacets.length) === 0 && nullExport.completion === 'incomplete' &&
-        ((_f = nullExport.nullability) === null || _f === void 0 ? void 0 : _f.defaultKind) === 'non-null literal' && nullExport.version === 2 &&
+    record('both nullability exports identify the checked change, withhold defaults and keep missing coverage explicit', nullSummary.version === 2 && ((_h = nullSummary.impact) === null || _h === void 0 ? void 0 : _h.excludedFacets.length) === 0 && nullExport.completion === 'incomplete' &&
+        ((_j = nullExport.nullability) === null || _j === void 0 ? void 0 : _j.defaultKind) === 'non-null literal' && nullExport.version === 2 &&
         [JSON.stringify(nullSummary), comparisonMarkdown(nullSummary), JSON.stringify(nullExport), impactMarkdown(nullExport)]
             .every(t => t.includes('unsupplied') && t.includes('NOT NULL') && !t.includes('private-value') && !t.includes('CREATE TABLE')));
     const attached = comparisonAssessment(emailReview, decisions, 9, impact);
     const standalone = buildImpactAssessment(empty, impactIndex(empty), { operation: 'narrow', dialect: 'tsql',
         table: 'dbo.Student', column: 'Email', catalogue: false, narrowing });
-    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_h = (_g = attached.impact) === null || _g === void 0 ? void 0 : _g.narrowing) === null || _h === void 0 ? void 0 : _h.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
+    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_l = (_k = attached.impact) === null || _k === void 0 ? void 0 : _k.narrowing) === null || _l === void 0 ? void 0 : _l.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
         attached.impact.excluded.length === 2 && narrowing.excluded.join() === attached.impact.excluded.join() &&
         !comparisonAssessment(emailReview, decisions, 10, impact).impact && standalone.version === 2 &&
         standalone.completion === 'incomplete' && standalone.counts.findings === 0 && narrowing.consumerCoverage === 'unsupplied' &&
@@ -224,11 +308,11 @@ function runSchemaComparisonFixtures(record) {
     var swapped = schoolKeys.replace('REFERENCES dbo.Student (SchoolId, Id)', 'REFERENCES dbo.Student (Id, SchoolId)');
     var paired = compare(schoolKeys, swapped);
     record('compare a composite reference in declaration order', paired.counts.matched === 2 &&
-        !paired.counts.gaps && ((_k = (_j = paired.groups[0].keyDifferences) === null || _j === void 0 ? void 0 : _j[0]) === null || _k === void 0 ? void 0 : _k.verdict) === 'Modified', paired.counts);
+        !paired.counts.gaps && ((_o = (_m = paired.groups[0].keyDifferences) === null || _m === void 0 ? void 0 : _m[0]) === null || _o === void 0 ? void 0 : _o.verdict) === 'Modified', paired.counts);
     var ix = 'CREATE UNIQUE INDEX IX_Fee ON dbo.Fee (SchoolId, StudentId DESC);';
     var indexed = compare(schoolKeys + ix, schoolKeys + ix.replace('DESC', 'ASC'));
     record('index direction preserves unique index origin', !indexed.blocked &&
-        ((_m = (_l = indexed.groups[0].keyDifferences) === null || _l === void 0 ? void 0 : _l[0]) === null || _m === void 0 ? void 0 : _m.before[0].kind) === 'Index', indexed.blocked);
+        ((_q = (_p = indexed.groups[0].keyDifferences) === null || _p === void 0 ? void 0 : _p[0]) === null || _q === void 0 ? void 0 : _q.before[0].kind) === 'Index', indexed.blocked);
     function keys(a, b, profile = 'tsql', left = true, right = true) {
         var job = compareSchemaColumns({ text: a, complete: true, dialect: profile, keysComplete: left }, { text: b, complete: true, dialect: profile, keysComplete: right }, true);
         var step = job.next();
@@ -248,7 +332,7 @@ function runSchemaComparisonFixtures(record) {
         !keys(implied, anonymous).counts.gaps && keys(implied, swapped.replace('CONSTRAINT FK_Student ', '')).counts.keysModified === 1);
     var duplicate = anonymous.replace('Student (SchoolId, Id));', 'Student (SchoolId, Id), ' + link.replace('CONSTRAINT FK_Student ', '') + ');');
     var repeated = keys(duplicate, anonymous);
-    var repeatedKeys = (_o = repeated.groups[0].keyDifferences[0]) === null || _o === void 0 ? void 0 : _o.before;
+    var repeatedKeys = (_r = repeated.groups[0].keyDifferences[0]) === null || _r === void 0 ? void 0 : _r.before;
     record('grouped duplicate FKs retain both spans and one change in count', repeated.counts.keysRemoved === 1 &&
         (repeatedKeys === null || repeatedKeys === void 0 ? void 0 : repeatedKeys.length) === 2 && repeatedKeys[0].span.start !== repeatedKeys[1].span.start &&
         !keys(duplicate, duplicate).groups[0].keyDifferences.length, repeated.counts);

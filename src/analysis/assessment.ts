@@ -77,25 +77,38 @@ function assessmentGap(reason: string): string {
   return 'Unsupported syntax or scope';
 }
 
-// A narrower column still binds. Distinguish value paths from dependencies
+function numericWriteReason(change:NumericChange):string {
+  if(change.rangeReduced&&change.scaleReduced) return 'Check incoming values for overflow and rounding.';
+  if(change.rangeReduced) return 'Check incoming values against the smaller range for possible overflow.';
+  if(change.scaleReduced) return 'Check fractional inputs for possible rounding.';
+  return 'Declared capacity increases. Review input conversions separately.';
+}
+
+// A resized column still binds. Distinguish value paths from dependencies
 // on a definition, including when only an alternate path carries the value.
-function narrowingReason(f: ImpactFinding): string {
-  if(f.constraint) return 'Check the byte limits on both sides of this foreign key.';
+function capacityReason(f:ImpactFinding,numeric?:NumericChange):string {
+  if(f.constraint) return numeric?'Compare the numeric declarations on both sides of this foreign key.':
+    'Check the byte limits on both sides of this foreign key.';
   if(f.kind==='report') return 'Contains a dependent dataset. No report field failure is established.';
   if(f.effect==='exposure'){
-    return f.parents?.some(p=>p.references.some(r=>r.mapped))?
-      'Uses a mapped output of the narrowed column. Review the expected width.':
-      'Depends on an affected definition. No value mapping to the narrowed column is established.';
+    if(!f.parents?.some(p=>p.references.some(r=>r.mapped))){
+      return 'Depends on an affected definition. No value mapping to this column is established.';
+    }
+    return numeric?'Uses a mapped output. Check the numeric type expected by this consumer.':
+      'Uses a mapped output of the narrowed column. Review the expected width.';
   }
   const roles=new Set(f.references.map(r=>r.role));
   const reasons:string[]=[];
-  if(roles.has('Insert')||roles.has('Update')) reasons.push('Write target · Check incoming values for possible truncation or rejection.');
+  if(roles.has('Insert')||roles.has('Update')) reasons.push('Write target · '+
+    (numeric?numericWriteReason(numeric):'Check incoming values for possible truncation or rejection.'));
   if(roles.has('Assignment input')) reasons.push('Assignment input · Check the receiving expression.');
   if(roles.has('Projection')) reasons.push(f.references.some(r=>r.mapped&&r.output)?
-    'Mapped output · Review consumers of this field.':'Projection · Review the expected output width.');
-  if(roles.has('Join')||roles.has('Filter')||roles.has('Having')) reasons.push('Comparison · Review assumptions about matching values.');
+    'Mapped output · Review consumers of this field.':numeric?'Projection · Check the receiving numeric type. Expression results are untested.':
+      'Projection · Review the expected output width.');
+  if(roles.has('Join')||roles.has('Filter')||roles.has('Having')) reasons.push(numeric?
+    'Comparison · Check numeric conversions and matching values.':'Comparison · Review assumptions about matching values.');
   if(roles.has('Wildcard')||roles.has('Positional insert')) reasons.push('Review column positions. No individual value mapping is assumed.');
-  return reasons.join(' ')||'Review how this reference uses the narrower column.';
+  return reasons.join(' ')||'Review how this reference uses the changed column.';
 }
 
 function nullWriteReason(kind:NullUse['kind'],change:NullabilityChange):string {
@@ -135,7 +148,7 @@ function nullabilityReason(f:ImpactFinding,change:NullabilityChange):string {
 
 function columnReason(f:ImpactFinding,assessment:ColumnAssessment):string {
   if(assessment.nullability) return nullabilityReason(f,assessment.nullability);
-  return assessment.narrowing?narrowingReason(f):'';
+  return assessment.narrowing||assessment.numeric?capacityReason(f,assessment.numeric):'';
 }
 
 function assessmentReason(f: ImpactFinding): string {
@@ -154,7 +167,7 @@ function assessmentReason(f: ImpactFinding): string {
    has no exportable result. Presentation filters never alter the scope. */
 function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: AssessmentContext){
   if(result.blocked) throw new Error('Resolve the blocked investigation before exporting.');
-  const checked=context.narrowing||context.nullability;
+  const checked=context.narrowing||context.nullability||context.numeric;
   function range(span: SourceSpan){return {start:span.start,end:span.end};}
   function location(item: ImpactFinding | ImpactGap){
     return {sourceId:item.sourceId,space:item.command?'decoded SQL':'source',
@@ -181,7 +194,7 @@ function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: 
   });
   return {
     format:'sql-cartographer-impact',version:checked?2:1,analysisVersion:1,scope:'full',
-    narrowing:context.narrowing,nullability:context.nullability,
+    narrowing:context.narrowing,nullability:context.nullability,numeric:context.numeric,
     completion:result.gaps.length||checked?.consumerCoverage==='unsupplied'?'incomplete':'complete',
     operation:context.operation,dialect:context.dialect,database:'Same database as DDL',catalogue:context.catalogue,
     target:{table:assessmentName(context.table),column:assessmentName(context.column),
@@ -221,6 +234,13 @@ function impactMarkdown(a: ReturnType<typeof buildImpactAssessment>): string {
     lines.push('','## Nullability','',n.before.value+' → '+n.after.value+' · Default '+n.defaultKind,
       '',n.warning,'',n.scope+' · Consumer coverage '+n.consumerCoverage,
       '',n.changeId+' · Revision '+n.revision+' · Before '+span(n.before.span)+' · After '+span(n.after.span),
+      'Excluded changes · '+(n.excluded.join(', ')||'none'));
+  }
+  if(a.numeric){
+    const n=a.numeric;
+    lines.push('','## Numeric capacity','',n.before.value+' → '+n.after.value,'',...numericDetails(n).map(s=>'- '+s),
+      '',n.warning,'',n.scope+' · Consumer coverage '+n.consumerCoverage,
+      '',n.changeId+' · Revision '+n.revision+' · '+n.attributes.join(', ')+' · Before '+span(n.before.span)+' · After '+span(n.after.span),
       'Excluded changes · '+(n.excluded.join(', ')||'none'));
   }
   lines.push('','## Findings','');

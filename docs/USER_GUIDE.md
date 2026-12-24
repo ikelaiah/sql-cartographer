@@ -473,7 +473,7 @@ The After draft can stay in the tab. No DDL or saved query is rewritten.
 #### Investigate a selected change
 
 Open a verified table or column removal, a rename you confirmed, or
-a supported T-SQL length or nullability change.
+a supported T-SQL length, nullability or numeric change.
 Choose **Investigate impact**. For example, after confirming a rename
 from `Fee` to `Tuition`, paste `SELECT Fee FROM dbo.Student` and choose
 **Check impact**. Inspect the original reference to `Fee`. The target,
@@ -513,6 +513,18 @@ Reverse the snapshots to explore making Email optional. Compare
 The first expression ignores NULL inputs. The second counts rows and
 does not refer to Email. Review any outer join separately because a
 missing match can also produce NULL.
+
+To review numeric capacity, compare `Amount DECIMAL(10,2)` with
+`Amount DECIMAL(10,4)` on the same T-SQL table. Select **Investigate
+impact**. The precision stays at ten, but the whole part shrinks from
+eight digits to six as the fractional part grows from two digits to
+four. Open **Before** and **After** to inspect the complete type tokens.
+
+Try `DECIMAL(9,1)` as the new type instead. The whole part still fits
+eight digits, but the fractional part loses one. Check writers for
+rounding and downstream outputs for their expected precision. For
+`INT` to `SMALLINT`, compare both signed limits. The review does not
+read data or execute a migration.
 
 Choose **Back to comparison** to return to the selected row with the
 filter and decisions intact. The latest completed check adds a summary

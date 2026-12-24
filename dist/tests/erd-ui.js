@@ -1216,6 +1216,55 @@
             get('impact-back').click();
             record('cancelled nullability review leaves no attached result', !get('compare-attached').textContent);
             get('compare-close').click();
+            const invoice = (type) => 'CREATE TABLE dbo.Invoice (Id INT, Amount ' + type + ' NULL);';
+            async function numericDraft(beforeType, afterType) {
+                editor.value = invoice(beforeType);
+                get('btn-erd-draw').click();
+                compareButton.click();
+                reviseDraft(invoice(afterType));
+                await compareDraft();
+                compareRows.querySelector('button').click();
+            }
+            await numericDraft('DECIMAL(10,2)', 'DECIMAL (10, 4)');
+            get('compare-impact').click();
+            const capacity = get('impact-selected');
+            record('decimal trade-off displays both capacities before consumer files are attached', capacity.textContent.includes('Whole digits · 8 → 6') && capacity.textContent.includes('Fractional digits · 2 → 4') &&
+                capacity.textContent.includes('overflow') && !check.disabled);
+            capacity.querySelectorAll('button')[1].click();
+            record('numeric evidence covers the complete written type', d.querySelector('#impact-evidence mark').textContent === 'DECIMAL (10, 4)');
+            get('impact-return').click();
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            record('numeric warning remains independent of unsupplied consumers', get('impact-status').textContent.includes('coverage is unknown') &&
+                !findings.querySelector('article') && !get('impact-tools').hidden);
+            pasteConsumer('INSERT INTO dbo.Invoice (Id, Amount) VALUES (1,@price);SELECT Id FROM dbo.Invoice;');
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            record('only the exact numeric writer is found', findings.querySelectorAll('article').length === 1 &&
+                findings.textContent.includes('possible overflow') && !findings.textContent.includes('truncation'));
+            get('impact-back').click();
+            record('numeric summary attaches to this declaration pair', get('compare-attached').textContent.includes('DECIMAL(10,2) → DECIMAL(10,4)'));
+            reviseDraft(invoice('DECIMAL(9,1)'));
+            record('editing the numeric target clears the previous assessment', !get('compare-attached').textContent);
+            await compareDraft();
+            compareRows.querySelector('button').click();
+            get('compare-impact').click();
+            record('fraction loss with stable whole digits warns about rounding', capacity.textContent.includes('Whole digits · 8 → 8') &&
+                capacity.textContent.includes('Fractional digits · 2 → 1') && capacity.textContent.includes('Rounding'));
+            get('impact-clear').click();
+            get('impact-back').click();
+            get('compare-close').click();
+            await numericDraft('BIGINT', 'SMALLINT');
+            get('compare-impact').click();
+            record('integer range limits are exact and visible', capacity.textContent.includes('-9223372036854775808 to 9223372036854775807') &&
+                capacity.textContent.includes('-32768 to 32767'));
+            get('impact-back').click();
+            get('compare-close').click();
+            await numericDraft('INT', 'DECIMAL(12,2)');
+            record('unqualified cross-family conversions cannot start an investigation', get('compare-impact').disabled &&
+                get('compare-impact-note').textContent.includes('independent review'));
+            get('compare-return').click();
+            get('compare-close').click();
             editor.value = 'CREATE TABLE dbo.Parent (Id INT PRIMARY KEY);' +
                 'CREATE TABLE dbo.Child (Pid INT, CONSTRAINT FK_Parent FOREIGN KEY(Pid) REFERENCES dbo.Parent(Id));';
             get('btn-erd-draw').click();

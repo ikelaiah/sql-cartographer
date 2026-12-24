@@ -35,7 +35,7 @@ function createImpactView() {
             get(id).disabled = locked;
         }
         get('selected').hidden = !locked;
-        get('modes').hidden = locked && !!((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability));
+        get('modes').hidden = locked && !!((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability) || (selected === null || selected === void 0 ? void 0 : selected.numeric));
         get('back').textContent = locked ? 'Back to comparison' : 'Back to diagram';
     }
     function profile() { return dialect.value; }
@@ -175,7 +175,7 @@ function createImpactView() {
         inventory();
         var pending = attachments.some(function (f) { return f.state === 'Reading'; });
         var empty = !editor.value.trim() && !attachments.length;
-        const declarationOnly = empty && ((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability));
+        const declarationOnly = empty && ((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability) || (selected === null || selected === void 0 ? void 0 : selected.numeric));
         var ddlConsumers = target === null || target === void 0 ? void 0 : target.schema.entities.some(function (e) {
             return e.kind === 'view' || e.keys.some(function (k) { return k.kind === 'fk'; });
         });
@@ -356,7 +356,8 @@ function createImpactView() {
             if (finding.effect === 'retained')
                 card.className = 'impact-use';
             var positional = finding.references.some(function (r) { return r.role === 'Positional insert'; });
-            if (checked && finding.references.some(r => r.role === 'Insert' || r.role === 'Update' || r.role === 'Omitted column'))
+            const warnWrite = checked && (checked.attribute !== 'Numeric' || checked.rangeReduced || checked.scaleReduced);
+            if (warnWrite && finding.references.some(r => r.role === 'Insert' || r.role === 'Update' || r.role === 'Omitted column'))
                 card.className = 'impact-warning';
             var reason = checked ? columnReason(finding, assessment) : finding.effect === 'comparison' ? '' : finding.effect === 'retained' ?
                 'Retained · The supplied output or object name still resolves.' :
@@ -382,8 +383,8 @@ function createImpactView() {
         }
         var lookup = impactIndex(result);
         const assessment = selected ? { narrowing: narrowingAssessment(selected, result),
-            nullability: nullabilityAssessment(selected, result) } : {};
-        const checked = assessment.narrowing || assessment.nullability;
+            nullability: nullabilityAssessment(selected, result), numeric: numericAssessment(selected, result) } : {};
+        const checked = assessment.narrowing || assessment.nullability || assessment.numeric;
         if ((checked === null || checked === void 0 ? void 0 : checked.consumerCoverage) === 'unsupplied')
             status.textContent = 'Declaration checked · No consumer SQL supplied. Consumer coverage is unknown.';
         if (selected) {
@@ -748,16 +749,20 @@ function createImpactView() {
             lockSelection(true);
             var note = get('selected');
             note.replaceChildren();
-            const change = proposal.reduction || proposal.nullability;
+            const change = proposal.reduction || proposal.nullability || proposal.numeric;
             if (change) {
                 const panel = add(note, 'div', '');
                 panel.className = 'impact-change';
                 const length = change.attribute === 'Length';
                 const heading = length ? 'Maximum length reduced · VARCHAR(' + change.before.value + ') → VARCHAR(' + change.after.value + ')' :
-                    'Nullability · ' + change.before.value + ' → ' + change.after.value;
+                    (change.attribute === 'Numeric' ? 'Numeric capacity' : 'Nullability') + ' · ' + change.before.value + ' → ' + change.after.value;
                 add(panel, 'strong', heading);
+                if (change.attribute === 'Numeric') {
+                    for (const detail of numericDetails(change))
+                        add(panel, 'div', detail);
+                }
                 add(panel, 'div', change.warning);
-                if (!length)
+                if (change.attribute === 'Nullability')
                     add(panel, 'div', 'Default · ' + change.defaultKind);
                 const limits = add(panel, 'div', '');
                 limits.className = 'impact-actions';

@@ -42,6 +42,7 @@ function comparisonColumn(name, item, ordinal, dialect) {
         else
             return unknown('Unsupported type dimensions');
     }
+    column.typeSpan = impactSpan(item.slice(1, i));
     while (i < item.length) {
         var start = i, word = item[i++].u;
         if ((word === 'NULL' || word === 'NOT' && ((_j = item[i]) === null || _j === void 0 ? void 0 : _j.u) === 'NULL') && !facts.Nullability) {
