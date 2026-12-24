@@ -11,6 +11,7 @@ interface ImpactFinding {
   references: ImpactReference[];
   effect: 'use' | 'lost' | 'shape' | 'constraint' | 'exposure' | 'comparison' | 'retained';
   constraint?: string;
+  joinKey?:JoinKeyEvidence;
   keyPairs?: {local:string; referenced:string}[];
   name?: string;
   distance?: number;
@@ -106,7 +107,8 @@ function* analyseImpact(schema: SchemaResult,entityId: string,columnName: string
   if(typeof scope==='string'){result.blocked=scope;return result;}
   yield 0;
   result.rename=scope.rename;
-  if(scope.dialect==='tsql') impactConstraints(schema,target,columnName,drop||!!scope.rename,result);
+  if(options.key) keyRelationships(options.key,result);
+  else if(scope.dialect==='tsql') impactConstraints(schema,target,columnName,drop||!!scope.rename,result);
   else for(const entity of schema.entities){
     for(const key of entity.keys.concat(entity.additionalForeignKeys||[])){
       if(key.kind==='fk') result.gaps.push({sourceId:IMPACT_DDL_ID,span:key.span,
@@ -118,5 +120,24 @@ function* analyseImpact(schema: SchemaResult,entityId: string,columnName: string
   }
   yield 0;
   yield* impactConsumers(sources,scope,drop,result,cat,options.nullability);
+  if(options.key){
+    const byId=new Map(sources.map(s=>[s.id,s.text] as const));
+    const partial=new Set<number>();
+    let checked=0;
+    for(const f of result.findings){
+      if(f.distance!==1||!f.references.some(r=>r.role==='Join')) continue;
+      if(++checked%IMPACT_BATCH_SIZE===0) yield checked;
+      const text=f.command?.text??byId.get(f.sourceId);
+      if(!text) continue;
+      const {start,end}=f.statement;
+      f.joinKey=keyJoinEvidence(options.key,schema,text.slice(start,end),start);
+      if(!f.joinKey){
+        partial.add(f.sourceId);
+        result.gaps.push({sourceId:f.sourceId,span:f.statement,command:f.command,
+          reason:'Join proof withheld. Check complete key pairs, unchanged endpoints and explicit NOT NULL integer columns.'});
+      }
+    }
+    for(const entry of result.coverage) if(partial.has(entry.sourceId)) entry.status='Partial';
+  }
   return result;
 }

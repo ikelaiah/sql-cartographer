@@ -181,6 +181,13 @@ function readIndex(item:Token[],dialect:ImpactDialect){
   return {owner:schema+'.'+table,key:key};
 }
 
+// A key contained in the equality columns caps matches, regardless of
+// predicate order. A key requiring even one additional column cannot.
+function coveringUniqueKey(table:ComparisonTable,columns:Set<string>):DeclaredKey|undefined {
+  return table.keys.find(k=>!k.issue&&(k.kind==='Primary key'||k.kind==='Unique constraint'||k.unique)&&
+    k.columns.length>0&&k.columns.every(name=>columns.has(name)));
+}
+
 function validateDeclaredKeys(snapshot:ComparisonSnapshot):void {
   function present(table:ComparisonTable,names:string[]):boolean {
     return names.every(function(name){return table.columns.get(name.toUpperCase())?.name===name;});

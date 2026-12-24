@@ -204,6 +204,12 @@ function readIndex(item, dialect) {
         key.issue = 'Unsupported index options';
     return { owner: schema + '.' + table, key: key };
 }
+// A key contained in the equality columns caps matches, regardless of
+// predicate order. A key requiring even one additional column cannot.
+function coveringUniqueKey(table, columns) {
+    return table.keys.find(k => !k.issue && (k.kind === 'Primary key' || k.kind === 'Unique constraint' || k.unique) &&
+        k.columns.length > 0 && k.columns.every(name => columns.has(name)));
+}
 function validateDeclaredKeys(snapshot) {
     var _a;
     function present(table, names) {

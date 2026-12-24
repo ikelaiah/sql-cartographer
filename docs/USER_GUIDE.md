@@ -473,7 +473,7 @@ The After draft can stay in the tab. No DDL or saved query is rewritten.
 #### Investigate a selected change
 
 Open a verified table or column removal, a rename you confirmed, or
-a supported T-SQL length, nullability or numeric change.
+a supported T-SQL length, nullability, numeric or key change.
 Choose **Investigate impact**. For example, after confirming a rename
 from `Fee` to `Tuition`, paste `SELECT Fee FROM dbo.Student` and choose
 **Check impact**. Inspect the original reference to `Fee`. The target,
@@ -525,6 +525,37 @@ eight digits, but the fractional part loses one. Check writers for
 rounding and downstream outputs for their expected precision. For
 `INT` to `SMALLINT`, compare both signed limits. The review does not
 read data or execute a migration.
+
+To check a key change, start with the following T-SQL in ERD.
+
+```sql
+CREATE TABLE dbo.Parent (Id INT NOT NULL PRIMARY KEY);
+CREATE TABLE dbo.Child (
+  Pid INT NOT NULL,
+  CONSTRAINT FK_Child FOREIGN KEY (Pid) REFERENCES dbo.Parent(Id),
+  CONSTRAINT UQ_Pid UNIQUE (Pid)
+);
+```
+
+In **Compare schemas**, remove the last constraint and the comma before
+it from After. Confirm the same database scope and both complete key and
+index lists. Compare, select the removed UQ_Pid row and choose
+**Investigate impact**. Paste this consumer and choose **Check impact**.
+
+```sql
+SELECT p.Id FROM dbo.Parent p LEFT JOIN dbo.Child c ON c.Pid = p.Id;
+```
+
+The original key limited each parent to one matching child. Removing it
+leaves that upper bound unproven. The foreign key still requires a parent
+for each child. Use **ON equality** to inspect the predicate. No data
+was read, so this finding cannot tell you whether duplicates exist.
+
+Try again with `CREATE UNIQUE INDEX IX_Pid ON dbo.Child (Pid);` in
+both snapshots. **After support** opens the surviving declaration.
+To check an action change instead, keep both constraints and add
+`ON DELETE CASCADE` after `REFERENCES dbo.Parent(Id)` in After.
+The relationship evidence survives even though the declared action changes.
 
 Choose **Back to comparison** to return to the selected row with the
 filter and decisions intact. The latest completed check adds a summary

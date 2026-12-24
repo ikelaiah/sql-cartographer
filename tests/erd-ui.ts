@@ -1391,6 +1391,58 @@
       get('compare-return').click();
       get('compare-close').click();
 
+      const guarantee='CONSTRAINT UQ_Pid UNIQUE (Pid)';
+      const guaranteeDDL='CREATE TABLE dbo.Parent (Id INT NOT NULL PRIMARY KEY);'+
+        'CREATE TABLE dbo.Child (Pid INT NOT NULL, FOREIGN KEY(Pid) REFERENCES dbo.Parent(Id), '+guarantee+');';
+      const childJoin='SELECT p.Id FROM dbo.Parent p LEFT JOIN dbo.Child c ON c.Pid=p.Id;';
+      async function compareGuarantees(extra:string):Promise<void>{
+        editor.value=guaranteeDDL+extra;
+        get('btn-erd-draw').click();
+        compareButton.click();
+        reviseDraft(editor.value.replace(', '+guarantee,''));
+        get('compare-right-keys').click();
+        await compareDraft();
+        compareRows.querySelector('button').click();
+        record('both key lists are required before investigation',get('compare-impact').disabled&&
+          get('compare-impact-note').textContent.includes('both key'));
+        get('compare-return').click();
+        get('compare-left-keys').click();
+        await compareDraft();
+        compareRows.querySelector('button').click();
+        get('compare-impact').click();
+      }
+      await compareGuarantees('');
+      record('lost uniqueness is visible before checking consumers',capacity.textContent.includes('Uniqueness evidence lost')&&
+        capacity.textContent.includes('No rows were inspected')&&!check.disabled&&get('impact-modes').hidden);
+      capacity.querySelector('button').click();
+      record('key evidence points to the original declaration',d.querySelector('#impact-evidence mark').textContent===guarantee);
+      get('impact-return').click();
+      pasteConsumer(childJoin);
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('match bounds and required matches identify opposite endpoints',
+        findings.textContent.includes('At most one match in dbo.Child · lost')&&
+        findings.textContent.includes('Required match in dbo.Parent via foreign key · preserved'),findings.textContent);
+      const proofButton=Array.from(d.querySelectorAll('#impact-results button')).find(b=>b.textContent.includes('ON equality')) as HTMLButtonElement;
+      proofButton.click();
+      record('key proof links to the written ON clause',d.querySelector('#impact-evidence mark').textContent==='ON c.Pid=p.Id');
+      get('impact-return').click();
+      get('impact-back').click();
+      record('key summary returns to comparison',get('compare-attached').textContent.includes('Key evidence lost'));
+      reviseDraft(guaranteeDDL);
+      record('new revision clears key evidence',!get('compare-attached').textContent&&editor.value===guaranteeDDL);
+      get('compare-close').click();
+      const backup='CREATE UNIQUE INDEX IX_Pid ON dbo.Child (Pid);';
+      await compareGuarantees(backup);
+      record('alternative uniqueness is kept separately from the removed declaration',
+        capacity.textContent.includes('Uniqueness evidence preserved')&&capacity.textContent.includes('IX_Pid'));
+      capacity.querySelectorAll('button')[1].click();
+      record('support navigates to the surviving After index',d.querySelector('#impact-evidence mark').textContent.startsWith('CREATE UNIQUE INDEX'));
+      get('impact-return').click();
+      get('impact-clear').click();
+      get('impact-back').click();
+      get('compare-close').click();
+
       editor.value='CREATE TABLE dbo.Parent (Id INT PRIMARY KEY);'+
         'CREATE TABLE dbo.Child (Pid INT, CONSTRAINT FK_Parent FOREIGN KEY(Pid) REFERENCES dbo.Parent(Id));';
       get('btn-erd-draw').click();

@@ -103,10 +103,10 @@ independently. A confirmed rename can therefore also be a modified column.
 Decisions are temporary and are never saved to a workspace or query file.
 
 Impact checks bind one verified removal, confirmed rename, supported
-length reduction, explicit nullability change or numeric change to the
+length reduction, explicit nullability change, numeric change or key edit to the
 original Before declaration. They assume unchanged consumers.
 Other differences, including type edits concurrent
-with a rename, are excluded. Additions, key changes and uncertain identities
+with a rename, are excluded. Table or column additions and uncertain identities
 cannot start a check. The combined After state is outside the assessment.
 
 For [T-SQL VARCHAR](https://learn.microsoft.com/en-us/sql/t-sql/data-types/char-and-varchar-transact-sql),
@@ -199,6 +199,35 @@ Keys belonging to an unmatched table do not contribute to these counts.
   columns and unsupported options leave gaps. A unique index remains a
   separate declaration kind from a UNIQUE constraint.
 
+### Investigating one key change
+
+T-SQL investigations require both key and index lists to be confirmed.
+Isolate one addition, removal or edit on an unchanged table with exact
+columns. Name-only edits, ordinary indexes, ambiguous repetitions and
+other simultaneous edits to the same table cannot start this check.
+
+- For a [primary or foreign key](https://learn.microsoft.com/en-us/sql/relational-databases/tables/primary-and-foreign-key-constraints)
+  or [unique constraint](https://learn.microsoft.com/en-us/sql/relational-databases/tables/unique-constraints-and-check-constraints),
+  evidence describes the supplied declarations assuming enforcement.
+  A supported unique index, primary key or unique constraint contained
+  in the equality columns still caps matches. A permutation alone does
+  not remove the bound. A key requiring additional columns cannot prove it.
+- Foreign keys require exact, ordered local and referenced pairs. Predicate
+  order can vary. An action edit alone does not remove the pair evidence.
+  Incoming references cover only supplied tables. Unresolved target keys
+  require separate review. No cascades or actual row counts are inferred.
+- One direct, unfiltered INNER or LEFT equality join between distinct tables
+  can be rechecked using the Join Detective reader. Use schema-qualified
+  tables, explicit aliases and INT or INTEGER NOT NULL on both sides.
+  The upper bound names the table with at most one match. A required
+  match names the referenced table, which can be the opposite endpoint.
+  The FK does not guarantee a child row per parent. These checks exclude
+  NULL-extended rows and do not predict the final result count.
+- Nullable or unspecified columns, partial pairs, changed join partners
+  and unsupported join shapes withhold the proof. Table-level references
+  and downstream paths alone establish no dependence on a particular key.
+  The builder, saved queries and supplied SQL remain unchanged.
+
 An unchanged result covers only checked declarations. No SQL is run.
 The review cannot independently establish rename intent, conversion
 safety, actual data loss or the effect on consumers.
@@ -285,7 +314,9 @@ failure of a specific field, expression or visual.
 ### Assessment scope and privacy
 
 The `sql-cartographer-impact` and `sql-cartographer-comparison` exports
-use version 2 for assessments that include `narrow`, `nullability` or `numeric`.
+use version 2 for assessments that include `narrow`, `nullability`, `numeric` or `key`.
+Key assessments include declaration and supporting ranges on each side.
+Eligible impact findings include the equality ranges and both directions of evidence.
 Uses, drops and renames retain version 1. The narrowing record includes the
 checked Length, Before and After token ranges, byte limits, revision,
 excluded change IDs, warning and consumer coverage. The nullability

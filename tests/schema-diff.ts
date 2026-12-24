@@ -355,6 +355,128 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
     while(!step.done) step=job.next();
     return step.value;
   }
+  const pkDDL='CREATE TABLE dbo.Parent (Id INT NOT NULL PRIMARY KEY);';
+  const fkDDL=', CONSTRAINT FK_Child FOREIGN KEY (Pid) REFERENCES dbo.Parent(Id)';
+  const uqDDL=', CONSTRAINT UQ_Pid UNIQUE (Pid)';
+  const keyDDL=pkDDL+'CREATE TABLE dbo.Child (Pid INT NOT NULL, Code INT NOT NULL'+fkDDL+uqDDL+');';
+  const exactSQL='SELECT p.Id FROM dbo.Parent p LEFT JOIN dbo.Child c ON c.Pid=p.Id;';
+  function selectedKey(review:SchemaReview,owner?:string){
+    const items=comparisonChanges(review);
+    const item=items.find(c=>c.key&&(!owner||c.group.name===owner));
+    return item?comparisonProposal(parseSchema(review.before.text),review,items,item,9):'No key change';
+  }
+  function investigateKey(a:string,b:string,sql=exactSQL,owner?:string){
+    const review=keys(a,b),proposal=selectedKey(review,owner);
+    if(typeof proposal==='string'||!proposal.key) throw new Error('Missing key assessment · '+JSON.stringify(proposal));
+    const schema=parseSchema(a),snapshot=JSON.stringify(schema);
+    const check=analyseImpact(schema,proposal.table.id,null,sql?[{name:'private.sql',id:0,text:sql}]:[],false,
+      undefined,{dialect:'tsql',key:proposal.key});
+    let step=check.next();
+    while(!step.done) step=check.next();
+    const result=step.value;
+    if(result.blocked||snapshot!==JSON.stringify(schema)) throw new Error(result.blocked||'Schema mutated');
+    const key=keyAssessment(proposal,result)!;
+    const report=buildImpactAssessment(result,impactIndex(result),{operation:'key',table:proposal.table.name,
+      column:null,dialect:'tsql',catalogue:false,key});
+    return {review,proposal,key,report,join:report.findings.find(f=>f.joinKey)?.joinKey};
+  }
+  const noUnique=keyDDL.replace(uqDDL,'');
+  const immutableSchema=parseSchema(keyDDL);
+  const selections=[{entityId:'DBO.PARENT',column:'Id'},{entityId:'DBO.CHILD',column:'Code'}];
+  const options:ErdQuerySavedOptions={dialect:'tsql',comments:true,distinct:false,rowLimit:0,onlyUsed:false,sorts:[],aggregates:{}};
+  const builder=queryBuildPlan({result:immutableSchema,selections});
+  const saved=queryStateBuild(immutableSchema,{selections,options,manual:[],cross:[],excluded:[],joinTypes:{},pathChoices:{}});
+  const originalSQL=queryPlanSQL(builder,options),originalFile=queryStateToJSON(saved);
+  const immutableReview=keys(keyDDL,noUnique);
+  const changes=comparisonChanges(immutableReview);
+  const checkKey=comparisonProposal(immutableSchema,immutableReview,changes,changes[0],1);
+  if(typeof checkKey==='string') throw new Error(checkKey);
+  const inspect=analyseImpact(immutableSchema,checkKey.table.id,null,[{name:'query',text:exactSQL,id:0}],false,undefined,{key:checkKey.key});
+  let checked=inspect.next();
+  while(!checked.done) checked=inspect.next();
+  record('key investigation leaves builder SQL, saved query and schema fingerprint unchanged',
+    checked.value.findings.some(f=>f.joinKey)&&originalSQL.includes('JOIN')&&originalSQL===queryPlanSQL(builder,options)&&
+    originalFile===queryStateToJSON(saved)&&saved.fingerprint===schemaFingerprint(immutableSchema));
+  const lostKey=investigateKey(keyDDL,noUnique);
+  record('lost upper bound is independent of the surviving relationship',lostKey.key.state==='lost'&&
+    lostKey.join?.bound==='lost'&&lostKey.join.relationship==='preserved'&&lostKey.report.counts.constraints===1&&
+    lostKey.report.version===2&&!!lostKey.join.before.unique&&!lostKey.join.after.unique&&
+    lostKey.join.boundOn==='dbo.Child'&&lostKey.join.requiredOn==='dbo.Parent'&&
+    exactSQL.slice(lostKey.join.equalities[0].start,lostKey.join.equalities[0].end)==='ON c.Pid=p.Id',lostKey.report);
+  const alt='CREATE UNIQUE INDEX IX_Backup ON dbo.Child (Pid);';
+  const protectedKey=investigateKey(keyDDL+alt,noUnique+alt);
+  record('surviving unique index preserves evidence and has an exact After range',protectedKey.key.state==='preserved'&&
+    protectedKey.join?.bound==='preserved'&&protectedKey.key.support.after?.name==='IX_Backup'&&
+    (noUnique+alt).slice(protectedKey.join.after.unique!.start,protectedKey.join.after.unique!.end).startsWith('CREATE UNIQUE INDEX'));
+  const noFK=keyDDL.replace(fkDDL,'');
+  const fkLoss=investigateKey(keyDDL,noFK);
+  const fkAction=investigateKey(keyDDL,keyDDL.replace(fkDDL,fkDDL+' ON DELETE CASCADE ON UPDATE NO ACTION'));
+  record('relationship loss, explicit actions and FK addition keep independent match evidence',
+    fkLoss.join?.bound==='preserved'&&fkLoss.join.relationship==='lost'&&
+    fkAction.join?.relationship==='preserved'&&fkAction.key.after?.onDelete==='CASCADE'&&fkAction.key.after.onUpdate==='NO ACTION'&&
+    investigateKey(noFK,keyDDL).join?.relationship==='gained'&&investigateKey(noUnique,keyDDL).join?.bound==='gained');
+  const impliedKey=keyDDL.replace('dbo.Parent(Id)','dbo.Parent');
+  record('implicit reference resolves only through the declared primary key',
+    investigateKey(impliedKey,noFK).key.before?.implicit&&investigateKey(impliedKey,noFK).join?.relationship==='lost'&&
+    typeof selectedKey(keys(impliedKey.replace('PRIMARY KEY',''),noFK.replace('PRIMARY KEY','')))==='string');
+  const nullableKey=investigateKey(keyDDL.replace('Pid INT NOT NULL','Pid INT NULL'),noFK.replace('Pid INT NOT NULL','Pid INT NULL'));
+  record('nullable join columns and unrelated table reads cannot establish join guarantees',
+    !nullableKey.join&&nullableKey.key.lines.join().includes('nullable')&&nullableKey.report.completion==='incomplete'&&
+    nullableKey.report.coverage[0].status==='Partial'&&
+    !investigateKey(keyDDL,noUnique,'SELECT Code FROM dbo.Child;').join);
+  record('unconfirmed, repeated, mixed and out-of-profile key changes abstain',
+    [keys(keyDDL,noUnique,'tsql',false),keys(keyDDL,noUnique,'tsql',true,false),
+      keys(keyDDL,noUnique.replace('Code INT','Code BIGINT')),keys(keyDDL,noUnique,'sqlite'),
+      keys(keyDDL.replace(uqDDL,', UNIQUE(Pid), UNIQUE(Pid)'),noUnique)].every(r=>typeof selectedKey(r)==='string'));
+  const tupleKey=keyDDL.replace('Id INT NOT NULL PRIMARY KEY','Id INT NOT NULL, Region INT NOT NULL, PRIMARY KEY(Id,Region)')
+    .replace('(Pid) REFERENCES dbo.Parent(Id)','(Pid,Code) REFERENCES dbo.Parent(Id,Region)').replace('UNIQUE (Pid)','UNIQUE (Pid,Code)');
+  const tupleNext=tupleKey.replace('UNIQUE (Pid,Code)','UNIQUE (Code,Pid)');
+  const tupleSQL=exactSQL.replace('p.Id FROM','p.Id,p.Region FROM').replace('c.Pid=p.Id','p.Region=c.Code AND c.Pid=p.Id');
+  const permuted=investigateKey(tupleKey,tupleNext,tupleSQL);
+  record('key permutation and reversed predicate order preserve both proofs while a partial equality cannot',
+    permuted.join?.bound==='preserved'&&permuted.join.relationship==='preserved'&&
+    !investigateKey(tupleKey,tupleNext,exactSQL).join&&
+    permuted.report.findings.some(f=>f.keyPairs?.[1].local==='dbo.Child.Code'&&f.keyPairs[1].referenced==='dbo.Parent.Region'));
+  const swappedKey=tupleKey.replace('FOREIGN KEY (Pid,Code)','FOREIGN KEY (Code,Pid)');
+  record('changed composite FK pairs lose original relationship evidence without losing uniqueness',
+    investigateKey(tupleKey,swappedKey,tupleSQL).join?.relationship==='lost'&&
+    !investigateKey(tupleKey,swappedKey,exactSQL).join);
+  const self='CREATE TABLE dbo.Tree (Id INT NOT NULL PRIMARY KEY, Pid INT NOT NULL, FOREIGN KEY(Pid) REFERENCES dbo.Tree(Id));';
+  const selfReview=investigateKey(self,self.replace('Tree(Id)','Tree(Id) ON UPDATE NO ACTION'),'');
+  record('self reference counts once and declaration-only coverage stays unknown',
+    selfReview.report.counts.constraints===1&&selfReview.report.counts.references===2&&
+    selfReview.key.consumerCoverage==='unsupplied'&&selfReview.report.completion==='incomplete');
+  const parentLoss=investigateKey(pkDDL,pkDDL.replace(' PRIMARY KEY',''),'');
+  record('primary key removal records lost evidence without inventing duplicates',parentLoss.key.state==='lost'&&
+    parentLoss.key.warning.includes('No rows')&&!parentLoss.report.counts.findings);
+  const altConstraint=', CONSTRAINT Smaller UNIQUE (Pid)';
+  const compositeUnique=', CONSTRAINT UQ_Pid UNIQUE (Pid,Code)';
+  const protectedTuple=investigateKey(tupleKey.replace(compositeUnique,compositeUnique+altConstraint),
+    tupleKey.replace(compositeUnique,altConstraint),tupleSQL);
+  record('an unchanged unique subset still caps the complete composite join',
+    protectedTuple.join?.bound==='preserved'&&protectedTuple.key.support.after?.name==='Smaller'&&
+    protectedTuple.key.support.after.kind==='Unique constraint');
+  const missingTarget=investigateKey(keyDDL,keyDDL.replace(' PRIMARY KEY',''),'','dbo.Parent');
+  record('an inbound foreign key without its target key remains unresolved',
+    missingTarget.report.counts.constraints===1&&missingTarget.report.counts.unknown===1&&
+    missingTarget.report.gaps[0].reason==='Unverified constraint'&&missingTarget.report.completion==='incomplete');
+  const changedPartner=investigateKey(keyDDL,noUnique.replace('Id INT NOT NULL PRIMARY','Id BIGINT NOT NULL PRIMARY'));
+  record('another edit on the join partner prevents a combined conclusion',
+    !changedPartner.join&&changedPartner.key.excluded.length===1&&changedPartner.report.completion==='incomplete');
+  const sensitiveKey=investigateKey(keyDDL.replace('UQ_Pid','Secret'),noUnique);
+  record('key reports omit sensitive names and raw source text',
+    [JSON.stringify(sensitiveKey.report),impactMarkdown(sensitiveKey.report)].every(t=>!t.includes('Secret')&&!t.includes('CREATE TABLE')));
+  const changedAction=investigateKey(keyDDL,keyDDL.replace('dbo.Parent(Id)','dbo.Parent(Id) ON UPDATE CASCADE'));
+  record('action evidence keeps the original and replacement ranges separately',
+    changedAction.key.before?.onUpdate===undefined&&changedAction.key.after?.onUpdate==='CASCADE'&&
+    changedAction.key.state==='preserved'&&impactMarkdown(changedAction.report).includes('ON UPDATE CASCADE'));
+  const keySummary={revision:9,changeId:lostKey.proposal.changeId,operation:lostKey.proposal.operation,
+    impactRevision:1,counts:lostKey.report.counts,key:lostKey.key};
+  const checkedKeys=comparisonAssessment(lostKey.review,decisions,9,keySummary);
+  record('key evidence exports exclude SQL and expire with the comparison revision',checkedKeys.version===2&&
+    checkedKeys.impact?.key?.state==='lost'&&!comparisonAssessment(lostKey.review,decisions,10,keySummary).impact&&
+    [impactMarkdown(lostKey.report),comparisonMarkdown(checkedKeys),JSON.stringify(lostKey.report)].every(text=>
+      text.includes('Uniqueness evidence lost')&&!text.includes('SELECT p.')&&!text.includes('private.sql')&&!text.includes('CREATE TABLE')));
   var renamed=keys(schoolKeys,schoolKeys.replace('FK_Student','FK_Enrolled'));
   record('one name-only edit with no added or removed keys',renamed.counts.keysRenamed===1&&
     !renamed.counts.keysAdded&&!renamed.counts.keysRemoved&&!renamed.counts.keysModified);

@@ -43,7 +43,8 @@ type NumericChange={
 interface SelectedImpact {
   revision:number;
   changeId:string;
-  operation:'drop'|'rename'|'narrow'|'nullability'|'numeric';
+  operation:'drop'|'rename'|'narrow'|'nullability'|'numeric'|'key';
+  key?:KeyInvestigation;
   reduction?:LengthReduction;
   nullability?:NullabilityChange;
   numeric?:NumericChange;
@@ -59,6 +60,7 @@ interface ColumnAssessment {
   narrowing?:ReturnType<typeof narrowingAssessment>;
   nullability?:ReturnType<typeof nullabilityAssessment>;
   numeric?:ReturnType<typeof numericAssessment>;
+  key?:ReturnType<typeof keyAssessment>;
 }
 interface ComparisonImpactSummary extends ColumnAssessment {
   revision:number;
@@ -213,7 +215,7 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   const group=item.group,old=group.before,column=item.column,rename=item.verdict==='Renamed';
   if(review.blocked||!items.includes(item)||schema.text!==review.before.text) return 'Refresh and compare the current Before declaration.';
   const modified=column&&item.verdict==='Modified';
-  if(!old||group.issue||item.key||(!modified&&!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
+  if(!old||group.issue||(!item.key&&!modified&&!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
     return 'Choose a verified removal, confirmed rename or supported T-SQL column change.';
   }
   var table=schema.entities.find(t=>t.kind==='table'&&!t.unresolved&&t.span.start===old.span.start);
@@ -230,9 +232,11 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   if(typeof numeric==='string') return numeric;
   const reduction=modified&&!nullEdit&&!numericEdit?lengthReduction(group,column,dialect):undefined;
   if(typeof reduction==='string') return reduction;
-  const operation=numeric?'numeric':nullability?'nullability':reduction?'narrow':rename?'rename':'drop';
+  const key=item.key?keyInvestigation(review,item):undefined;
+  if(typeof key==='string') return key;
+  const operation=key?'key':numeric?'numeric':nullability?'nullability':reduction?'narrow':rename?'rename':'drop';
   var proposal:SelectedImpact={revision,changeId:item.id,operation,dialect,table,
-    column:field?.name??null,declaration:original?.span||old.span,excluded:[],excludedIds:[],reduction,nullability,numeric};
+    column:field?.name??null,declaration:original?.span||key?.previous?.span||old.span,excluded:[],excludedIds:[],reduction,nullability,numeric,key};
   if(rename){
     var span=column?.after?.span||group.after?.nameSpan;
     if(!span) return 'Missing replacement name.';
@@ -296,7 +300,7 @@ function comparisonAssessment(review:SchemaReview,decisions:RenameReview,revisio
   const current=impact?.revision===revision?impact:undefined;
   const checked=current?.narrowing||current?.nullability||current?.numeric;
   const checkedAttributes:ColumnAttribute[]=!checked?[]:checked.attribute==='Numeric'?checked.attributes:[checked.attribute];
-  return {format:'sql-cartographer-comparison',version:checked?2:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
+  return {format:'sql-cartographer-comparison',version:checked||current?.key?2:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
     dialect:review.before.dialect,completion:partialComparison(review)?'partial':'complete',
     coverage:{before:comparisonCoverage(review.before),after:comparisonCoverage(review.after)},counts:review.counts,
     decisions:{confirmed:decisions.confirmed.map(decision),rejected:decisions.rejected.map(decision)},changes,
@@ -323,6 +327,8 @@ function comparisonMarkdown(report:ReturnType<typeof comparisonAssessment>):stri
   }
   if(report.impact){
     lines.push('','## Selected change only','',report.impact.changeId+' · '+report.impact.operation);
+    const key=report.impact.key;
+    if(key) lines.push('',...key.lines,key.warning);
     const numeric=report.impact.numeric;
     if(numeric) lines.push('',numeric.before.value+' → '+numeric.after.value,'',...numericDetails(numeric).map(s=>'- '+s),'',numeric.warning);
     lines.push('', '```json',JSON.stringify(report.impact,null,2),'```');

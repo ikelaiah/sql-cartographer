@@ -354,8 +354,7 @@ function reviewPastedJoin(schema, sql, expectation, dialect = 'tsql') {
                 }
             }
         }
-        const unique = target.table.keys.find(k => !k.issue && (k.kind === 'Primary key' || k.kind === 'Unique constraint' || k.unique) &&
-            k.columns.length > 0 && k.columns.every(name => used.has(name)));
+        const unique = coveringUniqueKey(target.table, used);
         const limit = target.entity.reviewLimit || parentTable.entity.reviewLimit || ((_b = target.table.keys.find(k => k.issue)) === null || _b === void 0 ? void 0 : _b.span);
         evidence.push({ source: 'SQL', label: prefix + 'Join', span: join });
         equalities.forEach(({ on }, i) => {

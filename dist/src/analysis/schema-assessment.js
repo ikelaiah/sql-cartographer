@@ -156,12 +156,12 @@ function narrowingAssessment(selected, result) {
 /* Bind to the original parser spans. Display labels and folded comparison
    names need not match the diagram's spelling or its internal IDs. */
 function comparisonProposal(schema, review, items, item, revision) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
     const group = item.group, old = group.before, column = item.column, rename = item.verdict === 'Renamed';
     if (review.blocked || !items.includes(item) || schema.text !== review.before.text)
         return 'Refresh and compare the current Before declaration.';
     const modified = column && item.verdict === 'Modified';
-    if (!old || group.issue || item.key || (!modified && !rename && item.verdict !== 'Removed' && item.verdict !== 'Table removed')) {
+    if (!old || group.issue || (!item.key && !modified && !rename && item.verdict !== 'Removed' && item.verdict !== 'Table removed')) {
         return 'Choose a verified removal, confirmed rename or supported T-SQL column change.';
     }
     var table = schema.entities.find(t => t.kind === 'table' && !t.unresolved && t.span.start === old.span.start);
@@ -183,11 +183,14 @@ function comparisonProposal(schema, review, items, item, revision) {
     const reduction = modified && !nullEdit && !numericEdit ? lengthReduction(group, column, dialect) : undefined;
     if (typeof reduction === 'string')
         return reduction;
-    const operation = numeric ? 'numeric' : nullability ? 'nullability' : reduction ? 'narrow' : rename ? 'rename' : 'drop';
+    const key = item.key ? keyInvestigation(review, item) : undefined;
+    if (typeof key === 'string')
+        return key;
+    const operation = key ? 'key' : numeric ? 'numeric' : nullability ? 'nullability' : reduction ? 'narrow' : rename ? 'rename' : 'drop';
     var proposal = { revision, changeId: item.id, operation, dialect, table,
-        column: (_c = field === null || field === void 0 ? void 0 : field.name) !== null && _c !== void 0 ? _c : null, declaration: (original === null || original === void 0 ? void 0 : original.span) || old.span, excluded: [], excludedIds: [], reduction, nullability, numeric };
+        column: (_c = field === null || field === void 0 ? void 0 : field.name) !== null && _c !== void 0 ? _c : null, declaration: (original === null || original === void 0 ? void 0 : original.span) || ((_d = key === null || key === void 0 ? void 0 : key.previous) === null || _d === void 0 ? void 0 : _d.span) || old.span, excluded: [], excludedIds: [], reduction, nullability, numeric, key };
     if (rename) {
-        var span = ((_d = column === null || column === void 0 ? void 0 : column.after) === null || _d === void 0 ? void 0 : _d.span) || ((_e = group.after) === null || _e === void 0 ? void 0 : _e.nameSpan);
+        var span = ((_e = column === null || column === void 0 ? void 0 : column.after) === null || _e === void 0 ? void 0 : _e.span) || ((_f = group.after) === null || _f === void 0 ? void 0 : _f.nameSpan);
         if (!span)
             return 'Missing replacement name.';
         proposal.proposed = review.after.text.slice(span.start, span.end);
@@ -198,12 +201,12 @@ function comparisonProposal(schema, review, items, item, revision) {
         if (other === item)
             continue;
         proposal.excludedIds.push(other.id);
-        var name = ((_g = (_f = other.column) === null || _f === void 0 ? void 0 : _f.before) === null || _g === void 0 ? void 0 : _g.name) || ((_j = (_h = other.column) === null || _h === void 0 ? void 0 : _h.after) === null || _j === void 0 ? void 0 : _j.name) || ((_k = other.key) === null || _k === void 0 ? void 0 : _k.detail);
+        var name = ((_h = (_g = other.column) === null || _g === void 0 ? void 0 : _g.before) === null || _h === void 0 ? void 0 : _h.name) || ((_k = (_j = other.column) === null || _j === void 0 ? void 0 : _j.after) === null || _k === void 0 ? void 0 : _k.name) || ((_l = other.key) === null || _l === void 0 ? void 0 : _l.detail);
         proposal.excluded.push(other.id + ' · ' + other.group.name + (name ? ' · ' + name : '') + ' · ' + other.verdict);
     }
-    if (!modified && ((_l = column === null || column === void 0 ? void 0 : column.changes) === null || _l === void 0 ? void 0 : _l.length))
+    if (!modified && ((_m = column === null || column === void 0 ? void 0 : column.changes) === null || _m === void 0 ? void 0 : _m.length))
         proposal.excluded.unshift('Other changes on this column · ' + column.changes.map(c => c.attribute).join(', '));
-    if ((original === null || original === void 0 ? void 0 : original.issue) || ((_m = column === null || column === void 0 ? void 0 : column.after) === null || _m === void 0 ? void 0 : _m.issue))
+    if ((original === null || original === void 0 ? void 0 : original.issue) || ((_o = column === null || column === void 0 ? void 0 : column.after) === null || _o === void 0 ? void 0 : _o.issue))
         proposal.excluded.unshift('Unverified column attributes');
     return proposal;
 }
@@ -260,7 +263,7 @@ function comparisonAssessment(review, decisions, revision, impact) {
     const current = (impact === null || impact === void 0 ? void 0 : impact.revision) === revision ? impact : undefined;
     const checked = (current === null || current === void 0 ? void 0 : current.narrowing) || (current === null || current === void 0 ? void 0 : current.nullability) || (current === null || current === void 0 ? void 0 : current.numeric);
     const checkedAttributes = !checked ? [] : checked.attribute === 'Numeric' ? checked.attributes : [checked.attribute];
-    return { format: 'sql-cartographer-comparison', version: checked ? 2 : 1, revision, direction: 'Before → After', scope: 'Full comparison · Same database',
+    return { format: 'sql-cartographer-comparison', version: checked || (current === null || current === void 0 ? void 0 : current.key) ? 2 : 1, revision, direction: 'Before → After', scope: 'Full comparison · Same database',
         dialect: review.before.dialect, completion: partialComparison(review) ? 'partial' : 'complete',
         coverage: { before: comparisonCoverage(review.before), after: comparisonCoverage(review.after) }, counts: review.counts,
         decisions: { confirmed: decisions.confirmed.map(decision), rejected: decisions.rejected.map(decision) }, changes,
@@ -286,6 +289,9 @@ function comparisonMarkdown(report) {
     }
     if (report.impact) {
         lines.push('', '## Selected change only', '', report.impact.changeId + ' · ' + report.impact.operation);
+        const key = report.impact.key;
+        if (key)
+            lines.push('', ...key.lines, key.warning);
         const numeric = report.impact.numeric;
         if (numeric)
             lines.push('', numeric.before.value + ' → ' + numeric.after.value, '', ...numericDetails(numeric).map(s => '- ' + s), '', numeric.warning);

@@ -31,10 +31,11 @@ function createSchemaComparison(impact) {
             get('impact-note').textContent = proposal;
             return;
         }
-        get('impact-note').textContent = (proposal.numeric ? 'Review numeric capacity, writes and consumer conversions. ' :
-            proposal.nullability ? 'Review writes, comparisons and outputs for this nullability change. ' :
-                proposal.reduction ? 'Check the smaller byte limit and any supplied consumers. ' :
-                    'Selected change only · Check unchanged consumers against Before. ') +
+        get('impact-note').textContent = (proposal.key ? 'Check uniqueness, declared relationships and exact equality joins. ' :
+            proposal.numeric ? 'Review numeric capacity, writes and consumer conversions. ' :
+                proposal.nullability ? 'Review writes, comparisons and outputs for this nullability change. ' :
+                    proposal.reduction ? 'Check the smaller byte limit and any supplied consumers. ' :
+                        'Selected change only · Check unchanged consumers against Before. ') +
             (proposal.excluded.length ? proposal.excluded.length + ' other differences excluded.' : '');
         investigate.onclick = function () {
             if (!dialog.open || proposal.revision !== revision || evidence.hidden)
@@ -52,8 +53,9 @@ function createSchemaComparison(impact) {
                     var c = summary.counts;
                     const change = summary.nullability || summary.narrowing || summary.numeric;
                     get('attached').textContent = 'Selected change only · ' + summary.changeId + ' · ' +
-                        (change ? (change.attribute === 'Length' ? 'Length reduced' : change.before.value + ' → ' + change.after.value) +
-                            ' · Consumer coverage ' + change.consumerCoverage + ' · ' : '') + c.direct + ' direct · ' +
+                        (summary.key ? 'Key evidence ' + summary.key.state + ' · Consumer coverage ' + summary.key.consumerCoverage + ' · ' :
+                            change ? (change.attribute === 'Length' ? 'Length reduced' : change.before.value + ' → ' + change.after.value) +
+                                ' · Consumer coverage ' + change.consumerCoverage + ' · ' : '') + c.direct + ' direct · ' +
                         c.downstream + ' downstream · ' + c.constraints + ' constraints · ' + c.unknown + ' unknown';
                 }
                 dialog.showModal();

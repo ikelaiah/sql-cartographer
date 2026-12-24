@@ -68,6 +68,7 @@ function assessmentName(value?: string | null): string | null {
 }
 
 function assessmentGap(reason: string): string {
+  if(reason.startsWith('Join proof withheld.')) return 'Unverified join guarantee';
   if(/could not be read/i.test(reason)) return 'Input read failed';
   if(/dynamic|EXEC/i.test(reason)) return 'Dynamic or unresolved call';
   if(/conflict|ambiguous|duplicate/i.test(reason)) return 'Ambiguous identity';
@@ -147,6 +148,7 @@ function nullabilityReason(f:ImpactFinding,change:NullabilityChange):string {
 }
 
 function columnReason(f:ImpactFinding,assessment:ColumnAssessment):string {
+  if(assessment.key) return keyReason(f);
   if(assessment.nullability) return nullabilityReason(f,assessment.nullability);
   return assessment.narrowing||assessment.numeric?capacityReason(f,assessment.numeric):'';
 }
@@ -167,7 +169,7 @@ function assessmentReason(f: ImpactFinding): string {
    has no exportable result. Presentation filters never alter the scope. */
 function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: AssessmentContext){
   if(result.blocked) throw new Error('Resolve the blocked investigation before exporting.');
-  const checked=context.narrowing||context.nullability||context.numeric;
+  const checked=context.narrowing||context.nullability||context.numeric||context.key;
   function range(span: SourceSpan){return {start:span.start,end:span.end};}
   function location(item: ImpactFinding | ImpactGap){
     return {sourceId:item.sourceId,space:item.command?'decoded SQL':'source',
@@ -186,7 +188,7 @@ function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: 
       return {id:edge.id,from:edge.from===IMPACT_ROOT?'target':'F'+(edge.from+1),
         references:edge.references.map(reference)};
     });
-    return {id:'F'+(i+1),name:assessmentName(f.name),
+    return {id:'F'+(i+1),name:assessmentName(f.name),joinKey:f.joinKey,
       keyPairs:f.keyPairs?.map(function(p){return {local:assessmentName(p.local),referenced:assessmentName(p.referenced)};}),
       kind:f.kind||(f.constraint?'constraint':'statement'),group:f.constraint?'constraint':f.distance===1?'direct':'downstream',
       distance:f.distance||1,effect:f.effect,reason:columnReason(f,context)||assessmentReason(f),...location(f),
@@ -194,7 +196,7 @@ function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: 
   });
   return {
     format:'sql-cartographer-impact',version:checked?2:1,analysisVersion:1,scope:'full',
-    narrowing:context.narrowing,nullability:context.nullability,numeric:context.numeric,
+    narrowing:context.narrowing,nullability:context.nullability,numeric:context.numeric,key:context.key,
     completion:result.gaps.length||checked?.consumerCoverage==='unsupplied'?'incomplete':'complete',
     operation:context.operation,dialect:context.dialect,database:'Same database as DDL',catalogue:context.catalogue,
     target:{table:assessmentName(context.table),column:assessmentName(context.column),
@@ -236,6 +238,14 @@ function impactMarkdown(a: ReturnType<typeof buildImpactAssessment>): string {
       '',n.changeId+' · Revision '+n.revision+' · Before '+span(n.before.span)+' · After '+span(n.after.span),
       'Excluded changes · '+(n.excluded.join(', ')||'none'));
   }
+  if(a.key){
+    const k=a.key;
+    lines.push('','## Key guarantees','',...k.lines,k.warning,'',k.scope+' · Consumer coverage '+k.consumerCoverage,
+      '',k.changeId+' · Revision '+k.revision,'Excluded changes · '+(k.excluded.join(', ')||'none'));
+    for(const [side,value] of [['Before',k.before],['After',k.after],['Before support',k.support.before],['After support',k.support.after]] as const){
+      if(value) lines.push('- '+side+' · '+value.kind+' · '+span(value.span));
+    }
+  }
   if(a.numeric){
     const n=a.numeric;
     lines.push('','## Numeric capacity','',n.before.value+' → '+n.after.value,'',...numericDetails(n).map(s=>'- '+s),
@@ -248,6 +258,13 @@ function impactMarkdown(a: ReturnType<typeof buildImpactAssessment>): string {
     lines.push('### '+f.id+' · `'+(f.name||f.kind)+'`','',
       f.group+' · '+f.effect+' · '+f.distance+' hops · '+f.alternatePaths+' alternate paths','',
       f.reason,'','Source '+f.sourceId+' · '+f.space+(f.commandXml?' · XML '+span(f.commandXml):''),'');
+    if(f.joinKey){
+      lines.push('- ON equalities · '+f.joinKey.equalities.map(span).join(', '));
+      for(const [side,proof] of [['Before',f.joinKey.before],['After',f.joinKey.after]] as const){
+        if(proof.unique) lines.push('- '+side+' uniqueness · '+span(proof.unique));
+        if(proof.foreign) lines.push('- '+side+' relationship · '+span(proof.foreign));
+      }
+    }
     for(const pair of f.keyPairs||[]) lines.push('- Foreign key `'+pair.local+'` → `'+pair.referenced+'`');
     for(const path of f.paths){
       lines.push('- '+path.id+' · '+path.from+' → '+f.id);
