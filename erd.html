@@ -236,6 +236,56 @@
   <p id="guided-lesson-goal"></p><ol id="guided-lesson-steps"></ol>
 </section>
 
+<dialog id="impact-dialog" aria-labelledby="impact-title">
+  <header>
+    <div><h2 id="impact-title">Column impact</h2><strong id="impact-target"></strong></div>
+    <button type="button" class="btn" id="impact-back">Back to diagram</button>
+  </header>
+  <div id="impact-review">
+    <div class="impact-modes" role="group" aria-label="Review mode">
+      <button class="btn" id="impact-uses" aria-pressed="true" autofocus>Show uses</button>
+      <button class="btn" id="impact-drop" aria-pressed="false">Drop column</button>
+      <span>Preview only · No SQL executed</span>
+    </div>
+    <div class="impact-panes">
+      <section aria-labelledby="impact-input-title">
+        <h3 id="impact-input-title">Consumer SQL</h3>
+        <div class="impact-settings">
+          <label>Dialect<select id="impact-dialect">
+            <option value="tsql">T-SQL</option><option>PostgreSQL</option><option>DB2</option><option>SQLite</option>
+          </select></label>
+          <label>Database scope<select id="impact-scope">
+            <option value="current">Same as DDL</option><option value="unknown">Unconfirmed</option>
+          </select></label>
+        </div>
+        <textarea id="impact-sql" rows="5" spellcheck="false" aria-label="Paste consumer SQL"
+          placeholder="SELECT s.Fee FROM dbo.Student AS s"></textarea>
+        <div class="impact-actions">
+          <input hidden id="impact-files" type="file" multiple accept=".sql,.txt,text/plain">
+          <button class="btn" id="impact-import">Add SQL files</button>
+          <button class="btn quiet" id="impact-clear">Clear inputs</button>
+        </div>
+        <ul id="impact-sources" aria-label="Source coverage"></ul>
+        <p>Use standalone SELECT statements with explicit columns from one schema-qualified table. Match DDL spelling and case.</p>
+        <div class="impact-actions">
+          <button class="btn primary" id="impact-run">Check SQL</button>
+          <button class="btn" id="impact-cancel" hidden>Cancel</button>
+        </div>
+      </section>
+      <section aria-labelledby="impact-output-title">
+        <h3 id="impact-output-title">Direct references</h3>
+        <p id="impact-status" role="status"></p>
+        <div id="impact-results"></div>
+      </section>
+    </div>
+  </div>
+  <section id="impact-evidence" aria-labelledby="impact-location" hidden>
+    <div class="impact-actions"><button class="btn" id="impact-return">Back to findings</button>
+      <h3 id="impact-location">Source evidence</h3></div>
+    <pre></pre>
+  </section>
+</dialog>
+
 <dialog id="join-example" aria-labelledby="example-title">
   <form method="dialog">
     <h2 id="example-title">Join Detective</h2>
@@ -272,6 +322,9 @@
 <script src="dist/src/ui/erd-query.js"></script>
 <script src="dist/src/samples.js"></script>
 <script src="dist/src/ui/erd-view.js"></script>
+<script src="dist/src/analysis/uses.js"></script>
+<script src="dist/src/analysis/impact.js"></script>
+<script src="dist/src/ui/impact-view.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>
 </body>
 </html>

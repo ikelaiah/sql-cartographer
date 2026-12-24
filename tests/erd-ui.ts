@@ -588,6 +588,78 @@
       example.close();
       get('btn-qb-clear').click();
 
+      var baseline='CREATE TABLE dbo.Student (Id INT, Fee INT); CREATE TABLE archive.Student (Id INT, Fee INT);';
+      editor.value=baseline;
+      get('btn-erd-draw').click();
+      pick('DBO.STUDENT','Fee');
+      var beforeImpact=sql();
+      get('btn-qb-close').click();
+      d.querySelector<HTMLElement>('.erd-card[data-entity-id="DBO.STUDENT"]').click();
+      get('impact-column').value='Fee';
+      get('btn-impact').click();
+      var impactDialog=get('impact-dialog'),consumer=get('impact-sql'),check=get('impact-run');
+      record('impact starts with an empty, local review',impactDialog.open&&check.disabled&&
+        get('impact-target').textContent==='dbo.Student.Fee'&&get('impact-status').textContent.includes('No consumer'));
+      function pasteConsumer(text: string): void {
+        consumer.value=text;
+        consumer.dispatchEvent(new Event('input'));
+      }
+      var projection='SELECT s.Fee, s.[Fee] AS Total FROM dbo.Student s;';
+      pasteConsumer(projection+' SELECT Fee FROM archive.Student; EXEC(@sql);');
+      check.click();
+      await until(function(){return !!d.querySelector('.impact-use');},POLL_TIMEOUT_MS);
+      record('impact groups two references and excludes archive',get('impact-status').textContent.includes(
+        '1 direct statement · 2 references · 1 unknown'),get('impact-status').textContent);
+      get('impact-drop').click();
+      await until(function(){return !!d.querySelector('.impact-loss');},POLL_TIMEOUT_MS);
+      var locationButton=d.querySelectorAll<HTMLButtonElement>('.impact-loss button')[1];
+      locationButton.click();
+      record('second projection opens the original bracketed token',d.querySelector('#impact-evidence mark').textContent==='[Fee]'&&
+        d.querySelector('#impact-evidence pre').textContent===consumer.value);
+      get('impact-return').click();
+      record('back keeps selections and focus',d.activeElement===locationButton&&editor.value===baseline);
+      pasteConsumer(projection.repeat(100));
+      check.click();
+      get('impact-cancel').click();
+      record('cancel discards results',!get('impact-results').children.length&&get('impact-status').textContent.includes('cancelled'));
+      check.click();
+      pasteConsumer('SELECT Id FROM dbo.Student;');
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('an old job cannot replace a new negative result',!d.querySelector('.impact-loss')&&
+        get('impact-status').textContent.includes('No established'));
+      get('impact-clear').click();
+      var attempt=0;
+      var retryFile=new body.File([], 'fees.sql');
+      retryFile.text=function(){
+        return ++attempt===1?Promise.reject(new Error('unreadable fixture')):Promise.resolve(projection);
+      };
+      var impactTransfer=new body.DataTransfer();
+      impactTransfer.items.add(retryFile);
+      get('impact-files').files=impactTransfer.files;
+      get('impact-files').dispatchEvent(new Event('change'));
+      await until(function(){return get('impact-sources').textContent.includes('Retry');},POLL_TIMEOUT_MS);
+      record('unreadable SQL prevents an empty success',check.disabled&&get('impact-sources').textContent.includes('Failed'));
+      get('impact-sources').querySelector('button').click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      check.click();
+      await until(function(){return !!d.querySelector('.impact-loss');},POLL_TIMEOUT_MS);
+      record('retry recovers evidence for the same source',attempt===2&&get('impact-results').textContent.includes('fees.sql'));
+      get('impact-sources').querySelector('button').click();
+      record('removing an attachment removes its findings',!get('impact-results').children.length&&check.disabled);
+      get('impact-back').click();
+      get('btn-erd-query').click();
+      record('impact leaves builder picks and SQL intact',sql()===beforeImpact&&sql().includes('Fee'),sql());
+      get('btn-qb-close').click();
+      if(get('erd-inspector').hidden) d.querySelector<HTMLElement>('.erd-card[data-entity-id="DBO.STUDENT"]').click();
+      get('btn-impact').click();
+      pasteConsumer(projection);
+      check.click();
+      editor.value+=' '.repeat(100001);
+      editor.dispatchEvent(new Event('input'));
+      record('paused DDL edits invalidate open impact results immediately',
+        !impactDialog.open&&!get('impact-results').children.length);
+
       var longEntityName='dbo.BillingAdjustmentAwaitingFinanceApproval';
       get('erd-sql').value='CREATE TABLE '+longEntityName+' (Id INT PRIMARY KEY);';
       get('btn-erd-draw').click();

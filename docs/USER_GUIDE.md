@@ -258,6 +258,39 @@ resolved, and opaque constructs. These values describe parser evidence and do
 not guarantee semantic correctness; verify important findings against the
 input and target database.
 
+### Investigate a column drop
+
+In ERD, load a schema-qualified table such as
+`CREATE TABLE dbo.Student (Id INT, Fee INT);`. Close Query builder if open.
+Select the table card, choose `Fee` in its inspector and select
+**Investigate impact**. The investigation keeps its own SQL inputs in
+this tab. The DDL and builder selections stay unchanged.
+
+Paste the following consumer SQL or choose **Add SQL files**. Check that
+all inputs use the same database as the DDL and select **Check SQL**.
+
+```sql
+SELECT s.Fee, s.[Fee] AS Tuition FROM dbo.Student AS s;
+EXEC(@sql);
+```
+
+**Show uses** groups the two references under one statement. Open a line
+and column location to inspect the highlighted token. Press Escape to
+return. **Drop column** previews how the unchanged SELECT would lose
+its binding. The dynamic statement remains unknown. No SQL runs.
+
+The check covers standalone T-SQL SELECT lists of named columns from one
+schema-qualified table, with optional aliases. Separate statements with
+semicolons or a standalone GO. Keep identifier spelling and case consistent
+with the DDL. Attach a single-database snapshot without drops or renames.
+Other clauses, dialects, indirect dependencies and ambiguous names are
+outside this check. No established uses in the supplied files cannot
+establish that a drop is safe.
+
+Use **Remove** for an individual file, **Retry** after a read error, or
+**Clear inputs** to discard the investigation's SQL. Returning to the
+diagram keeps the inputs available in this tab. Edits invalidate results.
+
 ### ERD query builder
 
 Drag empty ERD canvas to pan freely, including right and down from the default

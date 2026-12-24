@@ -17,6 +17,7 @@
   var adjacency: Record<string, string[]>={};
   var relCounts: Record<string, number>={};
   var selectedId: string | null=null;
+  var impact=createImpactView();
   var renderSeq=0;
   var compactMode=false, compactTouched=false;
   var compactBeforeQuery=false;
@@ -173,6 +174,13 @@
     inspector.hidden=false;
     erdRenderInspector(inspector,{
       selected:selected,entities:result.entities,relationships:result.relationships,
+      investigate:function(column){
+        if(!result||sql.value!==result.text){
+          $('btn-impact').textContent='Refresh DDL first';
+          return;
+        }
+        impact.open(result,selected,column);
+      },
       clear:function(){selectEntity(null);},
       select:function(otherId){
         selectEntity(otherId);
@@ -855,6 +863,7 @@
 
   function render(): void {
     if(!sql) return;
+    impact.invalidate();
     var text=sql.value;
     result=parseSchema(text);
     setStat('erd-tables',result.stats.tables);
@@ -898,6 +907,7 @@
   }
 
   function schedule(): void {
+    impact.invalidate();
     if(scheduleTimer!==null) clearTimeout(scheduleTimer);
     if(typeof window.erdQueryPanelInvalidate==='function') window.erdQueryPanelInvalidate();
     if(updateLargeInputNotice()) return;

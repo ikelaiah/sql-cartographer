@@ -147,6 +147,7 @@ interface ErdInspectorOptions {
   entities: SchemaEntity[];
   relationships: SchemaRelationship[];
   clear: () => void;
+  investigate: (column: string) => void;
   select: (entityId: string) => void;
 }
 
@@ -159,6 +160,23 @@ function erdRenderInspector(target: HTMLElement, options: ErdInspectorOptions): 
   clear.type='button'; clear.className='erd-inspector-close'; clear.textContent='Clear';
   clear.addEventListener('click',options.clear);
   head.appendChild(title); head.appendChild(clear); target.appendChild(head);
+  if(selected.kind==='table'&&!selected.unresolved&&selected.columns.length){
+    var actions=document.createElement('div');
+    actions.className='impact-actions';
+    var column=document.createElement('select');
+    column.id='impact-column';
+    column.setAttribute('aria-label','Column to investigate in '+selected.name);
+    selected.columns.forEach(function(c){column.add(new Option(c.name,c.name));});
+    var review=document.createElement('button');
+    review.type='button';
+    review.id='btn-impact';
+    review.className='btn';
+    review.textContent='Investigate impact';
+    review.setAttribute('aria-haspopup','dialog');
+    review.onclick=function(){options.investigate(column.value);};
+    actions.append(column,review);
+    target.appendChild(actions);
+  }
   function group(label: string, rows: SchemaRelationship[], outgoing: boolean): void {
     if(!rows.length) return;
     var heading=document.createElement('p');
