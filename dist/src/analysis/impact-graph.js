@@ -144,7 +144,7 @@ function* impactMappings(roots, outgoing) {
             return;
         ref.mapped = true;
         if (ref.output)
-            queue.push({ unit: unit, column: ref.output.name });
+            queue.push({ unit: unit, column: ref.output.name, outer: ref.outer });
     }
     roots.forEach(function (refs, unit) { for (const ref of refs)
         if (ref.output)
@@ -167,8 +167,11 @@ function* impactMappings(roots, outgoing) {
             }
             pending.set(item.unit, columns);
         }
-        for (const use of columns.get(item.column) || [])
+        for (const use of columns.get(item.column) || []) {
+            if (item.outer)
+                use.ref.outer = true;
             mark(use.unit, use.ref);
+        }
     }
 }
 /* Breadth-first traversal. An edge through a view or call is exposure,
@@ -217,9 +220,10 @@ function* impactWalk(result, roots, outgoing, drop) {
             visit(edge.consumer, edge.references, visited.get(producer));
     }
 }
-function* impactConsumers(sources, scope, drop, result, cat) {
+function* impactConsumers(sources, scope, drop, result, cat, nullability = false) {
     var _a, _b;
     var { tables, target, column: columnName, dialect, rename } = scope;
+    const nullTarget = nullability && dialect === 'tsql' && columnName && !drop && !rename ? { table: target, column: columnName } : undefined;
     var units = [];
     var definitions = new Map();
     var checked = new Set();
@@ -346,7 +350,7 @@ function* impactConsumers(sources, scope, drop, result, cat) {
                 }
                 continue;
             }
-            var analysis = rename ? impactRebind(statement, scope, proposed, cat) : bindImpactStatement(statement, tables, cat);
+            var analysis = rename ? impactRebind(statement, scope, proposed, cat) : bindImpactStatement(statement, tables, cat, nullTarget);
             if (typeof analysis === 'string') {
                 result.gaps.push({ sourceId: id, command: unit.command, span: impactSpan(statement), reason: analysis });
                 continue;
@@ -372,7 +376,7 @@ function* impactConsumers(sources, scope, drop, result, cat) {
                 if (prev && prev.start === use.start && prev.end === use.end)
                     continue;
                 refs.push({ start: use.start, end: use.end, role: use.role, column: use.column, change: use.change,
-                    evidence: use.evidence, output: (_b = unit.outputs) === null || _b === void 0 ? void 0 : _b.get(use.start) });
+                    evidence: use.evidence, output: (_b = unit.outputs) === null || _b === void 0 ? void 0 : _b.get(use.start), nullUse: use.nullUse, outer: use.outer });
             }
         }
         if (direct.length)

@@ -48,9 +48,8 @@ function impactRoute(index: ImpactIndex,link: ImpactLink): ImpactLink[] {
   return route.reverse();
 }
 
-interface AssessmentContext {
+interface AssessmentContext extends ColumnAssessment {
   operation: 'uses' | SelectedImpact['operation'];
-  narrowing?:ReturnType<typeof narrowingAssessment>;
   dialect: ImpactDialect;
   table: string;
   column: string | null;
@@ -99,6 +98,46 @@ function narrowingReason(f: ImpactFinding): string {
   return reasons.join(' ')||'Review how this reference uses the narrower column.';
 }
 
+function nullWriteReason(kind:NullUse['kind'],change:NullabilityChange):string {
+  const required=change.after.value==='NOT NULL';
+  if(kind==='Explicit NULL') return required?'Explicit NULL conflicts with NOT NULL. A default does not replace it.':
+    'Explicit NULL is permitted by the proposed declaration.';
+  if(kind==='Literal') return 'A non-null literal is supplied. Conversion is untested.';
+  if(kind==='Unknown value') return required?'Check this input for NULL. Its value is unknown.':'The input value is unknown. NULL would be allowed.';
+  const source=kind==='Omitted'?'Column omitted':'DEFAULT requested';
+  if(change.defaultKind==='non-null literal') return source+' · A non-null default is declared. Conversion is untested.';
+  const detail=change.defaultKind==='NULL'?'The declared default is NULL.':'No default is declared.';
+  return source+' · '+detail+(required?' Supply a non-null value.':' The column can receive NULL.');
+}
+
+function nullabilityReason(f:ImpactFinding,change:NullabilityChange):string {
+  if(f.kind==='report') return 'Contains a dependent dataset. No report field failure is established.';
+  const notes=new Set<string>();
+  function explain(ref:ImpactReference){
+    const kind=ref.nullUse?.kind;
+    if(ref.outer) notes.add('An outer join can supply NULL even for a required column.');
+    if(ref.role==='Insert'||ref.role==='Update'||ref.role==='Omitted column'){
+      notes.add(nullWriteReason(kind||'Unknown value',change));
+    }else if(kind==='COUNT') notes.add('COUNT(column) ignores NULL inputs. COUNT(*) counts rows.');
+    else if(kind==='IS NULL'||kind==='IS NOT NULL') notes.add(kind+' · Review which rows pass this test.');
+    else if(kind==='Equality join') notes.add('Equality join · NULL does not match through equality.');
+    else if(ref.role==='Join'||ref.role==='Filter'||ref.role==='Having') notes.add('Review the predicate for NULL handling.');
+    else if(ref.role==='Wildcard'||ref.role==='Positional insert') notes.add('No individual value mapping is assumed. Check column positions.');
+    else if(ref.role==='Projection') notes.add(ref.mapped&&ref.output?
+      'Mapped output · Review consumers of this field.':'Review how the projection handles NULL.');
+    else notes.add('Review how this reference handles NULL.');
+  }
+  if(f.distance===1) f.references.forEach(explain);
+  // Do not attribute a COUNT or predicate on a different view column to this change.
+  for(const parent of f.parents||[]) for(const ref of parent.references) if(ref.mapped) explain(ref);
+  return Array.from(notes).join(' ')||'Depends on an affected definition. No value mapping to this column is established.';
+}
+
+function columnReason(f:ImpactFinding,assessment:ColumnAssessment):string {
+  if(assessment.nullability) return nullabilityReason(f,assessment.nullability);
+  return assessment.narrowing?narrowingReason(f):'';
+}
+
 function assessmentReason(f: ImpactFinding): string {
   if(f.constraint) return 'Declared foreign key pair. No cascade assumed.';
   switch(f.effect){
@@ -115,6 +154,7 @@ function assessmentReason(f: ImpactFinding): string {
    has no exportable result. Presentation filters never alter the scope. */
 function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: AssessmentContext){
   if(result.blocked) throw new Error('Resolve the blocked investigation before exporting.');
+  const checked=context.narrowing||context.nullability;
   function range(span: SourceSpan){return {start:span.start,end:span.end};}
   function location(item: ImpactFinding | ImpactGap){
     return {sourceId:item.sourceId,space:item.command?'decoded SQL':'source',
@@ -122,6 +162,7 @@ function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: 
   }
   function reference(r: ImpactReference){
     return {role:r.role,span:range(r),column:assessmentName(r.column),
+      nullUse:r.nullUse?{kind:r.nullUse.kind,span:range(r.nullUse)}:undefined,outer:r.outer,
       provenance:r.evidence?'catalogue':'declaration',
       output:r.output&&r.mapped?{name:assessmentName(r.output.name),span:range(r.output)}:null,
       change:r.change?{verdict:r.change.verdict,before:assessmentName(r.change.before),after:assessmentName(r.change.after)}:null};
@@ -135,13 +176,13 @@ function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: 
     return {id:'F'+(i+1),name:assessmentName(f.name),
       keyPairs:f.keyPairs?.map(function(p){return {local:assessmentName(p.local),referenced:assessmentName(p.referenced)};}),
       kind:f.kind||(f.constraint?'constraint':'statement'),group:f.constraint?'constraint':f.distance===1?'direct':'downstream',
-      distance:f.distance||1,effect:f.effect,reason:context.narrowing?narrowingReason(f):assessmentReason(f),...location(f),
+      distance:f.distance||1,effect:f.effect,reason:columnReason(f,context)||assessmentReason(f),...location(f),
       paths:paths,alternatePaths:paths.length-1};
   });
   return {
-    format:'sql-cartographer-impact',version:context.narrowing?2:1,analysisVersion:1,scope:'full',
-    narrowing:context.narrowing,
-    completion:result.gaps.length||context.narrowing?.consumerCoverage==='unsupplied'?'incomplete':'complete',
+    format:'sql-cartographer-impact',version:checked?2:1,analysisVersion:1,scope:'full',
+    narrowing:context.narrowing,nullability:context.nullability,
+    completion:result.gaps.length||checked?.consumerCoverage==='unsupplied'?'incomplete':'complete',
     operation:context.operation,dialect:context.dialect,database:'Same database as DDL',catalogue:context.catalogue,
     target:{table:assessmentName(context.table),column:assessmentName(context.column),
       proposed:assessmentName(result.rename?.after),declaration:result.rename?range(result.rename.declaration):null},
@@ -175,6 +216,13 @@ function impactMarkdown(a: ReturnType<typeof buildImpactAssessment>): string {
       '',n.changeId+' · Revision '+n.revision+' · '+n.attribute+' · Before '+span(n.before)+' · After '+span(n.after),
       'Excluded changes · '+(n.excluded.join(', ')||'none'));
   }
+  if(a.nullability){
+    const n=a.nullability;
+    lines.push('','## Nullability','',n.before.value+' → '+n.after.value+' · Default '+n.defaultKind,
+      '',n.warning,'',n.scope+' · Consumer coverage '+n.consumerCoverage,
+      '',n.changeId+' · Revision '+n.revision+' · Before '+span(n.before.span)+' · After '+span(n.after.span),
+      'Excluded changes · '+(n.excluded.join(', ')||'none'));
+  }
   lines.push('','## Findings','');
   for(const f of a.findings){
     lines.push('### '+f.id+' · `'+(f.name||f.kind)+'`','',
@@ -185,6 +233,7 @@ function impactMarkdown(a: ReturnType<typeof buildImpactAssessment>): string {
       lines.push('- '+path.id+' · '+path.from+' → '+f.id);
       for(const r of path.references){
         lines.push('  - '+r.role+(r.column?' `'+r.column+'`':'')+' · '+span(r.span)+' · '+r.provenance+
+          (r.nullUse?' · '+r.nullUse.kind+' '+span(r.nullUse.span):'')+(r.outer?' · Outer join':'')+
           (r.output?' → `'+r.output.name+'` '+span(r.output.span):'')+
           (r.change?' · '+r.change.verdict+' · `'+r.change.before+'` → `'+r.change.after+'`':''));
       }

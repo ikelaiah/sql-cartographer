@@ -19,6 +19,48 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
   const contactDDL='CREATE TABLE dbo.Student (Id INT, Email VARCHAR(100) NULL);'+
     'CREATE TABLE archive.Student (Id INT, Email VARCHAR(100) NULL);';
   const contactRead='SELECT Address FROM dbo.vContact;';
+  function nullCheck(texts:string[]){
+    return check(texts,false,contactDDL,'Email','',{dialect:'tsql',nullability:true});
+  }
+  const nullWrites=['INSERT INTO dbo.Student (Email,Id) VALUES(NULL,1);',
+    'INSERT INTO dbo.Student (Id,Email) VALUES(2,DEFAULT);',
+    'INSERT INTO dbo.Student (Id) VALUES(3);',
+    'UPDATE dbo.Student SET Email=@email WHERE Id=4;',
+    "UPDATE dbo.Student SET Email='NULL';",
+    'UPDATE dbo.Student SET Id=5, Email=NULL;',
+    'INSERT INTO archive.Student (Id) VALUES(1);'];
+  const writeReview=nullCheck(nullWrites);
+  const nullChange:NullabilityChange={attribute:'Nullability',before:{value:'NULL',span:{start:0,end:4}},
+    after:{value:'NOT NULL',span:{start:0,end:8}},defaultKind:'non-null literal',warning:'Check writes.'};
+  record('only omission or DEFAULT can use a declared default, and DEFAULT NULL offers no protection',
+    nullabilityReason(writeReview.findings[0],nullChange).includes('does not replace')&&
+    nullabilityReason(writeReview.findings[1],nullChange).includes('non-null default')&&
+    nullabilityReason(writeReview.findings[2],{...nullChange,defaultKind:'NULL'}).includes('declared default is NULL')&&
+    nullabilityReason(writeReview.findings[3],nullChange).includes('value is unknown'));
+  const writeRefs=writeReview.findings.map(f=>f.references[0].nullUse);
+  record('named writes bind the corresponding tuple slot, defaults, omitted columns and unknown inputs',
+    !writeReview.gaps.length&&writeRefs.map(r=>r?.kind).join()==='Explicit NULL,DEFAULT,Omitted,Unknown value,Literal,Explicit NULL'&&
+    writeRefs.map((r,i)=>nullWrites[i].slice(r!.start,r!.end)).join('|')==="NULL|DEFAULT|(Id)|@email|'NULL'|NULL"&&
+    !check([nullWrites[2]],false,contactDDL,'Email').findings.length,writeReview);
+  const unbound=nullCheck(['INSERT INTO dbo.Student (Bad) VALUES (1);','INSERT INTO dbo.Student (Id,Id) VALUES(1,2);',
+    'INSERT INTO dbo.Student (Id) VALUES(1,2);','INSERT INTO dbo.Student (Id) VALUES(1),(2);',
+    'INSERT INTO dbo.Student VALUES(1,NULL);']);
+  record('invalid lists and positional inserts never invent an omission or value',unbound.gaps.length===4&&
+    unbound.findings.length===1&&unbound.findings[0].effect==='shape'&&!unbound.findings[0].references[0].nullUse,unbound);
+  const nullReads=nullCheck(['SELECT COUNT(Email) FROM dbo.Student;', 'SELECT COUNT(*) FROM dbo.Student;',
+    'SELECT COUNT(COALESCE(Email,0)) FROM dbo.Student;',
+    'SELECT s.Id FROM dbo.Student s WHERE s.Email IS NOT NULL;',
+    'SELECT a.Id FROM archive.Student a JOIN dbo.Student s ON a.Email=s.Email;',
+    'SELECT p.Email,c.Email FROM dbo.Student p LEFT JOIN dbo.Student c ON p.Id=c.Id WHERE c.Email IS NULL;']);
+  const nullRefs=nullReads.findings.map(f=>f.references);
+  record('COUNT, simple NULL tests and join operands are classified per bound alias',
+    !nullReads.gaps.length&&nullRefs.length===5&&nullRefs[0][0].nullUse?.kind==='COUNT'&&!nullRefs[1][0].nullUse&&
+    nullRefs[2][0].nullUse?.kind==='IS NOT NULL'&&nullRefs[3][0].nullUse?.kind==='Equality join'&&
+    !nullRefs[4][0].outer&&nullRefs[4][1].outer&&nullRefs[4][2].outer&&nullRefs[4][2].nullUse?.kind==='IS NULL',nullReads);
+  const outerView=nullCheck(['CREATE VIEW dbo.vContact AS SELECT s.Email AS Address FROM archive.Student a LEFT JOIN dbo.Student s ON s.Id=a.Id;',
+    'SELECT COUNT(Address) FROM dbo.vContact;']);
+  record('outer join evidence follows a plain view alias into COUNT',outerView.findings[1]?.references.some(r=>
+    r.mapped&&r.outer&&r.nullUse?.kind==='COUNT'),outerView);
   const contactView='CREATE VIEW dbo.vContact AS SELECT Email AS Address FROM dbo.Student;';
   const projected=check([contactView,contactRead],false,contactDDL,'Email');
   const predicate=check(['CREATE VIEW dbo.vContact AS SELECT Id AS Address FROM dbo.Student WHERE Email=@search;',
@@ -27,6 +69,10 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
     narrowingReason(projected.findings[1]).includes('Uses a mapped output')&&
     narrowingReason(predicate.findings[1]).includes('No value mapping')&&
     !predicate.findings[1].references.some(r=>r.mapped),predicate);
+  const unmapped=nullCheck(['CREATE VIEW dbo.vContact AS SELECT Id AS Address FROM dbo.Student WHERE Email IS NOT NULL;',
+    'SELECT COUNT(Address) FROM dbo.vContact;']);
+  record('a filter-only dependency does not transfer NULL assumptions to unrelated outputs',
+    unmapped.findings.length===2&&nullabilityReason(unmapped.findings[1],nullChange).includes('No value mapping'));
   const contactUses=check(['CREATE PROC dbo.SetContact AS BEGIN UPDATE dbo.Student SET Email=@v WHERE Email=@old; END;',
     'SELECT s.Id FROM dbo.Student s JOIN archive.Student a ON s.Email=a.Email;',
     'SELECT Email FROM archive.Student;',dynamic,'SELECT * FROM dbo.Student;',

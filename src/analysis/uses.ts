@@ -7,7 +7,11 @@ interface ImpactSource extends WorkspaceFile {
 
 type ImpactRole = 'Table read' | 'Projection' | 'Join' | 'Filter' | 'Grouping' |
   'Having' | 'Ordering' | 'Wildcard' | 'Update' | 'Assignment input' |
-  'Insert' | 'Positional insert' | 'Delete' | 'Local FK' | 'Referenced FK' | 'Call' | 'Contains dataset' | 'Command';
+  'Insert' | 'Omitted column' | 'Positional insert' | 'Delete' | 'Local FK' | 'Referenced FK' | 'Call' | 'Contains dataset' | 'Command';
+
+interface NullUse extends SourceSpan {
+  kind:'Explicit NULL'|'DEFAULT'|'Omitted'|'Literal'|'Unknown value'|'IS NULL'|'IS NOT NULL'|'COUNT'|'Equality join';
+}
 
 interface ImpactReference extends SourceSpan {
   change?: ImpactChange;
@@ -16,6 +20,8 @@ interface ImpactReference extends SourceSpan {
   evidence?: string;
   output?: SourceSpan & {name: string};
   mapped?: boolean;
+  nullUse?:NullUse;
+  outer?:boolean;
 }
 
 // Views expose only the columns declared by this investigation. DDL
@@ -29,6 +35,7 @@ interface ImpactTable {
 
 interface ImpactRelation {
   table: ImpactTable;
+  outer?:boolean;
   name: string;
   alias?: string;
   evidence?: string;
@@ -124,7 +131,37 @@ function impactProjection(item: Token[]){
   return {expr:expr,alias:alias,input:input,output:alias||input};
 }
 
-function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat?: Catalogue): ImpactStatement | string {
+// Describe only a bare operand. For example, COUNT(COALESCE(c, 0))
+// does not have the NULL behavior of COUNT(c).
+function nullRead(expr:Token[],start:number,end:number,role:ImpactRole):NullUse|undefined {
+  const left=expr[start-1]?.u,right=expr[end+1]?.u;
+  if(left==='('&&expr[start-2]?.u==='COUNT'&&right===')'){
+    return {kind:'COUNT',start:expr[start-2].pos,end:expr[end+1].end};
+  }
+  const first=!start||left==='AND'||left==='OR';
+  const last=(i:number)=>i===expr.length||expr[i]?.u==='AND'||expr[i]?.u==='OR';
+  if(first&&right==='IS'){
+    const negated=expr[end+2]?.u==='NOT';
+    const stop=end+(negated?3:2);
+    if(expr[stop]?.u==='NULL'&&last(stop+1)){
+      return {kind:negated?'IS NOT NULL':'IS NULL',start:expr[start].pos,end:expr[stop].end};
+    }
+  }
+  if(role==='Join'&&((first&&right==='=')||(left==='='&&last(end+1)))){
+    return {kind:'Equality join',start:expr[start].pos,end:expr[end].end};
+  }
+  return undefined;
+}
+
+function nullWrite(value:Token[]):NullUse {
+  const token=value[0];
+  const kind=value.length!==1?'Unknown value':token.u==='NULL'?'Explicit NULL':token.u==='DEFAULT'?'DEFAULT':
+    token.type==='str'||token.type==='num'?'Literal':'Unknown value';
+  return {...impactSpan(value),kind};
+}
+
+function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat?: Catalogue,
+                             nullTarget?:{table:ImpactTable;column:string}): ImpactStatement | string {
   var unsupported='Unsupported statement or scope. Use direct reads or named writes on declared tables.';
   var result: ImpactStatement={uses:[],gaps:[]};
   var sources: ImpactRelation[]=[];
@@ -137,8 +174,10 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     return true;
   }
   function gap(span: SourceSpan,reason: string): void {result.gaps.push({span:span,reason:reason});}
-  function use(source: ImpactRelation,span: SourceSpan,role: ImpactRole,column?: string): void {
-    result.uses.push({...span,table:source.table,role:role,column:column,evidence:source.evidence});
+  function use(source: ImpactRelation,span: SourceSpan,role: ImpactRole,column?: string): ImpactUse {
+    const entry={...span,table:source.table,role,column,evidence:source.evidence,outer:source.outer};
+    result.uses.push(entry);
+    return entry;
   }
   function source(role: ImpactRole): string | undefined {
     var start=i;
@@ -167,7 +206,7 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     return undefined;
   }
 
-  function reference(parts: string[],token: Token,role: ImpactRole): void {
+  function reference(parts: string[],token: Token,role: ImpactRole): ImpactUse|undefined {
     var column=impactIdentifier(token);
     var span={start:token.pos,end:token.end};
     var matches=sources.filter(function(s){
@@ -192,7 +231,7 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
           'No exact source for '+column+'. Check the qualifier, spelling and case.'});
       return;
     }
-    use(bound[0],span,role,column);
+    return use(bound[0],span,role,column);
   }
 
   function expression(expr: Token[],role: ImpactRole): void {
@@ -227,6 +266,7 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
         }
         continue;
       }
+      const operand=j;
       var parts: string[]=[];
       while(expr[j+1]?.v==='.'&&expr[j+2]){
         parts.push(impactIdentifier(expr[j])||'');
@@ -234,7 +274,10 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
       }
       var end=expr[j];
       if(end.v==='*'&&role==='Projection') reference(parts,end,'Wildcard');
-      else reference(parts,end,role);
+      else{
+        const read=reference(parts,end,role);
+        if(nullTarget&&read) read.nullUse=nullRead(expr,operand,j,role);
+      }
     }
   }
 
@@ -262,12 +305,19 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     var error=source('Table read');
     if(error) return error;
     while(/^(JOIN|LEFT|RIGHT|FULL|INNER|CROSS)$/.test(current())){
+      const side=current();
       var cross=take('CROSS');
       if(!cross&&!take('INNER')&&(take('LEFT')||take('RIGHT')||take('FULL'))) take('OUTER');
       if(!take('JOIN')) return unsupported;
       error=source('Table read');
       if(error) return error;
       if(!cross&&(!take('ON')||!clause('Join'))) return unsupported;
+      // Null extension occurs after this ON clause, independently per alias.
+      if(nullTarget){
+        const right=sources.length-1;
+        if(side==='LEFT'||side==='FULL') sources[right].outer=true;
+        if(side==='RIGHT'||side==='FULL') for(let k=0;k<right;k++) sources[k].outer=true;
+      }
     }
     for(const item of projections){
       if(!item.length) return unsupported;
@@ -288,7 +338,8 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     }
     for(const assignment of impactItems(tokens.slice(start,i))){
       if(assignment.length<3||!impactIdentifier(assignment[0])||assignment[1].v!=='=') return unsupported;
-      reference([],assignment[0],'Update');
+      const write=reference([],assignment[0],'Update');
+      if(nullTarget&&write) write.nullUse=nullWrite(assignment.slice(2));
       expression(assignment.slice(2),'Assignment input');
     }
     if(take('WHERE')&&!clause('Filter')) return unsupported;
@@ -296,6 +347,7 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     take('INTO');
     var insertError=source('Insert');
     if(insertError) return insertError;
+    const listStart=i;
     if(take('(')){
       do{
         if(!impactIdentifier(tokens[i])) return unsupported;
@@ -309,6 +361,21 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat
     }
     if(!take('VALUES')||current()!=='('||tokens[tokens.length-1].v!==')') return unsupported;
     if(tokens.slice(i).some(function(t){return t.type==='word'&&!/^(NULL|DEFAULT|@.*)$/.test(t.u);})) return unsupported;
+    if(nullTarget&&sources[0].table===nullTarget.table&&tokens[listStart].v==='('&&!result.gaps.length){
+      // Only a single complete tuple can prove the named column/value pairing.
+      const names=result.uses.slice(1);
+      const values=impactItems(tokens.slice(i+1,-1));
+      if(values.length!==names.length||new Set(names.map(n=>n.column)).size!==names.length||
+         values.some(v=>!v.length||v.some(t=>t.v==='('||t.v===')'))){
+        return 'Nullability review needs one VALUES tuple matching distinct named columns.';
+      }
+      const index=names.findIndex(n=>n.column===nullTarget.column);
+      if(index>=0) names[index].nullUse=nullWrite(values[index]);
+      else{
+        const span=impactSpan(tokens.slice(listStart,i-1));
+        use(sources[0],span,'Omitted column',nullTarget.column).nullUse={...span,kind:'Omitted'};
+      }
+    }
     i=tokens.length;
   } else if(take('DELETE')){
     take('FROM');

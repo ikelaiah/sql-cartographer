@@ -1,6 +1,6 @@
 "use strict";
 function runSchemaComparisonFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
     var school = 'CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);';
     var archive = school.replace('dbo', 'archive');
     var before = school + archive, after = before.replace('Fee', 'Tuition');
@@ -18,6 +18,22 @@ function runSchemaComparisonFixtures(record) {
         const item = items.find(i => { var _a, _b; return ((_b = (_a = i.column) === null || _a === void 0 ? void 0 : _a.before) === null || _b === void 0 ? void 0 : _b.name.toUpperCase()) === 'EMAIL'; });
         return item ? comparisonProposal(parseSchema(a), review, items, item, 9) : 'No matching difference';
     }
+    const required = email.replace('100) NULL', '100) NOT NULL');
+    const tighten = lengthCheck(email, required), relax = lengthCheck(required, email);
+    record('explicit T-SQL nullability changes keep both declaration tokens and direction', typeof tighten !== 'string' && typeof relax !== 'string' && tighten.operation === 'nullability' && !tighten.excluded.length &&
+        !!tighten.nullability && tighten.nullability.defaultKind === 'absent' && ((_a = relax.nullability) === null || _a === void 0 ? void 0 : _a.after.value) === 'NULL' &&
+        email.slice(tighten.nullability.before.span.start, tighten.nullability.before.span.end) === 'NULL' &&
+        required.slice(tighten.nullability.after.span.start, tighten.nullability.after.span.end) === 'NOT NULL', tighten);
+    const defaultReview = (value) => lengthCheck(email.replace(' NULL);', ' NULL DEFAULT ' + value + ');'), required.replace(' NULL);', ' NULL DEFAULT ' + value + ');'));
+    const literal = defaultReview("'NULL'"), explicitNull = defaultReview('NULL');
+    record('redacted defaults distinguish a NULL from a string literal', typeof literal !== 'string' && ((_b = literal.nullability) === null || _b === void 0 ? void 0 : _b.defaultKind) === 'non-null literal' &&
+        typeof explicitNull !== 'string' && ((_c = explicitNull.nullability) === null || _c === void 0 ? void 0 : _c.defaultKind) === 'NULL' &&
+        typeof defaultReview('CURRENT_TIMESTAMP') === 'string');
+    record('omission, mixed edits, key columns, identity and other dialects cannot start a nullability check', typeof lengthCheck(email.replace(' NULL);', ');'), required) === 'string' &&
+        typeof lengthCheck(email, required.replace('100', '80')) === 'string' &&
+        [' UNIQUE', ', UNIQUE (Email)', ', PRIMARY KEY (Email)', ' REFERENCES dbo.Other(Email)'].every(clause => typeof lengthCheck(email.replace(');', clause + ');'), required.replace(');', clause + ');')) === 'string') &&
+        typeof lengthCheck(email.replace('VARCHAR(100)', 'INT IDENTITY'), required.replace('VARCHAR(100)', 'INT IDENTITY')) === 'string' &&
+        ['postgres', 'db2', 'sqlite'].every(profile => typeof lengthCheck(email, required, profile) === 'string'));
     const small = email.replace('100', '50'), reduced = lengthCheck(email, small);
     record('verified T-SQL narrowing keeps separate byte limits and original token ranges', typeof reduced !== 'string' && reduced.operation === 'narrow' && !!reduced.reduction && !reduced.excluded.length &&
         reduced.reduction.before.value === 100 && reduced.reduction.after.value === 50 &&
@@ -40,7 +56,7 @@ function runSchemaComparisonFixtures(record) {
         }));
     const adjacent = lengthCheck(email, email.replace('100', '99'));
     record('one-byte decrease describes a single boundary', typeof adjacent !== 'string' &&
-        ((_a = adjacent.reduction) === null || _a === void 0 ? void 0 : _a.warning.includes('requiring 100 bytes')));
+        ((_d = adjacent.reduction) === null || _d === void 0 ? void 0 : _d.warning.includes('requiring 100 bytes')));
     const emailReview = compare(email + archive, small + archive.replace('Fee', 'OtherFee'));
     const rows = comparisonChanges(emailReview);
     const selected = comparisonProposal(parseSchema(email + archive), emailReview, rows, rows.find(i => i.group.name === 'dbo.Student'), 9);
@@ -53,10 +69,24 @@ function runSchemaComparisonFixtures(record) {
     const impact = { revision: 9, operation: selected.operation, impactRevision: 1, changeId: selected.changeId,
         counts: impactIndex(empty).counts, narrowing };
     const decisions = { confirmed: [], rejected: [] };
+    const withSecret = email.replace(' NULL);', " NULL DEFAULT 'private-value');");
+    const withSecretAfter = withSecret.replace(' NULL DEFAULT', ' NOT NULL DEFAULT');
+    const safeProposal = lengthCheck(withSecret, withSecretAfter);
+    if (typeof safeProposal === 'string')
+        throw new Error(safeProposal);
+    const nullability = nullabilityAssessment(safeProposal, empty);
+    const nullSummary = comparisonAssessment(compare(withSecret, withSecretAfter), decisions, 9, { revision: 9,
+        operation: 'nullability', impactRevision: 3, changeId: safeProposal.changeId, counts: impactIndex(empty).counts, nullability });
+    const nullExport = buildImpactAssessment(empty, impactIndex(empty), { operation: 'nullability', dialect: 'tsql',
+        table: 'dbo.Student', column: 'Email', catalogue: false, nullability });
+    record('both nullability exports identify the checked change, withhold defaults and keep missing coverage explicit', nullSummary.version === 2 && ((_e = nullSummary.impact) === null || _e === void 0 ? void 0 : _e.excludedFacets.length) === 0 && nullExport.completion === 'incomplete' &&
+        ((_f = nullExport.nullability) === null || _f === void 0 ? void 0 : _f.defaultKind) === 'non-null literal' && nullExport.version === 2 &&
+        [JSON.stringify(nullSummary), comparisonMarkdown(nullSummary), JSON.stringify(nullExport), impactMarkdown(nullExport)]
+            .every(t => t.includes('unsupplied') && t.includes('NOT NULL') && !t.includes('private-value') && !t.includes('CREATE TABLE')));
     const attached = comparisonAssessment(emailReview, decisions, 9, impact);
     const standalone = buildImpactAssessment(empty, impactIndex(empty), { operation: 'narrow', dialect: 'tsql',
         table: 'dbo.Student', column: 'Email', catalogue: false, narrowing });
-    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_c = (_b = attached.impact) === null || _b === void 0 ? void 0 : _b.narrowing) === null || _c === void 0 ? void 0 : _c.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
+    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_h = (_g = attached.impact) === null || _g === void 0 ? void 0 : _g.narrowing) === null || _h === void 0 ? void 0 : _h.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
         attached.impact.excluded.length === 2 && narrowing.excluded.join() === attached.impact.excluded.join() &&
         !comparisonAssessment(emailReview, decisions, 10, impact).impact && standalone.version === 2 &&
         standalone.completion === 'incomplete' && standalone.counts.findings === 0 && narrowing.consumerCoverage === 'unsupplied' &&
@@ -194,11 +224,11 @@ function runSchemaComparisonFixtures(record) {
     var swapped = schoolKeys.replace('REFERENCES dbo.Student (SchoolId, Id)', 'REFERENCES dbo.Student (Id, SchoolId)');
     var paired = compare(schoolKeys, swapped);
     record('compare a composite reference in declaration order', paired.counts.matched === 2 &&
-        !paired.counts.gaps && ((_e = (_d = paired.groups[0].keyDifferences) === null || _d === void 0 ? void 0 : _d[0]) === null || _e === void 0 ? void 0 : _e.verdict) === 'Modified', paired.counts);
+        !paired.counts.gaps && ((_k = (_j = paired.groups[0].keyDifferences) === null || _j === void 0 ? void 0 : _j[0]) === null || _k === void 0 ? void 0 : _k.verdict) === 'Modified', paired.counts);
     var ix = 'CREATE UNIQUE INDEX IX_Fee ON dbo.Fee (SchoolId, StudentId DESC);';
     var indexed = compare(schoolKeys + ix, schoolKeys + ix.replace('DESC', 'ASC'));
     record('index direction preserves unique index origin', !indexed.blocked &&
-        ((_g = (_f = indexed.groups[0].keyDifferences) === null || _f === void 0 ? void 0 : _f[0]) === null || _g === void 0 ? void 0 : _g.before[0].kind) === 'Index', indexed.blocked);
+        ((_m = (_l = indexed.groups[0].keyDifferences) === null || _l === void 0 ? void 0 : _l[0]) === null || _m === void 0 ? void 0 : _m.before[0].kind) === 'Index', indexed.blocked);
     function keys(a, b, profile = 'tsql', left = true, right = true) {
         var job = compareSchemaColumns({ text: a, complete: true, dialect: profile, keysComplete: left }, { text: b, complete: true, dialect: profile, keysComplete: right }, true);
         var step = job.next();
@@ -218,7 +248,7 @@ function runSchemaComparisonFixtures(record) {
         !keys(implied, anonymous).counts.gaps && keys(implied, swapped.replace('CONSTRAINT FK_Student ', '')).counts.keysModified === 1);
     var duplicate = anonymous.replace('Student (SchoolId, Id));', 'Student (SchoolId, Id), ' + link.replace('CONSTRAINT FK_Student ', '') + ');');
     var repeated = keys(duplicate, anonymous);
-    var repeatedKeys = (_h = repeated.groups[0].keyDifferences[0]) === null || _h === void 0 ? void 0 : _h.before;
+    var repeatedKeys = (_o = repeated.groups[0].keyDifferences[0]) === null || _o === void 0 ? void 0 : _o.before;
     record('grouped duplicate FKs retain both spans and one change in count', repeated.counts.keysRemoved === 1 &&
         (repeatedKeys === null || repeatedKeys === void 0 ? void 0 : repeatedKeys.length) === 2 && repeatedKeys[0].span.start !== repeatedKeys[1].span.start &&
         !keys(duplicate, duplicate).groups[0].keyDifferences.length, repeated.counts);
