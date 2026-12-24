@@ -62,3 +62,32 @@ for (const expectation of ["exactly","at-most"]) {
   }
 }
 console.log(`SQLite verified ${checked} synthetic result bags across 40 join configurations.`);
+
+// Fixed independent controls for the pasted school query. A repeated fee
+// can exactly cancel a missing fee, so compare every row and key frequency.
+for (const unique of [false, true]) {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys=ON");
+    db.exec("CREATE TABLE Student(StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL)");
+    db.exec("CREATE TABLE Guardian(GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL " +
+      (unique ? "UNIQUE " : "") + "REFERENCES Student(StudentId), ActiveFlag INT NOT NULL)");
+    db.exec("INSERT INTO Student VALUES (1,5000),(2,5000),(3,5000)");
+    db.exec("INSERT INTO Guardian VALUES (11,1,1),(13,3,0)");
+    if (!unique) db.exec("INSERT INTO Guardian VALUES (12,1,0)");
+    for (const left of [false, true]) {
+      const rows = db.prepare("SELECT s.StudentId, s.Fee, g.GuardianId FROM main.Student AS s " +
+        (left ? "LEFT" : "INNER") + " JOIN main.Guardian AS g ON g.StudentId = s.StudentId").all();
+      const expected = [[1,5000,11],[3,5000,13]];
+      if (!unique) expected.push([1,5000,12]);
+      if (left) expected.push([2,5000,null]);
+      assert.deepEqual(rows.map(r => [r.StudentId,r.Fee,r.GuardianId]).sort(),expected.sort());
+      assert.deepEqual([1,2,3].map(id => rows.filter(r => r.StudentId === id).length),
+        [unique ? 1 : 2, left ? 1 : 0, 1]);
+      if (!left && !unique) assert.equal(rows.reduce((total,r) => total+r.Fee,0),15000);
+    }
+  } finally {
+    db.close();
+  }
+}
+console.log("SQLite verified all four school join and uniqueness controls.");

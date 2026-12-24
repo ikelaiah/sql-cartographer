@@ -15,6 +15,7 @@
     var selectedId = null;
     var impact = createImpactView();
     var comparison = createSchemaComparison(impact);
+    var pastedJoin = createPastedJoinView(() => result && sql.value === result.text ? result : null, qbViewReview);
     $('btn-compare').onclick = function () {
         if (result && sql.value === result.text)
             comparison.open(result);
@@ -891,6 +892,7 @@
         $('btn-compare').disabled = false;
         $('btn-compare').textContent = 'Compare schemas';
         result = parseSchema(text);
+        pastedJoin.refresh();
         setStat('erd-tables', result.stats.tables);
         setStat('erd-views', result.stats.views);
         setStat('erd-columns', result.stats.columns);
@@ -933,6 +935,7 @@
         return policy.large;
     }
     function schedule() {
+        pastedJoin.invalidate();
         impact.invalidate();
         comparison.invalidate();
         $('btn-compare').disabled = true;

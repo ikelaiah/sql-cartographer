@@ -287,6 +287,25 @@ An omitted target column list can use the referenced primary key. An
 unreadable or incomplete pairing between declared tables is diagnosed and
 excluded from automatic join planning. Explicit CROSS JOIN remains opt-in.
 
+### Pasted join review
+
+The pasted review accepts one T-SQL SELECT with explicit alias-qualified
+columns and a projected parent primary key. Use two different schema-qualified
+tables with distinct aliases and one JOIN, INNER JOIN, LEFT JOIN or LEFT
+OUTER JOIN. A single equality must match the exact declared parent PK and
+child FK, in either operand order. Both join columns must explicitly declare
+INT or INTEGER and NOT NULL. Supply schema-qualified CREATE TABLE statements
+separated by semicolons or standalone GO. Use exact identifier spelling,
+ordinary names or simple bracketed components.
+
+This check does not search for an alternative join path. An ambiguous name,
+missing key or name-only diagram match cannot establish the written pair.
+Uncertain uniqueness can leave the match bound unknown even when LEFT
+preservation is established. Filters, extra predicates or joins, wildcards,
+expressions, output aliases, sorting, grouping, DISTINCT, limits, subqueries
+and additional statements prevent a result. The review checks the supported
+structure against supplied declarations without running the SQL.
+
 ## Fixture evidence
 
 The v3.2.2 release snapshot is [metrics-v3.2.2.json](metrics-v3.2.2.json). It covers

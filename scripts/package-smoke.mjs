@@ -39,6 +39,7 @@ try {
   const required = ["index.html", "erd.html", "styles.css", "README.txt",
     "dist/src/app.js", "dist/src/schema.js", "dist/src/erd.js",
     "dist/src/analysis/join-review.js", "dist/src/analysis/join-example.js", "dist/src/ui/join-example-view.js",
+    "dist/src/analysis/join-select.js", "dist/src/ui/join-select.js",
     "dist/src/analysis/impact-names.js",
     "dist/src/analysis/assessment.js",
     "dist/src/analysis/column-facts.js", "dist/src/analysis/key-facts.js", "dist/src/analysis/key-diff.js",

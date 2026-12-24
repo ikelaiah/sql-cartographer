@@ -146,6 +146,18 @@ The builder remains available for those plans.
 The check assumes the declared constraints hold. It does not inspect data or
 execute SQL. See [the accuracy limits](ACCURACY.md#join-detective).
 
+For an existing T-SQL query, choose **Review pasted SQL** in the builder
+toolbar. The [school walkthrough](USER_GUIDE.md#review-a-pasted-join)
+shows how to check one written join. Use **Check query** or Ctrl+Enter
+(Cmd+Enter on macOS), then choose the expected rows per parent key.
+The T-SQL review is independent of the builder's output dialect.
+Only generated plans offer **Show example**.
+
+The draft stays in this tab until cleared or the page closes. Editing
+either source invalidates findings immediately. Refresh the diagram
+after changing the DDL if analysis is paused. Returning to the builder
+keeps its picks, generated SQL and saved query unchanged.
+
 At narrow widths and high zoom, the builder docks below the diagram so that
 the column checkboxes remain reachable. Dragging and resizing are available
 when the builder floats.
