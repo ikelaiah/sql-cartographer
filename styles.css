@@ -745,11 +745,23 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
   border-radius:var(--r);width:100%;padding:12px;margin:10px 0 14px;font:13px/1.6 var(--mono);
   tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere
 }
-#compare-dialog textarea{height:clamp(140px,23vh,260px);resize:vertical}
+#compare-dialog textarea{height:clamp(120px,17vh,220px);resize:vertical}
+.compare-profile{margin-left:auto;display:flex;align-items:center;gap:8px}
+.compare-inventory{display:block;margin-top:12px;font-size:12px;color:var(--ink-dim)}
+.compare-inventory input,#compare-filter{
+  display:block;width:100%;padding:7px 9px;margin-top:4px;color:var(--ink);background:var(--editor);
+  font:13px var(--sans);border-radius:var(--r);border:1px solid var(--rule)
+}
+.compare-inventory input::placeholder,#compare-filter::placeholder{color:var(--ink-faint);opacity:1}
+#compare-filter{width:min(100%,245px);margin:0 0 0 auto}
+#compare-totals{font-weight:600}
+#compare-facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#compare-facts button{font:600 13px/1.5 var(--mono);text-transform:none;letter-spacing:0;overflow-wrap:anywhere;min-width:0}
+#compare-facts button[aria-pressed=true]{color:var(--marigold);background:var(--chosen);border-color:currentColor}
 #compare-dialog textarea::placeholder{color:var(--ink-faint);opacity:1}
 #compare-dialog textarea[readonly]{background:var(--bg)}
 #compare-dialog mark{background:var(--accent-fill);color:#14202a;font-weight:700}
-#compare-dialog :focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+#compare-dialog :focus-visible,#compare-results button:focus,#compare-return:focus{outline:2px solid var(--steel);outline-offset:2px}
 #compare-return{margin-bottom:12px}
 #compare-results details{border:1px solid var(--rule);margin-top:8px;border-radius:var(--r)}
 #compare-results summary{background:var(--toolbar);font:600 13px/1.5 var(--mono);padding:9px 12px;cursor:pointer}
@@ -766,7 +778,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .compare-added{color:var(--jade)}
 .compare-removed{color:var(--coral)}
 .compare-gap{color:var(--marigold)}
-#compare-results>.compare-gap{margin-top:8px;padding:10px 12px;background:var(--chosen);border-left:3px solid currentColor}
+.compare-modified{color:var(--steel)}
+#compare-results>button{margin-top:8px;border:1px solid var(--rule);border-radius:var(--r)}
 @media(max-width:760px){
   .compare-pair{grid-template-columns:minmax(0,1fr)}
   .compare-pair section,.compare-bar,.compare-body{padding:12px}

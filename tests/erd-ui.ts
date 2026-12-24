@@ -652,6 +652,52 @@
       reviseDraft(baseline.replace('Fee INT','Fee BIGINT'));
       await compareDraft();
       record('type-only edits get a limited name verdict',compareStatus.textContent.includes('No column name differences'));
+      record('the same name still exposes a type change',compareRows.textContent.includes('Fee · Type')&&
+        get('compare-totals').textContent.includes('1 modified'));
+      reviseDraft('CREATE TABLE dbo.Student (Id INT, Fee DECIMAL(12,2) NOT NULL);');
+      await compareDraft();
+      record('the missing archive is unverified without an inventory',compareRows.textContent.includes('Only in Before')&&
+        !compareRows.textContent.includes('Table removed'));
+      var inventory=get('compare-right-schemas');
+      inventory.value='archive';
+      inventory.dispatchEvent(new Event('input'));
+      record('inventory edits invalidate results and filtering',!compareRows.children.length&&get('compare-filter').hidden);
+      await compareDraft();
+      var totals=get('compare-totals').textContent;
+      record('table removals count once and exclude nested columns',
+        totals.includes('Tables · 0 added · 1 removed')&&totals.includes('1 modified · 4 attribute changes')&&
+        compareStatus.textContent.includes('0 added · 0 removed'),totals);
+      compareRows.querySelector('button').click();
+      record('a removed table reveals the declaration and inventory evidence',
+        get('compare-old').textContent.includes('archive.Student')&&get('compare-new').textContent.includes('confirmed for archive'));
+      get('compare-return').click();
+      var filterResults=get('compare-filter');
+      filterResults.value='Fee';
+      filterResults.dispatchEvent(new Event('input'));
+      record('filtered rows retain whole review counts',compareRows.querySelectorAll('button').length===1&&
+        get('compare-totals').textContent===totals);
+      compareRows.querySelector('button').click();
+      var factButtons=get('compare-facts').querySelectorAll('button');
+      record('type evidence points to the precise declared family',
+        factButtons.length===4&&get('compare-old').querySelector('mark').textContent==='INT'&&
+        get('compare-new').querySelector('mark').textContent==='DECIMAL');
+      factButtons[3].click();
+      record('facet controls switch the highlighted clause',factButtons[3].getAttribute('aria-pressed')==='true'&&
+        get('compare-old-note').textContent.includes('Nullability unspecified')&&
+        get('compare-old').querySelector('mark').textContent==='Fee INT'&&
+        get('compare-new').querySelector('mark').textContent==='NOT NULL');
+      get('compare-return').click();
+      record('return retains the filtered selection',filterResults.value==='Fee'&&d.activeElement===compareRows.querySelector('button'));
+      for(const profileName of ['postgres','db2','sqlite','tsql']){
+        var dialectPicker=get('compare-profile');
+        dialectPicker.value=profileName;
+        dialectPicker.dispatchEvent(new Event('change'));
+        record(profileName+' clears stale coverage and comparison results',!compareRows.children.length&&
+          !inventory.value&&!get('compare-scope').checked&&!get('compare-left').checked);
+        reviseDraft(baseline.replace('Fee INT','Fee INT DEFAULT 2'));
+        await compareDraft();
+        record(profileName+' checks literal default changes',compareRows.textContent.includes('Default'));
+      }
       get('compare-discard').click();
       record('discard clears results and leaves Before intact',!draft.value&&!compareRows.children.length&&editor.value===baseline);
       function loadAfter(read:()=>Promise<string>):void {
@@ -688,6 +734,11 @@
       get('compare-close').click();
       get('btn-qb-close').click();
       d.querySelector<HTMLElement>('.erd-card[data-entity-id="DBO.STUDENT"]').click();
+      compareButton.click();
+      d.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      record('Escape during modal focus changes leaves the selected diagram card intact',
+        !!d.querySelector('.erd-card.focus[data-entity-id="DBO.STUDENT"]'));
+      get('compare-close').click();
       get('impact-column').value='Fee';
       get('btn-impact').click();
       var impactDialog=get('impact-dialog'),consumer=get('impact-sql'),check=get('impact-run');

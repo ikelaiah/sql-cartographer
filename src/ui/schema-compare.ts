@@ -7,6 +7,8 @@ function createSchemaComparison(){
   var scope=get('scope') as HTMLInputElement,left=get('left') as HTMLInputElement,right=get('right') as HTMLInputElement;
   var file=get('file') as HTMLInputElement, run=get('run') as HTMLButtonElement;
   var status=get('status'),results=get('results'),evidence=get('evidence');
+  var profile=get('profile') as HTMLSelectElement,filter=get('filter') as HTMLInputElement;
+  var oldSchemas=get('left-schemas') as HTMLInputElement,newSchemas=get('right-schemas') as HTMLInputElement;
   var revision=0,timer:number|undefined;
   var trigger: HTMLButtonElement|null=null;
   var retry: File|null=null;
@@ -15,6 +17,7 @@ function createSchemaComparison(){
   function returnToList(): void {
     evidence.hidden=true;
     get('review').hidden=false;
+    get('facts').replaceChildren();
     get('old').replaceChildren();
     get('new').replaceChildren();
     trigger?.focus();
@@ -22,7 +25,7 @@ function createSchemaComparison(){
   }
   function ready(): string {
     if(!before.value.trim()) return 'Load a schema in the ERD editor first.';
-    if(!after.value.trim()) return 'Paste or import schema-qualified CREATE TABLE statements. Use INT, INTEGER or BIGINT columns.';
+    if(!after.value.trim()) return 'Paste or import schema-qualified CREATE TABLE statements. Table inventories and column lists are confirmed separately.';
     if(!scope.checked) return unpaired?'Before changed. Review the After draft and confirm the scope again.':
       'Confirm that both snapshots describe the same database scope.';
     return '';
@@ -34,6 +37,10 @@ function createSchemaComparison(){
     returnToList();
     results.replaceChildren();
     results.removeAttribute('aria-busy');
+    get('totals').textContent='';
+    filter.hidden=true;
+    filter.value='';
+    filter.oninput=null;
     get('left-note').textContent='';
     get('right-note').textContent=draftName;
     get('cancel').hidden=true;
@@ -45,6 +52,7 @@ function createSchemaComparison(){
   }
   function draftChanged(name=''): void {
     draftName=name;
+    newSchemas.value='';
     scope.checked=right.checked=false;
     unpaired=false;
     reset();
@@ -76,64 +84,109 @@ function createSchemaComparison(){
     }
   }
 
-  function showSide(id:string,text:string,table:ComparisonTable,column:ComparisonColumn|undefined,
-                    other:ComparisonColumn|undefined,complete:boolean): void {
-    var code=get(id), note=get(id+'-note'), span=table.span;
+  function showSide(id:string,side:ComparisonSnapshot,group:TableComparison,
+                    difference?:ColumnDifference,change?:AttributeChange): void {
+    var code=get(id),note=get(id+'-note'),text=side.text;
+    var table=id==='old'?group.before:group.after;
+    var column=id==='old'?difference?.before:difference?.after;
+    var fact=id==='old'?change?.before:change?.after;
     code.replaceChildren();
+    if(!table){
+      var schema=(group.before||group.after)!.schema;
+      note.textContent='No declaration for '+group.name+'.';
+      code.textContent=side.completeSchemas.has(schema)?
+        'Complete table inventory confirmed for '+schema+'.':'Table inventory unconfirmed for '+schema+'.';
+      return;
+    }
+    var span=table.span;
     if(column){
-      var token=column.span;
+      var token=fact?.span||(change?column.declaration:column.span);
       var line=text.slice(0,token.start).split('\n').length;
-      note.textContent=column.name+' · Line '+line;
+      var implication=column.primary&&!column.issue&&(side.dialect==='tsql'||side.dialect==='postgres');
+      note.textContent=column.name+' · Line '+line+' · Position '+column.ordinal+
+        (column.primary?' · Inline primary key':'')+(implication?' implies NOT NULL':'')+
+        (change&&!fact?' · '+change.attribute+' unspecified':'')+(column.issue?' · '+column.issue:'');
       var mark=document.createElement('mark');
       mark.textContent=text.slice(token.start,token.end);
       code.append(text.slice(span.start,token.start),mark,text.slice(token.end,span.end));
     }else{
-      note.textContent='No '+other!.name+' declaration in this table.'+(complete?'':' Column list unconfirmed.');
+      var missing=difference?.before||difference?.after;
+      note.textContent=missing?'No '+missing.name+' declaration in this table.'+(side.complete?'':' Column list unconfirmed.'):
+        table.issue||table.name+' · '+table.columns.size+' columns';
       code.textContent=text.slice(span.start,span.end);
     }
   }
 
-  function renderGroup(group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot): void {
-    if(group.issue){
-      var warning=document.createElement('div');
-      warning.className='compare-gap';
-      warning.textContent=group.name+' · '+group.issue;
-      results.append(warning);
+  function inspect(button:HTMLButtonElement,group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,
+                   title:string,difference?:ColumnDifference):void {
+    if(!button.isConnected||!dialog.open) return;
+    trigger=button;
+    get('object').textContent=group.name+' · '+title;
+    var facts=get('facts');
+    facts.replaceChildren();
+    function select(change?:AttributeChange):void {
+      showSide('old',a,group,difference,change);
+      showSide('new',b,group,difference,change);
+      Array.from(facts.children).forEach(function(child,i){
+        child.setAttribute('aria-pressed',String(difference?.changes?.[i]===change));
+      });
+    }
+    for(const change of difference?.changes||[]){
+      var chip=document.createElement('button');
+      chip.className='btn';
+      chip.textContent=change.attribute+' · '+(change.before?.value??'Unspecified')+' → '+(change.after?.value??'Unspecified');
+      chip.onclick=function(){select(change);};
+      facts.append(chip);
+    }
+    select(difference?.changes?.[0]);
+    get('review').hidden=true;
+    evidence.hidden=false;
+    dialog.scrollTop=0;
+    get('return').focus();
+  }
+
+  function renderGroup(group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,query:string):void {
+    var tableMatches=group.name.toLowerCase().includes(query);
+    var rows=tableMatches?group.differences:group.differences.filter(function(d){
+      return (d.before?.name||d.after!.name).toLowerCase().includes(query);
+    });
+    if(!tableMatches&&!rows.length) return;
+    function row(label:string,name:string,style:string,difference?:ColumnDifference):HTMLButtonElement {
+      var button=document.createElement('button'),badge=document.createElement('span');
+      badge.textContent=label;
+      badge.className=style;
+      var inspectLabel=document.createElement('span');
+      inspectLabel.textContent='View declarations →';
+      button.append(badge,name,inspectLabel);
+      button.onclick=function(){inspect(button,group,a,b,label,difference);};
+      return button;
+    }
+    if(group.membership||group.issue){
+      var label=group.membership||group.issue!;
+      var style=label==='Table added'?'compare-added':label==='Table removed'?'compare-removed':'compare-gap';
+      results.append(row(group.membership&&group.issue?label+' · Unverified':label,group.name,style));
       return;
     }
-    var box=document.createElement('details'), header=document.createElement('summary');
-    header.textContent=group.name+' · '+(group.differences.length?
-      group.differences.length+' to review':'No column name differences');
+    var box=document.createElement('details'),header=document.createElement('summary');
+    header.textContent=group.name+' · '+(rows.length?rows.length+' to review':'No differences in checked attributes');
     box.append(header);
-    box.open=!!group.differences.length;
-    if(!group.differences.length){
+    box.open=!!rows.length;
+    if(!rows.length){
       var names=document.createElement('p');
       names.textContent=Array.from(group.before!.columns.values(),function(c){return c.name;}).join(', ');
       box.append(names);
     }
-    for(const difference of group.differences){
-      const row=document.createElement('button'),badge=document.createElement('span');
-      const label=difference.verdict;
-      var added=label==='Added',removed=label==='Removed';
-      badge.textContent=added?'+ Added':removed?'− Removed':label+' · Unverified';
-      badge.className=added?'compare-added':removed?'compare-removed':'compare-gap';
+    for(const difference of rows){
+      var verdict=difference.verdict;
+      var added=verdict==='Added',removed=verdict==='Removed';
+      var verified=verdict==='Modified'||verdict==='Shifted';
+      var badge=added?'+ Added':removed?'− Removed':verified?verdict:verdict+' · Unverified';
       var name=difference.before?.name||difference.after!.name;
-      if(difference.before&&difference.after) name+=' / '+difference.after.name;
-      var inspect=document.createElement('span');
-      inspect.textContent='View declarations →';
-      row.append(badge,name,inspect);
-      row.onclick=function(){
-        if(!box.isConnected||!dialog.open) return;
-        trigger=row;
-        get('object').textContent=group.name+' · '+badge.textContent;
-        showSide('old',a.text,group.before!,difference.before,difference.after,a.complete);
-        showSide('new',b.text,group.after!,difference.after,difference.before,b.complete);
-        get('review').hidden=true;
-        evidence.hidden=false;
-        dialog.scrollTop=0;
-        get('return').focus();
-      };
-      box.append(row);
+      if(verdict==='Case conflict') name+=' / '+difference.after!.name;
+      if(difference.changes?.length) name+=' · '+difference.changes.map(function(c){return c.attribute;}).join(', ');
+      if(verdict==='Shifted') name+=' · Position '+difference.before!.ordinal+' → '+difference.after!.ordinal;
+      if(verdict==='Modified'&&(difference.before?.issue||difference.after?.issue)) name+=' · Partial';
+      box.append(row(badge,name,added?'compare-added':removed?'compare-removed':verified?'compare-modified':'compare-gap',difference));
     }
     results.append(box);
   }
@@ -147,8 +200,9 @@ function createSchemaComparison(){
   function compare(): void {
     if(ready()||run.hidden) return;
     var job=busy('Checking table declarations…');
-    var work=compareSchemaColumns({text:before.value,complete:left.checked},
-      {text:after.value,complete:right.checked},scope.checked);
+    var dialect=profile.value as ImpactDialect;
+    var work=compareSchemaColumns({text:before.value,complete:left.checked,dialect:dialect,inventory:oldSchemas.value},
+      {text:after.value,complete:right.checked,dialect:dialect,inventory:newSchemas.value},scope.checked);
     function advance(): void {
       if(job!==revision||!dialog.open) return;
       var deadline=performance.now()+8;
@@ -156,14 +210,26 @@ function createSchemaComparison(){
         var step=work.next();
         if(step.done){
           var review=step.value,c=review.counts;
-          var summary=c.matched?c.matched+' matched '+(c.matched===1?'table':'tables')+' · '+c.retained+' retained · '+c.added+' added · '+
-            c.removed+' removed':'No comparable tables';
+          var summary=c.matched?'Column names · '+c.matched+' matched '+(c.matched===1?'table':'tables')+' · '+c.retained+' retained · '+c.added+' added · '+
+            c.removed+' removed':'No comparable tables in common';
           if(c.gaps) summary+=' · '+c.gaps+' unverified';
           else if(c.matched&&!c.added&&!c.removed) summary+=' · No column name differences in the matched tables.';
           reset(review.blocked||summary);
           get('left-note').textContent=note(review.before);
           get('right-note').textContent=(draftName?draftName+' · ':'')+note(review.after);
-          for(const group of review.groups) renderGroup(group,review.before,review.after);
+          if(!review.blocked){
+            get('totals').textContent='Tables · '+c.tablesAdded+' added · '+c.tablesRemoved+' removed   |   Columns · '+
+              c.modified+' modified · '+c.attributes+' attribute changes · '+c.shifted+' position shifts';
+            filter.hidden=false;
+            function draw():void {
+              results.replaceChildren();
+              var query=filter.value.trim().toLowerCase();
+              for(const group of review.groups) renderGroup(group,review.before,review.after,query);
+              if(!results.children.length) results.textContent='No matching differences. Clear the filter to see all tables.';
+            }
+            filter.oninput=draw;
+            draw();
+          }
           run.focus({preventScroll:true});
           status.scrollIntoView({block:'nearest'});
           return;
@@ -175,6 +241,12 @@ function createSchemaComparison(){
   }
 
   run.onclick=compare;
+  oldSchemas.oninput=newSchemas.oninput=function(){reset();};
+  profile.onchange=function(){
+    oldSchemas.value=newSchemas.value='';
+    scope.checked=left.checked=right.checked=false;
+    reset();
+  };
   after.oninput=function(){draftChanged();};
   scope.onchange=left.onchange=right.onchange=function(){reset();};
   get('import').onclick=function(){file.click();};
@@ -217,6 +289,7 @@ function createSchemaComparison(){
     },
     invalidate:function(){
       unpaired=!!after.value;
+      oldSchemas.value=newSchemas.value='';
       left.checked=right.checked=scope.checked=false;
       if(dialog.open) close();
     }

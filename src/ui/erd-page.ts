@@ -1229,7 +1229,8 @@
     },{passive:false});
   }
   document.addEventListener('keydown',function(event: KeyboardEvent){
-    if(event.key==='Escape'&&selectedId&&!queryTeachingNow()) selectEntity(null);
+    // A hidden modal control can briefly leave the key target on the body.
+    if(event.key==='Escape'&&selectedId&&!queryTeachingNow()&&!document.querySelector('dialog[open]')) selectEntity(null);
   });
 
   if(typeof window.erdQueryPanelInit==='function'){

@@ -258,40 +258,44 @@ resolved, and opaque constructs. These values describe parser evidence and do
 not guarantee semantic correctness; verify important findings against the
 input and target database.
 
-### Compare column names in two schemas
+### Compare tables and columns
 
 In the development build, open ERD and paste this Before snapshot.
 
 ```sql
-CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);
+CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Name VARCHAR(100) NULL, Fee INT);
 CREATE TABLE archive.Student (Id INT PRIMARY KEY, Fee INT);
 ```
 
-Choose **Compare schemas** beside Refresh. If automatic drawing is paused,
-refresh the diagram first. Paste the revised After snapshot or use the
-dialog's **Import DDL** button to load one UTF-8 file into After.
+Choose **Compare schemas** beside Refresh. If drawing is paused, refresh
+first. Choose one dialect for both snapshots. Paste this After snapshot or
+use **Import DDL** to load a UTF-8 file into After.
 
 ```sql
-CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Tuition INT);
-CREATE TABLE archive.Student (Id INT PRIMARY KEY, Fee INT);
+CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Name VARCHAR(50) NOT NULL, Tuition INT);
 ```
 
 Confirm that both snapshots cover the same logical database scope. Check
 each column-list box only if every supplied table on that side lists all
-its columns. Choose **Compare**. With both lists confirmed, two tables
-match. The review shows Fee removed and Tuition added under dbo.Student.
-The archive table retains both names. These are differences between
-declarations. A rename is only one possible explanation.
+its columns. Leave the table inventory fields blank and choose **Compare**.
 
-Select a row to inspect both tables. The highlighted name belongs to the
-side where it exists. Press Escape to return to the row, then Escape again
-to close. **Discard** clears After. Closing keeps the draft in this tab.
-Editing Before requires fresh confirmation. No query, layout or DDL
-is rewritten.
+- Under dbo.Student, Fee is removed and Tuition is added. With an incomplete
+  After column list, Fee would be **Only in Before**. A rename is only one
+  possible explanation.
+- Name is one modified column with two changes. Filter by Name and select
+  the row. Select **Length** or **Nullability** to highlight the corresponding
+  declarations. The source and the review totals stay unchanged by filtering.
+  No row data is inspected.
+- archive.Student is **Only in Before**. If you know After includes every
+  table in archive, enter `archive` in **Complete table inventories in After**
+  and compare again. That confirms one table removal. Its columns appear in
+  the evidence and contribute nothing to column totals. For multiple complete
+  inventories, enter comma-separated schema names such as `dbo, archive`.
 
-With After unconfirmed, Fee becomes **Only in Before**. The removal
-remains unverified. Missing tables are unpaired and cannot establish
-column changes. See [comparison limits](ACCURACY.md#schema-comparison).
+Press Escape to return to the row, then Escape again to close. **Discard**
+clears After. Closing keeps the draft in this tab. Editing either snapshot
+or changing dialect requires fresh confirmation. The diagram, query and DDL
+stay unchanged. See [comparison limits](ACCURACY.md#schema-comparison).
 
 ### Investigate a column or table drop
 
