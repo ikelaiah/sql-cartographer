@@ -1256,7 +1256,7 @@
           longTitle.getBoundingClientRect().right<=longCard.getBoundingClientRect().right);
 
       const schoolDDL='CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);\n'+
-        'CREATE TABLE dbo.Guardian (GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, '+
+        'CREATE TABLE dbo.Guardian (GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, ActiveFlag INT NOT NULL, '+
         'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId));';
       const pastedSQL='SELECT s.StudentId, s.Fee, g.GuardianId FROM dbo.Student s INNER JOIN dbo.Guardian g '+
         'ON g.StudentId = s.StudentId;';
@@ -1301,10 +1301,41 @@
       record('pasted LEFT keeps the same intent and clears only inclusion risk',
         intentSQL.value==='exactly'&&resultSQL.querySelectorAll('.risk').length===1&&
         !!resultSQL.querySelector('[data-rule="repetition"].risk'));
-      pasteJoin(draftSQL.value.replace(';',' WHERE g.GuardianId = 7;'));
+      const leftSQL=draftSQL.value;
+      pasteJoin(leftSQL.replace(';',' AND g.ActiveFlag = 1;'));
       checkSQL.click();
-      record('pasted WHERE cannot inherit a preservation claim',!resultSQL.querySelector('.qb-finding')&&
-        get('join-choice').hidden&&resultSQL.textContent.includes('WHERE'));
+      record('ON tests children before padding',get('join-status').textContent.includes('ON filter on dbo.Guardian')&&
+        resultSQL.textContent.includes('All base rows included')&&!!resultSQL.querySelector('[data-rule="repetition"].risk'));
+      const filterLink=resultSQL.querySelector('[data-evidence="6"]');
+      filterLink.click();
+      record('SQL filter evidence selects the added conjunct',get('join-evidence').querySelector('mark').textContent==='AND g.ActiveFlag = 1');
+      escapeJoin();
+      record('Escape restores filter link focus',d.activeElement===filterLink);
+      resultSQL.querySelector('[data-evidence="7"]').click();
+      record('Filter column evidence selects its declaration',get('join-evidence').querySelector('mark').textContent==='ActiveFlag INT NOT NULL');
+      const whereSQL=leftSQL.replace(';',' WHERE g.ActiveFlag = 1;');
+      pasteJoin(whereSQL);
+      filterLink.click();
+      record('moving a filter clears old evidence and placement',get('join-evidence').hidden&&!resultSQL.textContent&&
+        !get('join-status').textContent.includes('ON filter'));
+      checkSQL.click();
+      record('WHERE removes preservation without rewriting the SQL',resultSQL.querySelectorAll('.risk').length===2&&
+        get('join-status').textContent.includes('WHERE filter')&&resultSQL.textContent.includes('replacement')&&
+        draftSQL.value===whereSQL&&intentSQL.value==='exactly');
+      resultSQL.querySelector('[data-evidence="6"]').click();
+      record('WHERE evidence follows the moved predicate',get('join-evidence').querySelector('mark').textContent==='WHERE g.ActiveFlag = 1');
+      pasteJoin(leftSQL.replace(';',' WHERE g.GuardianId IS NULL;'));
+      checkSQL.click();
+      record('only unmatched parents remain',resultSQL.textContent.includes('only unmatched')&&
+        resultSQL.querySelectorAll('.risk').length===1&&!!resultSQL.querySelector('[data-rule="inclusion"].risk'));
+      pasteJoin(leftSQL.replace(';',' WHERE g.GuardianId = 7;'));
+      checkSQL.click();
+      record('fixed child key caps repetition',resultSQL.textContent.includes('At most one match')&&
+        !!resultSQL.querySelector('[data-rule="inclusion"].risk'));
+      pasteJoin(whereSQL.replace(';',' OR g.ActiveFlag = 2;'));
+      checkSQL.click();
+      record('unsupported WHERE cannot inherit a preservation claim',!resultSQL.querySelector('.qb-finding')&&
+        get('join-choice').hidden&&resultSQL.textContent.includes('OR'));
       pasteJoin(pastedSQL.replace('g.StudentId =','g.GuardianId ='));
       checkSQL.click();
       record('no substitution for the wrong child key',!resultSQL.querySelector('.qb-finding')&&

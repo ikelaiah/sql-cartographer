@@ -436,7 +436,7 @@
   <div class="join-grid">
     <section>
       <label for="join-sql">Pasted SQL</label>
-      <p id="join-help">Use one INNER or LEFT JOIN with schema-qualified tables and aliases. Select the parent primary key.</p>
+      <p id="join-help">Use one INNER or LEFT JOIN with schema-qualified tables and aliases. Select the parent primary key. You can filter one child column in ON or WHERE.</p>
       <div class="editor">
         <textarea id="join-sql" spellcheck="false" aria-describedby="join-help"
           placeholder="SELECT s.StudentId, g.GuardianId&#10;FROM dbo.Student AS s&#10;LEFT JOIN dbo.Guardian AS g&#10;  ON g.StudentId = s.StudentId;"></textarea>

@@ -294,10 +294,26 @@ return to the evidence button.
 
 Replace INNER with LEFT and check again. Every student is now included,
 but repetition remains possible. **At most one per key** allows missing
-students and still warns about repetition. Try adding
-`WHERE g.ActiveFlag = 1` before the semicolon. This is outside the
-[supported subset](ACCURACY.md#pasted-join-review), so the review stops
-at WHERE and removes the previous findings.
+students and still warns about repetition.
+
+Try each addition separately before the semicolon in the LEFT query.
+Imagine student 1 has an active guardian and an inactive guardian,
+student 2 has none, and student 3 has one inactive guardian.
+
+| Addition | Student IDs in this example | Why |
+|---|---|---|
+| None | 1, 1, 2, 3 | Both guardians of student 1 match. |
+| `AND g.ActiveFlag = 1` in ON | 1, 2, 3 | Students 2 and 3 have no qualifying match, so each gets one row with NULL child values. |
+| `WHERE g.ActiveFlag = 1` | 1 | WHERE rejects the NULL row for student 2 and the inactive match for student 3. No replacement row appears. |
+| `WHERE g.GuardianId IS NULL` | 2 | Every real guardian has a non-null ID. Only unmatched students remain. |
+| `WHERE g.GuardianId IS NOT NULL` | 1, 1, 3 | Only real matches remain. They can still repeat. |
+
+Choose **SQL · WHERE filter** or **SQL · ON filter** to see the condition
+and **DDL · Filter column** to check nullability. If the tested column
+allows NULL, a real guardian can also pass IS NULL. Two active guardians
+could repeat student 1 even with the active flag filter. The review checks
+the [supported subset](ACCURACY.md#pasted-join-review) against declarations
+without inspecting data.
 
 ### Compare tables, columns, keys and indexes
 

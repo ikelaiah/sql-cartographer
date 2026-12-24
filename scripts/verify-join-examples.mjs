@@ -6,7 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createContext, runInContext } from "node:vm";
 
 const engine = createContext({});
-for (const name of ["tokenizer", "schema", "query", "query-store", "token-utils", "analysis/join-review", "analysis/join-example"]) {
+for (const name of ["tokenizer", "schema", "query", "query-store", "token-utils", "analysis/join-review", "analysis/join-example",
+  "analysis/uses", "analysis/impact-names", "analysis/column-facts", "analysis/key-facts", "analysis/schema-diff", "analysis/join-select"]) {
   runInContext(readFileSync(new URL(`../dist/src/${name}.js`, import.meta.url), "utf8"), engine);
 }
 const parent = "CREATE TABLE P(id INTEGER NOT NULL PRIMARY KEY, name VARCHAR(40) NOT NULL, fee INTEGER NOT NULL);";
@@ -91,3 +92,52 @@ for (const unique of [false, true]) {
   }
 }
 console.log("SQLite verified all four school join and uniqueness controls.");
+
+// Student 2 has no guardians. Student 3 has only an inactive guardian.
+// Keep the child ID to distinguish a real row with a NULL field from
+// a padded row. These cases never evaluate user-supplied statements.
+const school = new DatabaseSync(":memory:");
+try {
+  school.exec("PRAGMA foreign_keys=ON");
+  const ddl = "CREATE TABLE main.Student(StudentId INT NOT NULL PRIMARY KEY);" +
+    "CREATE TABLE main.Guardian(GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL " +
+    "REFERENCES main.Student(StudentId), ActiveFlag INT NOT NULL, Score INT NULL);";
+  const schema = engine.parseSchema(ddl);
+  // SQLite requires an unqualified reference within the same database.
+  school.exec(ddl.replace("REFERENCES main.", "REFERENCES "));
+  school.exec("INSERT INTO Student VALUES (1),(2),(3)");
+  school.exec("INSERT INTO Guardian VALUES (11,1,1,NULL),(12,1,0,NULL),(13,3,0,9)");
+  const cases = [
+    ["LEFT", "", [[1,11],[1,12],[2,null],[3,13]]],
+    ["LEFT", "AND g.ActiveFlag = 1", [[1,11],[2,null],[3,null]]],
+    ["LEFT", "WHERE g.ActiveFlag = 1", [[1,11]]],
+    ["LEFT", "WHERE g.GuardianId IS NULL", [[2,null]]],
+    ["LEFT", "WHERE g.GuardianId IS NOT NULL", [[1,11],[1,12],[3,13]]],
+    ["LEFT", "WHERE g.Score IS NULL", [[1,11],[1,12],[2,null]]],
+    ["LEFT", "WHERE g.Score IS NOT NULL", [[3,13]]],
+    ["LEFT", "AND g.Score IS NULL", [[1,11],[1,12],[2,null],[3,null]]],
+    ["LEFT", "AND g.Score IS NOT NULL", [[1,null],[2,null],[3,13]]],
+    ["LEFT", "AND g.GuardianId IS NULL", [[1,null],[2,null],[3,null]]],
+    ["INNER", "WHERE g.GuardianId IS NULL", []],
+    ["INNER", "AND g.ActiveFlag = 1", [[1,11]]],
+    ["INNER", "WHERE g.ActiveFlag = 1", [[1,11]]],
+    ["INNER", "WHERE g.Score IS NULL", [[1,11],[1,12]]],
+  ];
+  for (const [kind, filter, expected] of cases) {
+    const sql = "SELECT s.StudentId, g.GuardianId FROM main.Student s " + kind +
+      " JOIN main.Guardian g ON g.StudentId = s.StudentId " + filter;
+    const rows = school.prepare(sql).all().map(row => [row.StudentId, row.GuardianId]);
+    assert.deepEqual(rows.sort(), expected.sort(), sql);
+    const review = engine.reviewPastedJoin(schema, sql, "exactly");
+    assert.equal(review.findings.length, 2, review.message || sql);
+    const [inclusion, repetition] = review.findings;
+    const parents = new Set(rows.map(row => row[0]));
+    if (!inclusion.warning) assert.equal(parents.size, 3, sql);
+    if (inclusion.title === "No result rows") assert.equal(rows.length, 0, sql);
+    if (repetition.state === "proven") assert.equal(parents.size, rows.length, sql);
+    if (parents.size < rows.length) assert.equal(repetition.warning, true, sql);
+  }
+  console.log(`SQLite verified ${cases.length} filter placement and NULL controls.`);
+} finally {
+  school.close();
+}
