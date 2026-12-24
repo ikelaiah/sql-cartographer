@@ -18,6 +18,10 @@
   var relCounts: Record<string, number>={};
   var selectedId: string | null=null;
   var impact=createImpactView();
+  var comparison=createSchemaComparison();
+  $('btn-compare').onclick=function(){
+    if(result&&sql.value===result.text) comparison.open(result.text);
+  };
   var renderSeq=0;
   var compactMode=false, compactTouched=false;
   var compactBeforeQuery=false;
@@ -865,6 +869,9 @@
     if(!sql) return;
     impact.invalidate();
     var text=sql.value;
+    if(result?.text!==text) comparison.invalidate();
+    $('btn-compare').disabled=false;
+    $('btn-compare').textContent='Compare schemas';
     result=parseSchema(text);
     setStat('erd-tables',result.stats.tables);
     setStat('erd-views',result.stats.views);
@@ -908,6 +915,9 @@
 
   function schedule(): void {
     impact.invalidate();
+    comparison.invalidate();
+    $('btn-compare').disabled=true;
+    $('btn-compare').textContent='Refresh DDL first';
     if(scheduleTimer!==null) clearTimeout(scheduleTimer);
     if(typeof window.erdQueryPanelInvalidate==='function') window.erdQueryPanelInvalidate();
     if(updateLargeInputNotice()) return;

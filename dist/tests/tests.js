@@ -933,6 +933,7 @@
     }
     try {
         runImpactFixtures(record);
+        runSchemaComparisonFixtures(record);
         runImpactScaleFixtures(record);
     }
     catch (err) {

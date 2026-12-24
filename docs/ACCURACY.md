@@ -40,6 +40,25 @@ SQL into a resolved dependency.
   and in the generated SQL; SQL Cartographer states that it cannot verify them.
 - Unsupported or malformed regions are retained as source spans and reported.
 
+## Schema comparison
+
+The development build compares **column names in matched T-SQL tables**.
+Supply schema-qualified CREATE TABLE statements separated by semicolons
+or GO on its own line. The supported lists use simple ordinary or bracketed
+identifiers, INT, INTEGER or BIGINT, optional NULL or NOT NULL, and a simple
+inline PRIMARY KEY. Use separate snapshots of the same database scope.
+Migration scripts, database switches and unreadable statement boundaries
+block a comparison. Unsupported column lists and duplicate identities
+leave gaps. Exclude case-only distinctions and embedded dots in names.
+
+Matching requires the same spelling after identifier decoding. A removal
+needs a complete After list and an addition needs a complete Before list.
+The tool checks the supplied text and relies on your confirmation for
+completeness. It cannot discover omitted inputs or validate arbitrary SQL.
+An unchanged name says nothing about type, constraints, position or data.
+Unpaired tables carry no table creation or removal verdict. The comparison
+does not infer renames, assess consumers or execute SQL.
+
 ## Direct impact
 
 The ERD investigation tests direct references against the supplied DDL.
