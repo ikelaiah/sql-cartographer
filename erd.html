@@ -299,6 +299,25 @@
       <section aria-labelledby="impact-output-title">
         <h3 id="impact-output-title">Findings</h3>
         <p id="impact-status" role="status"></p>
+        <div id="impact-tools" hidden>
+          <div class="impact-actions">
+            <div role="group" aria-label="Findings view">
+              <button class="btn" id="impact-list" aria-pressed="true">List</button>
+              <button class="btn" id="impact-graph" aria-pressed="false">Graph</button>
+            </div>
+            <input id="impact-search" type="search" aria-label="Search all findings" placeholder="Search all findings">
+          </div>
+          <div id="impact-page" class="impact-actions"></div>
+          <details id="impact-export">
+            <summary>Export assessment</summary>
+            <p>Includes all findings, even when filtered. Raw inputs are omitted. Review names and locations before sharing.</p>
+            <div class="impact-actions">
+              <button class="btn" id="impact-json">Save JSON</button>
+              <button class="btn" id="impact-markdown">Save Markdown</button>
+            </div>
+            <span id="impact-export-status" role="status"></span>
+          </details>
+        </div>
         <div id="impact-results"></div>
       </section>
     </div>
@@ -352,6 +371,7 @@
 <script src="dist/src/analysis/impact-names.js"></script>
 <script src="dist/src/analysis/impact-graph.js"></script>
 <script src="dist/src/analysis/impact.js"></script>
+<script src="dist/src/analysis/assessment.js"></script>
 <script src="dist/src/ui/impact-view.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>
 </body>

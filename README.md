@@ -18,6 +18,13 @@ dependencies, column lineage, report dependencies, and entity relationship
 diagrams from schema DDL. It runs locally in the browser: no backend, database
 connection, sign-in, or installation is required.
 
+In the development build, select a table in ERD and choose **Investigate
+impact** to trace reads, writes and dependent views before a drop or rename.
+The [school walkthrough](docs/USER_GUIDE.md#trace-a-column-to-a-report)
+follows a fee column through a view to a report. Review unknown dependencies
+alongside the graph before sharing a JSON or Markdown assessment. See
+[dialect coverage](docs/ACCURACY.md#manual-rename-and-dialect-coverage).
+
 > **Accuracy warning:** SQL Cartographer is a deterministic heuristic analyser, not a
 > database compiler. Treat diagrams as investigation aids and verify important
 > findings against the source SQL and target database.

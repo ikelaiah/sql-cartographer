@@ -16,10 +16,11 @@ const CONTENT_TYPES = {
   ".map": "application/json; charset=utf-8"
 };
 
-export function startStaticServer(root) {
+export function startStaticServer(root, handleRequest) {
   const base = resolve(root);
   const server = createServer((request, response) => {
     try {
+      if (handleRequest?.(request, response)) return;
       const pathname = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname);
       const requested = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
       const filePath = normalize(join(base, requested));

@@ -1,0 +1,160 @@
+"use strict";
+const IMPACT_ROOT = -1;
+const IMPACT_PAGE_SIZE = 12;
+function impactIndex(result) {
+    var direct = [], downstream = [], constraints = [];
+    var children = new Map();
+    var references = 0;
+    var incoming = result.findings.map(function (f, index) {
+        if (f.constraint)
+            constraints.push(index);
+        else if (f.distance === 1)
+            direct.push(index);
+        else
+            downstream.push(index);
+        var links = [];
+        function connect(from, refs) {
+            var link = { id: 'P' + (index + 1) + '.' + (links.length + 1), from: from, to: index, references: refs };
+            links.push(link);
+            var edges = children.get(from) || [];
+            edges.push(link);
+            children.set(from, edges);
+            references += refs.length;
+        }
+        if (f.constraint || f.distance === 1)
+            connect(IMPACT_ROOT, f.references);
+        for (const p of f.parents || [])
+            connect(p.index, p.references);
+        return links;
+    });
+    var order = direct.concat(downstream, constraints);
+    return { order: order, incoming: incoming, children: children, counts: {
+            direct: direct.length, downstream: downstream.length, constraints: constraints.length,
+            unknown: result.gaps.length, references: references, findings: order.length
+        } };
+}
+function impactRoute(index, link) {
+    var route = [link];
+    while (link.from !== IMPACT_ROOT) {
+        link = index.incoming[link.from][0];
+        route.push(link);
+    }
+    return route.reverse();
+}
+/* The export has its own allowlist. Inputs, filenames, raw diagnostics,
+   catalogue values and embedded commands never cross this boundary. */
+function assessmentName(value) {
+    if (!value)
+        return null;
+    if (!/^[A-Za-z_][A-Za-z_0-9. ]*$/.test(value) ||
+        /\b(password|pwd|secret|token|credentials?|connectionstring|select|insert|update|delete|exec)\b/i.test(value)) {
+        return '(omitted)';
+    }
+    return value;
+}
+function assessmentGap(reason) {
+    if (/could not be read/i.test(reason))
+        return 'Input read failed';
+    if (/dynamic|EXEC/i.test(reason))
+        return 'Dynamic or unresolved call';
+    if (/conflict|ambiguous|duplicate/i.test(reason))
+        return 'Ambiguous identity';
+    if (/report|dataset|command|data source/i.test(reason))
+        return 'Unverified report dependency';
+    if (/foreign key|column pairing/i.test(reason))
+        return 'Unverified constraint';
+    if (/declaration|exact source|named column/i.test(reason))
+        return 'Missing or inexact binding';
+    return 'Unsupported syntax or scope';
+}
+function assessmentReason(f) {
+    if (f.constraint)
+        return 'Declared foreign key pair. No cascade assumed.';
+    switch (f.effect) {
+        case 'comparison': return 'The same reference was checked against both names.';
+        case 'exposure': return 'An upstream definition is affected. Availability needs review.';
+        case 'retained': return 'The supplied output or object name still resolves.';
+        case 'lost': return 'The unchanged consumer loses a binding under the proposed drop.';
+        case 'shape': return 'A wildcard or positional insert depends on column shape.';
+        default: return 'Direct reference to a supplied declaration.';
+    }
+}
+/* A completed analysis may contain unknowns. A cancelled or blocked job
+   has no exportable result. Presentation filters never alter the scope. */
+function buildImpactAssessment(result, index, context) {
+    var _a;
+    if (result.blocked)
+        throw new Error('Resolve the blocked investigation before exporting.');
+    function range(span) { return { start: span.start, end: span.end }; }
+    function location(item) {
+        var _a;
+        return { sourceId: item.sourceId, space: item.command ? 'decoded SQL' : 'source',
+            dataset: assessmentName((_a = item.command) === null || _a === void 0 ? void 0 : _a.name), commandXml: item.command ? range(item.command.xml) : null };
+    }
+    function reference(r) {
+        return { role: r.role, span: range(r), column: assessmentName(r.column),
+            provenance: r.evidence ? 'catalogue' : 'declaration',
+            output: r.output && r.mapped ? { name: assessmentName(r.output.name), span: range(r.output) } : null,
+            change: r.change ? { verdict: r.change.verdict, before: assessmentName(r.change.before), after: assessmentName(r.change.after) } : null };
+    }
+    var findings = index.order.map(function (i) {
+        var _a;
+        var f = result.findings[i];
+        var paths = index.incoming[i].map(function (edge) {
+            return { id: edge.id, from: edge.from === IMPACT_ROOT ? 'target' : 'F' + (edge.from + 1),
+                references: edge.references.map(reference) };
+        });
+        return Object.assign(Object.assign({ id: 'F' + (i + 1), name: assessmentName(f.name), keyPairs: (_a = f.keyPairs) === null || _a === void 0 ? void 0 : _a.map(function (p) { return { local: assessmentName(p.local), referenced: assessmentName(p.referenced) }; }), kind: f.kind || (f.constraint ? 'constraint' : 'statement'), group: f.constraint ? 'constraint' : f.distance === 1 ? 'direct' : 'downstream', distance: f.distance || 1, effect: f.effect, reason: assessmentReason(f) }, location(f)), { paths: paths, alternatePaths: paths.length - 1 });
+    });
+    return {
+        format: 'sql-cartographer-impact', version: 1, analysisVersion: 1, scope: 'full',
+        completion: result.gaps.length ? 'incomplete' : 'complete',
+        operation: context.operation, dialect: context.dialect, database: 'Same database as DDL', catalogue: context.catalogue,
+        target: { table: assessmentName(context.table), column: assessmentName(context.column),
+            proposed: assessmentName((_a = result.rename) === null || _a === void 0 ? void 0 : _a.after), declaration: result.rename ? range(result.rename.declaration) : null },
+        assumptions: ['Only supplied inputs and supported bindings are checked. Consumer SQL stays unchanged.',
+            'No execution, cascading changes or report field failures are inferred. Review unresolved uses separately.',
+            'Source IDs are local. -1 is DDL, 0 is pasted SQL and positive numbers identify attachments.',
+            'Spans are zero-based UTF-16 ranges with exclusive ends. Each path ID denotes one incoming link.',
+            'Names and locations may be sensitive. Review before sharing.'],
+        coverage: result.coverage.map(function (c) { return { sourceId: c.sourceId, status: c.status }; }),
+        counts: index.counts, findings: findings,
+        gaps: result.gaps.map(function (g) { return Object.assign(Object.assign({}, location(g)), { span: range(g.span), reason: assessmentGap(g.reason) }); })
+    };
+}
+function impactMarkdown(a) {
+    function span(s) { return s.start + '–' + s.end; }
+    var c = a.counts;
+    var lines = ['# Change impact assessment', '',
+        'Format ' + a.version + ' · Analysis ' + a.analysisVersion + ' · ' + a.scope + ' · ' + a.completion, '',
+        'Operation **' + a.operation + '** · ' + a.dialect + ' · ' + a.database + ' · Catalogue ' + (a.catalogue ? 'attached' : 'absent'), '',
+        'Target `' + a.target.table + (a.target.column ? '.' + a.target.column : '') + '`' +
+            (a.target.proposed ? ' → `' + a.target.proposed + '`' : '') + (a.target.declaration ? ' · DDL ' + span(a.target.declaration) : ''), '',
+        c.findings + ' findings · ' + c.direct + ' direct · ' + c.downstream + ' downstream · ' + c.constraints + ' constraints · ' +
+            c.references + ' references · ' + c.unknown + ' unknown', '',
+        '## Assumptions and coverage', '', ...a.assumptions.map(function (s) { return '- ' + s; })];
+    for (const source of a.coverage)
+        lines.push('- Source ' + source.sourceId + ' · ' + source.status);
+    lines.push('', '## Findings', '');
+    for (const f of a.findings) {
+        lines.push('### ' + f.id + ' · `' + (f.name || f.kind) + '`', '', f.group + ' · ' + f.effect + ' · ' + f.distance + ' hops · ' + f.alternatePaths + ' alternate paths', '', f.reason, '', 'Source ' + f.sourceId + ' · ' + f.space + (f.commandXml ? ' · XML ' + span(f.commandXml) : ''), '');
+        for (const pair of f.keyPairs || [])
+            lines.push('- Foreign key `' + pair.local + '` → `' + pair.referenced + '`');
+        for (const path of f.paths) {
+            lines.push('- ' + path.id + ' · ' + path.from + ' → ' + f.id);
+            for (const r of path.references) {
+                lines.push('  - ' + r.role + (r.column ? ' `' + r.column + '`' : '') + ' · ' + span(r.span) + ' · ' + r.provenance +
+                    (r.output ? ' → `' + r.output.name + '` ' + span(r.output.span) : '') +
+                    (r.change ? ' · ' + r.change.verdict + ' · `' + r.change.before + '` → `' + r.change.after + '`' : ''));
+            }
+        }
+        lines.push('');
+    }
+    if (a.gaps.length)
+        lines.push('## Unknown dependencies', '');
+    for (const gap of a.gaps)
+        lines.push('- Source ' + gap.sourceId + ' · ' + gap.space + ' ' + span(gap.span) +
+            (gap.commandXml ? ' · XML ' + span(gap.commandXml) : '') + ' · ' + gap.reason);
+    return lines.join('\n') + '\n';
+}
+//# sourceMappingURL=assessment.js.map

@@ -119,6 +119,25 @@ Command locations use the trimmed, decoded text. XML evidence selects
 the enclosing element separately. Report containment establishes no
 failure of a specific field, expression or visual.
 
+### Assessment scope and privacy
+
+JSON format `sql-cartographer-impact` version 1 and Markdown describe the
+same local check. A complete assessment means the supplied inputs have
+no recorded gaps. It makes no claim about missing files or runtime
+behavior. Findings count distinct consumers or declared keys. Each path
+ID identifies one incoming link, including links back into a cycle.
+Alternate counts describe other incoming links, without enumerating every
+possible route. Unknowns remain separate from established links.
+
+Locations use zero-based UTF-16 offsets with exclusive ends. Source
+`-1` is DDL, `0` is pasted SQL, and positive IDs correspond to files in
+the investigation. Decoded command ranges and original XML ranges use
+separate coordinates. Exports omit raw statements, XML, filenames, catalogue
+payloads, connection details and free-form diagnostics. Names outside the
+conservative export character set or containing sensitive keywords are
+replaced by `(omitted)`. Ordinary identifiers and offsets may still
+identify business objects. Review the file before sharing it.
+
 ## Join Detective
 
 The [builder review](QUERY_BUILDER.md#join-detective) compares a selected

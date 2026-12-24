@@ -775,6 +775,29 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #impact-sources input{vertical-align:middle;accent-color:var(--steel)}
 #impact-sources button{padding:4px 6px}
 #impact-dialog #impact-status{color:var(--ink);font-weight:600}
+#impact-tools .btn[aria-pressed="true"]{color:var(--marigold);background:var(--chosen);border-color:currentColor}
+#impact-search{
+  flex:1;min-width:120px;max-width:100%;padding:7px 9px;font:13px var(--sans);
+  background:var(--editor);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r)
+}
+#impact-search:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+#impact-page{margin:8px 0;color:var(--ink-dim);font-size:12px}
+#impact-page span{flex:1}
+#impact-page button{padding:4px 8px}
+#impact-export{margin:8px 0 12px;padding:8px 0;border-block:1px solid var(--rule);font-size:12px}
+#impact-export summary{cursor:pointer;color:var(--steel);font-weight:600}
+#impact-export summary:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+#impact-results .impact-jump{display:block;margin-top:10px;color:var(--steel)}
+#impact-results .impact-node{
+  display:block;text-align:left;width:100%;padding:8px 10px;
+  font:600 13px/1.4 var(--mono);overflow-wrap:anywhere
+}
+.impact-node span{display:block;margin-top:3px;font:12px/1.5 var(--sans);color:inherit}
+.impact-tree article>strong{display:block;margin-bottom:6px}
+#impact-results .impact-node[aria-current]{color:var(--marigold);background:var(--chosen);border-color:currentColor}
+.impact-tree ul{margin:0 0 0 14px;padding:0;list-style:none;border-left:1px solid var(--steel)}
+.impact-tree li{position:relative;padding:5px 0 5px 24px}
+.impact-tree li::before{content:'→';position:absolute;left:0;top:calc(50% - 12px);color:var(--steel);font-size:16px}
 #impact-results article{
   padding:12px;margin:10px 0;border:1px solid var(--rule);border-left:3px solid var(--ink-faint);
   border-radius:var(--r);background:var(--panel)
