@@ -246,6 +246,7 @@
       <label>Target <select id="impact-subject"><option value="column">Column</option><option value="table">Whole table</option></select></label>
       <button class="btn" id="impact-uses" aria-pressed="true" autofocus>Show uses</button>
       <button class="btn" id="impact-drop" aria-pressed="false">Drop column</button>
+      <button class="btn" id="impact-rename" aria-pressed="false" aria-controls="impact-proposal">Rename column</button>
       <span>Preview only · No SQL executed</span>
     </div>
     <div class="impact-panes">
@@ -253,11 +254,21 @@
         <h3 id="impact-input-title">SQL and reports</h3>
         <div class="impact-settings">
           <label>Dialect<select id="impact-dialect">
-            <option value="tsql">T-SQL</option><option>PostgreSQL</option><option>DB2</option><option>SQLite</option>
+            <option value="tsql">T-SQL</option><option value="postgres">PostgreSQL</option>
+            <option value="db2">DB2</option><option value="sqlite">SQLite</option>
           </select></label>
           <label>Database scope<select id="impact-scope">
             <option value="current">Same as DDL</option><option value="unknown">Unconfirmed</option>
           </select></label>
+        </div>
+        <div id="impact-proposal" hidden>
+          <label id="impact-name-label" for="impact-name">New column name</label>
+          <input id="impact-name" type="text" spellcheck="false" autocomplete="off" aria-describedby="impact-name-help">
+          <p id="impact-name-help">Enter one name without the schema. SQL stays unchanged.</p>
+          <div class="impact-actions">
+            <label><input id="impact-confirm" type="checkbox"> Confirm this name</label>
+            <button class="btn quiet" id="impact-discard">Cancel rename</button>
+          </div>
         </div>
         <textarea id="impact-sql" rows="5" spellcheck="false" aria-label="Paste consumer SQL"
           placeholder="SELECT s.Fee FROM dbo.Student AS s"></textarea>
@@ -279,7 +290,7 @@
             <button class="btn quiet" id="impact-cat-clear">Remove</button>
           </div>
         </details>
-        <p>Use schema-qualified names and match DDL spelling. Include view and procedure definitions to trace downstream uses.</p>
+        <p id="impact-support">Use schema-qualified names and match DDL spelling. Include view and procedure definitions to trace downstream uses.</p>
         <div class="impact-actions">
           <button class="btn primary" id="impact-run">Check impact</button>
           <button class="btn" id="impact-cancel" hidden>Cancel</button>
@@ -338,6 +349,7 @@
 <script src="dist/src/samples.js"></script>
 <script src="dist/src/ui/erd-view.js"></script>
 <script src="dist/src/analysis/uses.js"></script>
+<script src="dist/src/analysis/impact-names.js"></script>
 <script src="dist/src/analysis/impact-graph.js"></script>
 <script src="dist/src/analysis/impact.js"></script>
 <script src="dist/src/ui/impact-view.js"></script>

@@ -637,6 +637,62 @@
             record('the missing producer cannot leave a report path', !findings.querySelector('.impact-downstream') &&
                 findings.querySelectorAll('.impact-loss').length === 1 && get('impact-status').textContent.includes('3 unknowns'));
             get('impact-clear').click();
+            pasteConsumer('SELECT s.Fee, s.Tuition FROM dbo.Student s; EXEC(@sql);');
+            var originalConsumer = consumer.value;
+            get('impact-rename').click();
+            var proposed = get('impact-name'), confirmRename = get('impact-confirm');
+            function typeName(name) {
+                proposed.value = name;
+                proposed.dispatchEvent(new Event('input'));
+            }
+            typeName('dbo.Tuition');
+            record('rename requires one valid component and focuses the name', d.activeElement === proposed && check.disabled && confirmRename.disabled);
+            typeName('Id');
+            confirmRename.click();
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            record('a collision produces no changes', !findings.children.length && get('impact-status').textContent.includes('in use'));
+            typeName('Tuition');
+            record('editing a proposal resets confirmation', !confirmRename.checked && check.disabled);
+            confirmRename.click();
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            record('before and after bindings distinguish new references, losses and unknowns', findings.textContent.includes('dbo.Student.Fee → dbo.Student.Tuition') && findings.textContent.includes('Lost') &&
+                findings.textContent.includes('Newly bound') && findings.textContent.includes('Untested references'), findings.textContent);
+            findings.querySelector('button').click();
+            record('rename evidence links to the original declaration', d.querySelector('#impact-evidence mark').textContent === 'Fee' && d.querySelector('#impact-evidence pre').textContent === baseline);
+            get('impact-return').click();
+            findings.querySelector('.impact-loss button').click();
+            record('occurrence evidence preserves the original table alias', d.querySelector('#impact-evidence mark').textContent === 'Fee' && d.querySelector('#impact-evidence pre').textContent === originalConsumer);
+            get('impact-return').click();
+            subject.value = 'table';
+            subject.dispatchEvent(new Event('change'));
+            record('changing target clears confirmed names and stale results', !findings.children.length && !proposed.value && !confirmRename.checked && get('impact-rename').textContent === 'Rename table');
+            typeName('Learner');
+            confirmRename.click();
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            record('table proposal preserves inputs and links old name', findings.textContent.includes('dbo.Student → dbo.Learner') &&
+                consumer.value === originalConsumer && editor.value === baseline);
+            get('impact-discard').click();
+            record('cancel rename restores usage mode without edits', get('impact-uses').getAttribute('aria-pressed') === 'true' &&
+                get('impact-proposal').hidden && !findings.children.length && consumer.value === originalConsumer && editor.value === baseline);
+            subject.value = 'column';
+            subject.dispatchEvent(new Event('change'));
+            var profile = get('impact-dialect');
+            pasteConsumer('SELECT Fee FROM dbo.Student');
+            for (const dialectName of ['postgres', 'db2', 'sqlite', 'tsql']) {
+                profile.value = dialectName;
+                profile.dispatchEvent(new Event('change'));
+                get('impact-rename').click();
+                typeName('Tuition');
+                confirmRename.click();
+                check.click();
+                await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+                record(dialectName + ' rename is available with an explicit profile', !!findings.querySelector('.impact-loss') && get('impact-status').textContent.includes('1 lost'));
+            }
+            get('impact-discard').click();
+            get('impact-clear').click();
             get('impact-back').click();
             get('btn-erd-query').click();
             record('impact leaves builder picks and SQL intact', sql() === beforeImpact && sql().includes('Fee'), sql());

@@ -91,7 +91,7 @@ function impactProjection(item) {
     return { expr: expr, alias: alias, input: input, output: alias || input };
 }
 function bindImpactStatement(tokens, tables, cat) {
-    var unsupported = 'Unsupported statement or scope. Use direct T-SQL reads or named writes on declared tables.';
+    var unsupported = 'Unsupported statement or scope. Use direct reads or named writes on declared tables.';
     var result = { uses: [], gaps: [] };
     var sources = [];
     var aliases = new Set();
@@ -168,8 +168,9 @@ function bindImpactStatement(tokens, tables, cat) {
         }
         var bound = matches.filter(function (s) { return s.table.columns.some(function (c) { return c.name === column; }); });
         if (bound.length !== 1) {
-            gap(span, bound.length ? 'Ambiguous column ' + column + '. Qualify it with a table alias.' :
-                'No exact source for ' + column + '. Check the qualifier, spelling and case.');
+            result.gaps.push({ span: span, lookup: bound.length ? 'ambiguous' : 'missing',
+                reason: bound.length ? 'Ambiguous column ' + column + '. Qualify it with a table alias.' :
+                    'No exact source for ' + column + '. Check the qualifier, spelling and case.' });
             return;
         }
         use(bound[0], span, role, column);

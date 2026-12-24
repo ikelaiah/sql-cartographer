@@ -175,6 +175,19 @@ function* impactWalk(result: ImpactResult,roots: Map<ImpactUnit,ImpactReference[
                      outgoing: Map<ImpactUnit,ImpactEdge[]>,drop: boolean): Generator<number> {
   var queue: ImpactUnit[]=[];
   var visited=new Map<ImpactUnit,number>();
+  // A newly valid producer with the same named outputs need not break
+  // its readers. Propagate risk separately so a longer failing path wins.
+  var risk=new Set<ImpactUnit>();
+  if(result.rename){
+    roots.forEach(function(refs,unit){
+      if(refs.some(function(r){return r.change?.verdict!=='Retained'&&r.change?.verdict!=='Newly bound';})) risk.add(unit);
+    });
+    var count=0;
+    for(const unit of risk){
+      if(++count%IMPACT_BATCH_SIZE===0) yield count;
+      for(const edge of outgoing.get(unit)||[]) risk.add(edge.consumer);
+    }
+  }
   function visit(unit: ImpactUnit,refs: ImpactReference[],parent?: number): void {
     var index=visited.get(unit);
     if(index===undefined){
@@ -184,7 +197,8 @@ function* impactWalk(result: ImpactResult,roots: Map<ImpactUnit,ImpactReference[
       var shape=refs.every(function(r){return r.role==='Wildcard'||r.role==='Positional insert';});
       result.findings.push({sourceId:unit.source.id,statement:unit.span,name:unit.name,kind:unit.kind,
         references:refs,distance:distance,parents:[],command:unit.command,
-        effect:distance>1?'exposure':shape?'shape':drop?'lost':'use'});
+        effect:distance>1?result.rename&&!risk.has(unit)?'retained':'exposure':
+          result.rename?'comparison':shape?'shape':drop?'lost':'use'});
       queue.push(unit);
     }
     if(parent!==undefined) result.findings[index].parents!.push({index:parent,references:refs});
@@ -197,21 +211,35 @@ function* impactWalk(result: ImpactResult,roots: Map<ImpactUnit,ImpactReference[
   }
 }
 
-function* impactConsumers(sources: ImpactSource[],tables: Map<string,ImpactTable>,target: SchemaEntity,
-                         columnName: string | null,drop: boolean,result: ImpactResult,cat?: Catalogue): Generator<number> {
+function* impactConsumers(sources: ImpactSource[],scope: ImpactScope,
+                         drop: boolean,result: ImpactResult,cat?: Catalogue): Generator<number> {
+  var {tables,target,column:columnName,dialect,rename}=scope;
   var units: ImpactUnit[]=[];
   var definitions=new Map<string,ImpactUnit[]>();
   var checked=new Set<number>();
   var count=0;
   for(const source of sources){
     if(source.reportScope){
+      if(dialect!=='tsql'){
+        result.gaps.push({sourceId:source.id,span:{start:0,end:0},reason:'Embedded SQL Server reports require T-SQL.'});
+        continue;
+      }
       for(const dataset of impactDatasets(source,result)){
         units.push(dataset);
         if(++count%IMPACT_BATCH_SIZE===0) yield count;
       }
       continue;
     }
-    var tokens=tokenize(source.text);
+    var tokens=impactTokens(source.text,dialect);
+    if(typeof tokens==='string'){
+      result.gaps.push({sourceId:source.id,span:{start:0,end:source.text.length},reason:tokens});
+      continue;
+    }
+    if(dialect!=='tsql'&&tokens.some(function(t){return /^(GO|EXEC|EXECUTE|PROC|PROCEDURE)$/.test(t.u);})){
+      result.gaps.push({sourceId:source.id,span:{start:0,end:source.text.length},
+        reason:'This dialect profile does not support procedures, calls or GO batches.'});
+      continue;
+    }
     var diagnostic=tokens.diagnostics?.[0];
     var before=units.length, gaps=result.gaps.length;
     if(diagnostic){
@@ -220,6 +248,13 @@ function* impactConsumers(sources: ImpactSource[],tables: Map<string,ImpactTable
     }
     for(const unit of impactUnits(source,tokens,result)){
       if(++count%IMPACT_BATCH_SIZE===0) yield count;
+      if(!unit.invalid&&dialect!=='tsql'){
+        var issue=impactDialectIssue(unit.statements[0],dialect);
+        if(issue){
+          unit.invalid=true;
+          result.gaps.push({sourceId:source.id,span:unit.span,reason:issue});
+        }
+      }
       units.push(unit);
       if(unit.name){
         var key=unit.name.toUpperCase();
@@ -233,6 +268,10 @@ function* impactConsumers(sources: ImpactSource[],tables: Map<string,ImpactTable
     }
   }
   var producers=new Map<ImpactTable,ImpactUnit>();
+  if(rename&&columnName===null&&definitions.has(rename.after.toUpperCase())){
+    result.blocked='The proposed table name conflicts with a supplied definition.';
+    return;
+  }
   var routines=new Map<string,ImpactUnit>();
   var declared=new Map(Array.from(tables.keys(),function(n): [string,string]{return [n.toUpperCase(),n];}));
   definitions.forEach(function(group,key){
@@ -252,6 +291,15 @@ function* impactConsumers(sources: ImpactSource[],tables: Map<string,ImpactTable
       producers.set(unit.view,unit);
     } else routines.set(unit.name!,unit);
   });
+  var proposed=rename?new Map(tables):tables;
+  if(rename){
+    if(!tables.has(target.name)){
+      result.blocked='Resolve competing definitions of the target before a rename.';
+      return;
+    }
+    proposed.delete(target.name);
+    proposed.set(rename.replacement.name,rename.replacement);
+  }
   var roots=new Map<ImpactUnit,ImpactReference[]>();
   var outgoing=new Map<ImpactUnit,ImpactEdge[]>();
   // Stable producer order chooses the same shortest path through a diamond.
@@ -281,7 +329,7 @@ function* impactConsumers(sources: ImpactSource[],tables: Map<string,ImpactTable
         }
         continue;
       }
-      var analysis=bindImpactStatement(statement,tables,cat);
+      var analysis=rename?impactRebind(statement,scope,proposed,cat):bindImpactStatement(statement,tables,cat);
       if(typeof analysis==='string'){
         result.gaps.push({sourceId:id,command:unit.command,span:impactSpan(statement),reason:analysis});
         continue;
@@ -291,14 +339,16 @@ function* impactConsumers(sources: ImpactSource[],tables: Map<string,ImpactTable
       for(const use of analysis.uses){
         var producer=producers.get(use.table);
         var refs=direct;
-        if(producer){
+        if(producer&&!use.change){
           refs=links.get(producer)||[];
           links.set(producer,refs);
-        } else if(use.table!==target||columnName!==null&&use.column!==columnName&&
-                  use.role!=='Wildcard'&&use.role!=='Positional insert') continue;
+        } else if(!use.change){
+          if(rename||use.table!==target) continue;
+          if(columnName!==null&&use.column!==columnName&&use.role!=='Wildcard'&&use.role!=='Positional insert') continue;
+        }
         var prev=refs[refs.length-1];
         if(prev&&prev.start===use.start&&prev.end===use.end) continue;
-        refs.push({start:use.start,end:use.end,role:use.role,column:use.column,
+        refs.push({start:use.start,end:use.end,role:use.role,column:use.column,change:use.change,
           evidence:use.evidence,output:unit.outputs?.get(use.start)});
       }
     }
