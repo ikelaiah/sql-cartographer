@@ -593,6 +593,99 @@
       get('btn-erd-draw').click();
       pick('DBO.STUDENT','Fee');
       var beforeImpact=sql();
+      var compareButton=get('btn-compare'),comparison=get('compare-dialog'),draft=get('compare-after');
+      var compareRun=get('compare-run'),compareRows=get('compare-results'),compareStatus=get('compare-status');
+      function reviseDraft(text:string):void {
+        draft.value=text;
+        draft.dispatchEvent(new Event('input'));
+      }
+      function confirmScope():void {
+        if(!get('compare-scope').checked) get('compare-scope').click();
+      }
+      async function compareDraft():Promise<void> {
+        confirmScope();
+        compareRun.click();
+        await until(function(){return !compareRun.hidden;},POLL_TIMEOUT_MS);
+      }
+      compareButton.focus();
+      compareButton.click();
+      record('schema comparison opens an isolated tab-local draft',comparison.open&&get('compare-before').readOnly&&
+        get('compare-before').value===baseline&&!draft.value&&compareRun.disabled&&!get('compare-left').checked);
+      reviseDraft(baseline.replace('Fee','Tuition'));
+      record('scope is explicit and the diagram stays unchanged',compareRun.disabled&&editor.value===baseline);
+      get('compare-left').click();
+      await compareDraft();
+      record('unchecked After coverage withholds removals only',compareStatus.textContent.includes('1 added · 0 removed')&&
+        compareRows.textContent.includes('Only in Before'));
+      get('compare-right').click();
+      record('coverage changes invalidate old evidence immediately',!compareRows.children.length);
+      await compareDraft();
+      var removedRow=compareRows.querySelector('button');
+      record('school comparison pairs two tables without assuming a rename',
+        compareStatus.textContent.includes('2 matched tables · 3 retained · 1 added · 1 removed')&&
+        compareRows.querySelectorAll('button').length===2&&compareRows.querySelectorAll('details[open]').length===1);
+      removedRow.click();
+      record('removal highlights only the exact Before token and opposite matched table',
+        get('compare-object').textContent.includes('Removed')&&
+        get('compare-old').querySelector('mark').textContent==='Fee'&&!get('compare-new').querySelector('mark')&&
+        get('compare-new-note').textContent.includes('No Fee')&&!get('compare-new').textContent.includes('archive'));
+      comparison.dispatchEvent(new Event('cancel',{cancelable:true}));
+      record('escape from evidence restores row focus',comparison.open&&d.activeElement===removedRow);
+      compareRows.querySelectorAll('button')[1].click();
+      record('addition reverses the evidence direction',get('compare-object').textContent.includes('Added')&&
+        get('compare-new').querySelector('mark').textContent==='Tuition'&&
+        !get('compare-old').querySelector('mark'));
+      get('compare-return').click();
+      get('compare-close').click();
+      record('comparison preserves query and restores its opener',!comparison.open&&d.activeElement===compareButton&&
+        sql()===beforeImpact&&editor.value===baseline);
+      compareButton.click();
+      record('the draft survives closing with unchanged Before',draft.value.includes('Tuition'));
+      compareRun.click();
+      get('compare-cancel').click();
+      record('cancel leaves no navigable comparison',!compareRows.children.length&&compareStatus.textContent.includes('Cancelled'));
+      compareRun.click();
+      reviseDraft(baseline+' DROP TABLE dbo.Student;');
+      await compareDraft();
+      record('replacing the draft blocks a skipped migration and discards the prior result',
+        !compareRows.children.length&&compareStatus.textContent.includes('Migration scripts'));
+      reviseDraft(baseline.replace('Fee INT','Fee BIGINT'));
+      await compareDraft();
+      record('type-only edits get a limited name verdict',compareStatus.textContent.includes('No column name differences'));
+      get('compare-discard').click();
+      record('discard clears results and leaves Before intact',!draft.value&&!compareRows.children.length&&editor.value===baseline);
+      function loadAfter(read:()=>Promise<string>):void {
+        var source=new body.File([],'school.sql'),files=new body.DataTransfer();
+        source.text=read;
+        files.items.add(source);
+        get('compare-file').files=files.files;
+        get('compare-file').dispatchEvent(new Event('change'));
+      }
+      var reads=0;
+      loadAfter(function(){
+        return ++reads===1?Promise.reject(new Error('unreadable test input')):Promise.resolve(baseline);
+      });
+      await until(function(){return !get('compare-retry').hidden;},POLL_TIMEOUT_MS);
+      get('compare-retry').click();
+      await until(function(){return draft.value===baseline;},POLL_TIMEOUT_MS);
+      record('retry loads just the local After draft',reads===2&&draft.value===baseline&&
+        !get('compare-scope').checked&&editor.value===baseline);
+      get('compare-discard').click();
+      var finishOldRead:(text:string)=>void;
+      loadAfter(function(){return new Promise(function(resolve){finishOldRead=resolve;});});
+      loadAfter(function(){return Promise.resolve(baseline.replace('Fee','Tuition'));});
+      await until(function(){return draft.value.includes('Tuition');},POLL_TIMEOUT_MS);
+      finishOldRead(baseline);
+      await wait(0);
+      record('same-name imports ignore late reads',draft.value.includes('Tuition'));
+      get('compare-discard').click();
+      loadAfter(function(){return new Promise(function(resolve){finishOldRead=resolve;});});
+      reviseDraft(baseline);
+      finishOldRead('stale');
+      await wait(0);
+      record('editing during import keeps typed input',draft.value===baseline);
+      get('compare-discard').click();
+      get('compare-close').click();
       get('btn-qb-close').click();
       d.querySelector<HTMLElement>('.erd-card[data-entity-id="DBO.STUDENT"]').click();
       get('impact-column').value='Fee';
@@ -862,6 +955,21 @@
       editor.dispatchEvent(new Event('input'));
       record('paused DDL edits invalidate open impact results immediately',
         !impactDialog.open&&!get('impact-results').children.length);
+      record('paused DDL cannot open a stale Before snapshot',compareButton.disabled);
+      get('btn-erd-draw').click();
+      compareButton.click();
+      reviseDraft(baseline);
+      await compareDraft();
+      editor.value=baseline.replace('Fee','Tuition');
+      editor.dispatchEvent(new Event('input'));
+      record('Before revisions close an active comparison',!comparison.open&&!compareRows.children.length);
+      await until(function(){return !compareButton.disabled;},POLL_TIMEOUT_MS);
+      compareButton.click();
+      record('new Before retains only unpaired draft text',draft.value===baseline&&
+        get('compare-before').value===editor.value&&!get('compare-scope').checked&&
+        !get('compare-left').checked&&compareStatus.textContent.includes('Before changed'));
+      get('compare-discard').click();
+      get('compare-close').click();
 
       editor.value='CREATE TABLE dbo.Parent (Id INT PRIMARY KEY);'+
         'CREATE TABLE dbo.Child (Pid INT, CONSTRAINT FK_Parent FOREIGN KEY(Pid) REFERENCES dbo.Parent(Id));';

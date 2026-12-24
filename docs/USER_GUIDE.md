@@ -258,6 +258,41 @@ resolved, and opaque constructs. These values describe parser evidence and do
 not guarantee semantic correctness; verify important findings against the
 input and target database.
 
+### Compare column names in two schemas
+
+In the development build, open ERD and paste this Before snapshot.
+
+```sql
+CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);
+CREATE TABLE archive.Student (Id INT PRIMARY KEY, Fee INT);
+```
+
+Choose **Compare schemas** beside Refresh. If automatic drawing is paused,
+refresh the diagram first. Paste the revised After snapshot or use the
+dialog's **Import DDL** button to load one UTF-8 file into After.
+
+```sql
+CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Tuition INT);
+CREATE TABLE archive.Student (Id INT PRIMARY KEY, Fee INT);
+```
+
+Confirm that both snapshots cover the same logical database scope. Check
+each column-list box only if every supplied table on that side lists all
+its columns. Choose **Compare**. With both lists confirmed, two tables
+match. The review shows Fee removed and Tuition added under dbo.Student.
+The archive table retains both names. These are differences between
+declarations. A rename is only one possible explanation.
+
+Select a row to inspect both tables. The highlighted name belongs to the
+side where it exists. Press Escape to return to the row, then Escape again
+to close. **Discard** clears After. Closing keeps the draft in this tab.
+Editing Before requires fresh confirmation. No query, layout or DDL
+is rewritten.
+
+With After unconfirmed, Fee becomes **Only in Before**. The removal
+remains unverified. Missing tables are unpaired and cannot establish
+column changes. See [comparison limits](ACCURACY.md#schema-comparison).
+
 ### Investigate a column or table drop
 
 In ERD, load a schema-qualified table such as

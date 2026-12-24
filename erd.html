@@ -53,7 +53,8 @@
 <main class="wrap">
   <section class="pane">
     <div class="pane-head editor-head"><span class="pane-title">Schema DDL</span>
-      <div class="editor-actions" style="margin-left:auto">
+      <div class="editor-actions" id="erd-editor-actions" style="margin-left:auto">
+        <button class="btn" id="btn-compare" aria-haspopup="dialog">Compare schemas</button>
         <button class="btn quiet" id="btn-erd-clear">Clear</button>
         <button class="btn primary" id="btn-erd-draw"
                 aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -236,6 +237,61 @@
   <p id="guided-lesson-goal"></p><ol id="guided-lesson-steps"></ol>
 </section>
 
+<dialog id="compare-dialog" aria-labelledby="compare-title">
+  <div class="compare-bar">
+    <div>
+      <h2 id="compare-title">Compare schemas</h2>
+      <span>T-SQL · Column names in matched tables only</span>
+    </div>
+    <button class="btn" id="compare-close">Back to diagram</button>
+  </div>
+  <div id="compare-review">
+    <div class="compare-pair">
+      <section>
+        <div class="compare-line">
+          <label for="compare-before">Before</label>
+          <span>Current ERD · Read only</span>
+        </div>
+        <textarea id="compare-before" readonly spellcheck="false" placeholder="Load DDL in the diagram first."></textarea>
+        <label><input id="compare-left" type="checkbox"> All columns listed for each Before table</label>
+        <div class="compare-note" id="compare-left-note"></div>
+      </section>
+      <section>
+        <div class="compare-line">
+          <label for="compare-after">After</label>
+          <input id="compare-file" type="file" accept=".sql,.ddl,.txt,text/plain" hidden>
+          <button class="btn" id="compare-import">Import DDL</button>
+          <button class="btn quiet" id="compare-discard">Discard</button>
+        </div>
+        <textarea id="compare-after" autofocus spellcheck="false" placeholder="Paste a revised CREATE TABLE snapshot here."></textarea>
+        <label><input id="compare-right" type="checkbox"> All columns listed for each After table</label>
+        <div class="compare-note" id="compare-right-note"></div>
+      </section>
+    </div>
+    <div class="compare-bar">
+      <label><input type="checkbox" id="compare-scope"> Both snapshots cover the same database scope</label>
+      <button class="btn primary" id="compare-run">Compare</button>
+      <button class="btn" hidden id="compare-cancel">Cancel</button>
+    </div>
+    <section class="compare-body">
+      <h3>Column differences</h3>
+      <p role="status" id="compare-status"></p>
+      <button class="btn" id="compare-retry" hidden>Retry import</button>
+      <div id="compare-results"></div>
+    </section>
+  </div>
+  <div id="compare-evidence" hidden>
+    <div class="compare-body">
+      <button class="btn" id="compare-return">Back to differences</button>
+      <h3 id="compare-object">Column declarations</h3>
+    </div>
+    <div class="compare-pair">
+      <section><h3>Before</h3><p id="compare-old-note"></p><pre id="compare-old"></pre></section>
+      <section><h3>After</h3><p id="compare-new-note"></p><pre id="compare-new"></pre></section>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="impact-dialog" aria-labelledby="impact-title">
   <header>
     <div><h2 id="impact-title">Change impact</h2><strong id="impact-target"></strong></div>
@@ -373,6 +429,8 @@
 <script src="dist/src/analysis/impact.js"></script>
 <script src="dist/src/analysis/assessment.js"></script>
 <script src="dist/src/ui/impact-view.js"></script>
+<script src="dist/src/analysis/schema-diff.js"></script>
+<script src="dist/src/ui/schema-compare.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>
 </body>
 </html>

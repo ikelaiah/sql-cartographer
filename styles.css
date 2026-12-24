@@ -717,6 +717,62 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .qb-finding.risk{border-color:var(--marigold)}
 .qb-finding.risk strong{color:var(--marigold)}
 
+#erd-editor-actions{flex-wrap:wrap}
+#compare-dialog{
+  width:min(960px,calc(100vw - 24px));max-height:90vh;overflow:auto;
+  padding:0;border:1px solid var(--rule);border-radius:6px;color:var(--ink);
+  background:var(--panel);font-size:13px;overflow-wrap:anywhere
+}
+#compare-dialog::backdrop{background:#081017c9}
+#compare-dialog h2,#compare-dialog h3{margin:0;font-weight:600}
+#compare-dialog h2{font-size:18px;letter-spacing:-.02em}
+#compare-dialog h3{font-size:15px}
+#compare-dialog p{color:var(--ink-dim);margin:7px 0 12px}
+.compare-bar,.compare-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.compare-bar{padding:14px 20px;background:var(--toolbar);border-bottom:1px solid var(--rule);justify-content:space-between}
+.compare-bar span,.compare-line span,.compare-note{color:var(--ink-dim);font-size:12px}
+.compare-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--rule)}
+.compare-pair section,.compare-body{padding:16px 20px;min-width:0}
+.compare-pair section+section{border-left:1px solid var(--rule)}
+.compare-line{min-height:32px}
+.compare-line label{font-size:15px;font-weight:600;margin-right:auto}
+.compare-line button{padding:6px 9px}
+#compare-dialog label:has(input){display:flex;align-items:center;gap:6px;cursor:pointer}
+#compare-dialog input[type=checkbox]{flex-shrink:0;margin:0}
+.compare-note:not(:empty){margin-top:8px}
+#compare-dialog textarea,#compare-dialog pre{
+  display:block;background:var(--editor);color:var(--ink);border:1px solid var(--rule);
+  border-radius:var(--r);width:100%;padding:12px;margin:10px 0 14px;font:13px/1.6 var(--mono);
+  tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere
+}
+#compare-dialog textarea{height:clamp(140px,23vh,260px);resize:vertical}
+#compare-dialog textarea::placeholder{color:var(--ink-faint);opacity:1}
+#compare-dialog textarea[readonly]{background:var(--bg)}
+#compare-dialog mark{background:var(--accent-fill);color:#14202a;font-weight:700}
+#compare-dialog :focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+#compare-return{margin-bottom:12px}
+#compare-results details{border:1px solid var(--rule);margin-top:8px;border-radius:var(--r)}
+#compare-results summary{background:var(--toolbar);font:600 13px/1.5 var(--mono);padding:9px 12px;cursor:pointer}
+#compare-results p{padding:0 12px}
+#compare-results button{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px 15px;text-align:left;
+  cursor:pointer;color:var(--ink);background:var(--panel);width:100%;padding:10px 12px;
+  border:0;border-top:1px solid var(--rule);font:600 13px/1.5 var(--mono)
+}
+#compare-results button:hover,#compare-results summary:hover{background:var(--hover)}
+#compare-results button span{font:600 12px/1.5 var(--sans)}
+#compare-results button span:first-child{min-width:82px}
+#compare-results button span:last-child{margin-left:auto;color:var(--steel)}
+.compare-added{color:var(--jade)}
+.compare-removed{color:var(--coral)}
+.compare-gap{color:var(--marigold)}
+#compare-results>.compare-gap{margin-top:8px;padding:10px 12px;background:var(--chosen);border-left:3px solid currentColor}
+@media(max-width:760px){
+  .compare-pair{grid-template-columns:minmax(0,1fr)}
+  .compare-pair section,.compare-bar,.compare-body{padding:12px}
+  .compare-pair section+section{border-left:0;border-top:1px solid var(--rule)}
+  #compare-dialog textarea{height:125px}
+}
 .impact-actions,.impact-modes,#impact-dialog header,#impact-sources li{
   display:flex;align-items:center;gap:8px;flex-wrap:wrap
 }
