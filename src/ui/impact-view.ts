@@ -1,0 +1,242 @@
+/* Inputs live only in this page. Every file, including duplicate names,
+   has its own ID. Neither SQL attachments nor proposals enter the ERD model. */
+interface ImpactAttachment extends ImpactSource {
+  file: File;
+  state: 'Reading' | 'Failed' | 'Ready';
+}
+
+function createImpactView(){
+  function get(id: string): HTMLElement {return document.getElementById('impact-'+id) as HTMLElement;}
+  var dialog=get('dialog') as HTMLDialogElement;
+  var editor=get('sql') as HTMLTextAreaElement;
+  var files=get('files') as HTMLInputElement;
+  var dialect=get('dialect') as HTMLSelectElement;
+  var scope=get('scope') as HTMLSelectElement;
+  var run=get('run') as HTMLButtonElement;
+  var status=get('status'), output=get('results'), list=get('sources');
+  var evidence=get('evidence'), review=get('review');
+  var code=evidence.querySelector('pre') as HTMLElement;
+  var attachments: ImpactAttachment[]=[];
+  var nextId=1, revision=0, timer: number | undefined;
+  var target: {schema: SchemaResult; table: SchemaEntity; column: string} | null=null;
+  var drop=false;
+  var trigger: HTMLElement | null=null;
+  var scroll=0;
+
+  function add(parent: HTMLElement,tag: string,text: string): HTMLElement {
+    var el=document.createElement(tag);
+    el.textContent=text;
+    parent.appendChild(el);
+    return el;
+  }
+  function action(parent: HTMLElement,label: string,click: () => void): HTMLElement {
+    var button=add(parent,'button',label);
+    button.className='btn';
+    button.onclick=click;
+    return button;
+  }
+  function backToResults(): void {
+    evidence.hidden=true;
+    code.replaceChildren();
+    review.hidden=false;
+    if(trigger){
+      dialog.scrollTop=scroll;
+      trigger.focus({preventScroll:true});
+      trigger=null;
+    }
+  }
+  var lineStarts=new Map<number,number[]>();
+  function locationButton(parent: HTMLElement,source: ImpactSource,span: SourceSpan): void {
+    var starts=lineStarts.get(source.id);
+    if(!starts){
+      starts=[0];
+      var newline=/\r\n?|\n/g;
+      while(newline.exec(source.text)) starts.push(newline.lastIndex);
+      lineStarts.set(source.id,starts);
+    }
+    var low=0, high=starts.length;
+    while(low+1<high){
+      var mid=Math.floor((low+high)/2);
+      if(starts[mid]<=span.start) low=mid;
+      else high=mid;
+    }
+    var location='Line '+(low+1)+', column '+(span.start-starts[low]+1);
+    var button=action(parent,location,function(){
+      trigger=button;
+      scroll=dialog.scrollTop;
+      review.hidden=true;
+      evidence.hidden=false;
+      get('location').textContent=sourceLabel(source)+' · '+location;
+      code.replaceChildren(source.text.slice(0,span.start));
+      var mark=add(code,'mark',source.text.slice(span.start,span.end));
+      code.append(source.text.slice(span.end));
+      dialog.scrollTop=0;
+      get('return').focus();
+      mark.scrollIntoView({block:'center',inline:'nearest'});
+    });
+    button.setAttribute('aria-label','Show evidence in '+sourceLabel(source)+', '+location);
+  }
+  function sources(): ImpactSource[] {
+    var current: ImpactSource[]=attachments.filter(function(f){return f.state==='Ready';});
+    if(editor.value.trim()) current.unshift({id:0,name:'Pasted SQL',text:editor.value});
+    return current;
+  }
+  function sourceLabel(source: ImpactSource): string {
+    return source.id?'#'+source.id+' '+source.name:source.name;
+  }
+  function inventory(result?: ImpactResult): void {
+    list.replaceChildren();
+    function item(source: ImpactSource,state: string): HTMLElement {
+      var row=add(list,'li','');
+      var checked=result?.coverage.find(function(c){return c.sourceId===source.id;});
+      add(row,'span',sourceLabel(source)+' · '+(checked?.status||state));
+      return row;
+    }
+    if(editor.value.trim()) item({id:0,name:'Pasted SQL',text:editor.value},'Ready');
+    attachments.forEach(function(file){
+      var row=item(file,file.state);
+      if(file.state==='Failed') action(row,'Retry',function(){read(file);});
+      var remove=action(row,'Remove',function(){
+        attachments=attachments.filter(function(f){return f!==file;});
+        reset();
+        get('import').focus();
+      });
+      remove.setAttribute('aria-label','Remove '+sourceLabel(file));
+    });
+  }
+  function finish(): void {
+    window.clearTimeout(timer);
+    timer=undefined;
+    run.disabled=false;
+    get('cancel').hidden=true;
+    output.removeAttribute('aria-busy');
+  }
+  function reset(message?: string): void {
+    revision++;
+    finish();
+    trigger=null;
+    backToResults();
+    output.replaceChildren();
+    lineStarts.clear();
+    inventory();
+    var pending=attachments.some(function(f){return f.state==='Reading';});
+    var empty=!editor.value.trim()&&!attachments.length;
+    var reason=dialect.value!=='tsql'?'Only T-SQL projections are supported. Other dialects remain unassessed.':
+      scope.value!=='current'?'Confirm that the SQL uses the same database as the DDL before binding names.':
+      pending?'Reading local files…':empty?'No consumer SQL supplied. Paste a SELECT or add SQL files.':
+      !sources().length?'No readable SQL files. Retry or remove failed inputs.':'';
+    run.disabled=!!reason;
+    status.textContent=reason||message||'Ready to check the supplied SQL.';
+  }
+  async function read(file: ImpactAttachment): Promise<void> {
+    file.state='Reading';
+    reset();
+    try{
+      file.text=await file.file.text();
+      file.state='Ready';
+    }catch{
+      file.state='Failed';
+    }
+    if(attachments.includes(file)) reset();
+  }
+  function render(result: ImpactResult,inputs: ImpactSource[]): void {
+    finish();
+    inventory(result);
+    if(result.blocked){status.textContent=result.blocked;return;}
+    var byId=new Map(inputs.map(function(s): [number,ImpactSource]{return [s.id,s];}));
+    var failed=attachments.filter(function(f){return f.state==='Failed';});
+    var total=result.findings.reduce(function(n,f){return n+f.references.length;},0);
+    var count=result.findings.length;
+    var gaps=result.gaps.length+failed.length;
+    status.textContent=(count?count+' direct statement'+(count===1?'':'s')+' · '+total+' reference'+(total===1?'':'s'):
+      'No established consumers in the supplied inputs')+' · '+gaps+' unknown'+(gaps===1?'':'s');
+    if(gaps) add(output,'p','Coverage is incomplete. Unchecked SQL may contain other uses.');
+    result.findings.forEach(function(finding){
+      var source=byId.get(finding.sourceId)!;
+      var card=add(output,'article','');
+      add(card,'strong',sourceLabel(source));
+      var lost=finding.effect==='lost';
+      card.className=lost?'impact-loss':'impact-use';
+      add(card,'p',lost?'Error · This SELECT uses the declared column. After the drop, the unchanged reference would no longer resolve.':
+        'Exact use · This SELECT projects the declared column.');
+      finding.references.forEach(function(span){locationButton(card,source,span);});
+    });
+    if(gaps) add(output,'h3','Unknown dependencies');
+    failed.forEach(function(f){add(output,'p',sourceLabel(f)+' could not be read.');});
+    result.gaps.forEach(function(gap){
+      var source=byId.get(gap.sourceId)!;
+      var card=add(output,'article','');
+      add(card,'strong',sourceLabel(source));
+      add(card,'p',gap.reason);
+      if(gap.span.end>gap.span.start) locationButton(card,source,gap.span);
+    });
+  }
+  function check(): void {
+    reset();
+    if(run.disabled||!target) return;
+    var inputs=sources();
+    var search=analyseImpact(target.schema,target.table.id,target.column,inputs,drop);
+    var job=revision;
+    run.disabled=true;
+    get('cancel').hidden=false;
+    output.setAttribute('aria-busy','true');
+    status.textContent='Checking direct references…';
+    function advance(): void {
+      if(job!==revision||!dialog.open) return;
+      var step=search.next();
+      if(step.done){render(step.value,inputs);return;}
+      timer=window.setTimeout(advance,0);
+    }
+    timer=window.setTimeout(advance,0);
+  }
+  function mode(proposal: boolean): void {
+    drop=proposal;
+    get('uses').setAttribute('aria-pressed',String(!drop));
+    get('drop').setAttribute('aria-pressed',String(drop));
+    if(output.children.length||timer!==undefined) check();
+    else reset();
+  }
+  function invalidate(): void {
+    target=null;
+    if(dialog.open) dialog.close();
+    reset();
+  }
+  get('back').onclick=invalidate;
+  get('return').onclick=backToResults;
+  dialog.oncancel=function(event){
+    if(!evidence.hidden){event.preventDefault();backToResults();}
+    else invalidate();
+  };
+  dialog.onkeydown=function(event){event.stopPropagation();};
+  get('uses').onclick=function(){mode(false);};
+  get('drop').onclick=function(){mode(true);};
+  run.onclick=check;
+  get('cancel').onclick=function(){reset('Check cancelled. No results retained.');run.focus();};
+  editor.oninput=function(){reset();};
+  dialect.onchange=scope.onchange=function(){reset();};
+  get('import').onclick=function(){files.click();};
+  files.onchange=function(){
+    Array.from(files.files||[]).forEach(function(file){
+      var attachment: ImpactAttachment={id:nextId++,file:file,name:file.name,text:'',state:'Reading'};
+      attachments.push(attachment);
+      read(attachment);
+    });
+    files.value='';
+  };
+  get('clear').onclick=function(){
+    editor.value='';
+    attachments=[];
+    reset();
+    editor.focus();
+  };
+  return {
+    invalidate:invalidate,
+    open:function(schema: SchemaResult,table: SchemaEntity,column: string){
+      target={schema:schema,table:table,column:column};
+      get('target').textContent=table.name+'.'+column;
+      mode(false);
+      dialog.showModal();
+      dialog.scrollTop=0;
+    }
+  };
+}
