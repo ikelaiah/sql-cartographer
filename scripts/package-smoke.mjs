@@ -39,7 +39,8 @@ try {
   const required = ["index.html", "erd.html", "styles.css", "README.txt",
     "dist/src/app.js", "dist/src/schema.js", "dist/src/erd.js",
     "dist/src/analysis/join-review.js", "dist/src/analysis/join-example.js", "dist/src/ui/join-example-view.js",
-    "dist/src/analysis/uses.js", "dist/src/analysis/impact.js", "dist/src/ui/impact-view.js",
+    "dist/src/analysis/uses.js", "dist/src/analysis/impact-graph.js", "dist/src/analysis/impact.js",
+    "dist/src/report.js", "dist/src/ui/impact-view.js",
     "dist/src/analysis/confidence.js", "dist/src/ui/large-input.js",
     "dist/src/ui/splitter.js", "dist/src/ui/erd-page.js",
     "vendor/mermaid/mermaid.min.js"];

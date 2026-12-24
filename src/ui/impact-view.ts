@@ -10,6 +10,7 @@ function createImpactView(){
   var dialog=get('dialog') as HTMLDialogElement;
   var editor=get('sql') as HTMLTextAreaElement;
   var files=get('files') as HTMLInputElement;
+  var reports=get('reports') as HTMLInputElement;
   var dialect=get('dialect') as HTMLSelectElement;
   var scope=get('scope') as HTMLSelectElement;
   var subject=get('subject') as HTMLSelectElement;
@@ -52,14 +53,14 @@ function createImpactView(){
       trigger=null;
     }
   }
-  var lineStarts=new Map<number,number[]>();
+  var lineStarts=new Map<ImpactSource,number[]>();
   function locationButton(parent: HTMLElement,source: ImpactSource,span: SourceSpan,role=''): void {
-    var starts=lineStarts.get(source.id);
+    var starts=lineStarts.get(source);
     if(!starts){
       starts=[0];
       var newline=/\r\n?|\n/g;
       while(newline.exec(source.text)) starts.push(newline.lastIndex);
-      lineStarts.set(source.id,starts);
+      lineStarts.set(source,starts);
     }
     var low=0, high=starts.length;
     while(low+1<high){
@@ -109,6 +110,20 @@ function createImpactView(){
         get('import').focus();
       });
       remove.setAttribute('aria-label','Remove '+sourceLabel(file));
+      if(file.reportScope){
+        var label=add(row,'label','');
+        var box=document.createElement('input');
+        box.type='checkbox';
+        box.id='impact-same-'+file.id;
+        box.checked=file.reportScope==='same';
+        box.setAttribute('aria-label',sourceLabel(file)+' uses the same database as the DDL');
+        label.append(box,' Same database as the DDL');
+        box.onchange=function(){
+          file.reportScope=box.checked?'same':'unconfirmed';
+          reset();
+          document.getElementById(box.id)?.focus();
+        };
+      }
     });
   }
   function finish(): void {
@@ -125,6 +140,7 @@ function createImpactView(){
     trigger=null;
     backToResults();
     output.replaceChildren();
+    output.parentElement!.scrollTop=0;
     lineStarts.clear();
     inventory();
     var pending=attachments.some(function(f){return f.state==='Reading';});
@@ -133,10 +149,10 @@ function createImpactView(){
     var reason=dialect.value!=='tsql'?'Only T-SQL is supported. Other dialects remain unassessed.':
       scope.value!=='current'?'Confirm that the SQL uses the same database as the DDL before binding names.':
       pending||readingCatalogue?'Reading local files…':catalogueError?catalogueError:
-      !constraints&&empty?'No consumer SQL supplied. Paste SQL or add SQL files.':
-      !constraints&&!sources().length?'No readable SQL files. Retry or remove failed inputs.':'';
+      !constraints&&empty?'No consumer SQL supplied. Paste SQL or add SQL or RDL files.':
+      !constraints&&!sources().length?'No readable files. Retry or remove failed inputs.':'';
     run.disabled=!!reason;
-    status.textContent=reason||message||(empty?'No consumer SQL supplied. You can check declared foreign keys.':'Ready to check the supplied SQL.');
+    status.textContent=reason||message||(empty?'No consumer SQL supplied. You can check declared foreign keys.':'Ready to check the supplied inputs.');
   }
   async function read(file: ImpactAttachment): Promise<void> {
     file.state='Reading';
@@ -156,23 +172,80 @@ function createImpactView(){
     reviewed=true;
     var byId=new Map(inputs.map(function(s): [number,ImpactSource]{return [s.id,s];}));
     var failed=attachments.filter(function(f){return f.state==='Failed';});
-    var statements=result.findings.filter(function(f){return !f.constraint;});
-    var constraints=result.findings.length-statements.length;
+    var statements=result.findings.filter(function(f){return f.distance===1;});
+    var downstream=result.findings.filter(function(f){return f.effect==='exposure';});
+    var constraints=result.findings.filter(function(f){return !!f.constraint;}).length;
     var total=statements.reduce(function(n,f){return n+f.references.length;},0);
     var count=statements.length;
     var gaps=result.gaps.length+failed.length;
-    status.textContent=(count||constraints?count+' direct statement'+(count===1?'':'s')+' · '+total+' reference'+(total===1?'':'s'):
+    var named=statements.some(function(f){return !!f.name;});
+    status.textContent=(count||constraints?count+(named?' direct consumer':' direct statement')+(count===1?'':'s')+' · '+total+' reference'+(total===1?'':'s'):
       'No established consumers in the supplied inputs')+(constraints?' · '+constraints+' foreign key'+(constraints===1?'':'s'):'')+
-      ' · '+gaps+' unknown'+(gaps===1?'':'s');
-    if(!count&&!inputs.some(function(s){return s.id>=0;})) add(output,'p','DDL only. No consumer SQL checked.');
+      (downstream.length?' · '+downstream.length+' downstream':'')+' · '+gaps+' unknown'+(gaps===1?'':'s');
+    if(!inputs.some(function(s){return s.id>=0;})) add(output,'p','DDL only. No separate consumer files checked.');
     if(gaps) add(output,'p','Coverage is incomplete. Unchecked SQL may contain other uses.');
+    var commands=new Map<ImpactCommand,ImpactSource>();
+    function locations(parent: HTMLElement,item: ImpactFinding | ImpactGap,refs: ImpactReference[]): void {
+      var raw=byId.get(item.sourceId)!;
+      var source=raw;
+      if(item.command){
+        var command=item.command;
+        if(!commands.has(command)) commands.set(command,{id:raw.id,
+          name:raw.name+' · '+command.name+' · decoded SQL',text:command.text});
+        source=commands.get(command)!;
+      }
+      for(const ref of refs){
+        locationButton(parent,source,ref,ref.role+(ref.mapped&&ref.column?' · '+ref.column:''));
+        if(ref.output&&ref.mapped) locationButton(parent,source,ref.output,'Output · '+ref.output.name);
+      }
+      if(item.command) locationButton(parent,raw,item.command.xml,'Command XML');
+    }
+    function title(f: ImpactFinding): string {
+      return f.constraint||f.name||sourceLabel(byId.get(f.sourceId)!);
+    }
+    function sourceInfo(f: ImpactFinding): string {
+      var kind=f.kind==='procedure'?'Procedure · ':f.kind==='view'?'View · ':'';
+      return kind+sourceLabel(byId.get(f.sourceId)!);
+    }
+    function paths(card: HTMLElement,finding: ImpactFinding): void {
+      for(const [i,link] of (finding.parents||[]).entries()){
+        const path=add(card,'details','') as HTMLDetailsElement;
+        path.className='impact-path';
+        var parent=result.findings[link.index];
+        var label=parent.distance!>=finding.distance!?'Also reached':i?'Alternate path':'Trace path';
+        add(path,'summary',label+' via '+title(parent));
+        // Materialize only the requested path. Follow the first (shortest)
+        // predecessor until a direct consumer, even for a cycle back edge.
+        path.ontoggle=function(){
+          if(!path.open||path.querySelector('ol')) return;
+          var hops=[{item:finding,refs:link.references}];
+          var cursor=result.findings[link.index];
+          while(true){
+            hops.push({item:cursor,refs:cursor.references});
+            if(cursor.distance===1) break;
+            cursor=result.findings[cursor.parents![0].index];
+          }
+          var steps=add(path,'ol','');
+          for(const hop of hops.reverse()){
+            var row=add(steps,'li','');
+            add(row,'strong',title(hop.item));
+            if(hop.item.name) add(row,'div',sourceInfo(hop.item)).className='impact-source';
+            locations(row,hop.item,hop.refs);
+          }
+        };
+      }
+    }
     function findingCard(finding: ImpactFinding): void {
-      var source=byId.get(finding.sourceId)!;
       var card=add(output,'article','');
-      add(card,'strong',finding.constraint||sourceLabel(source));
-      card.className=finding.effect==='lost'?'impact-loss':finding.effect==='use'?'impact-use':'impact-warning';
+      add(card,'strong',title(finding));
+      if(finding.name) add(card,'div',sourceInfo(finding)).className='impact-source';
+      card.className=finding.effect==='exposure'?'impact-downstream':finding.effect==='lost'?'impact-loss':finding.effect==='use'?'impact-use':'impact-warning';
       var positional=finding.references.some(function(r){return r.role==='Positional insert';});
-      var reason=finding.effect==='constraint'?'Review the declared key pair before dropping this target. No cascade is assumed.':
+      var reason=finding.effect==='exposure'?
+        finding.kind==='report'?'Contains a dependent dataset. No report field failure is established.':
+        drop?'Availability risk · Depends on an affected definition. Its own binding may remain valid.':
+          'Depends on a supplied definition that uses the target.':
+        finding.effect==='constraint'?'Review the declared key pair before dropping this target. No cascade is assumed.':
         finding.effect==='shape'?positional?'Shape risk · INSERT omits its column list. Value positions may change.':
           'Shape risk · A wildcard may return different columns after the drop.':
         finding.effect==='lost'?'Error · The unchanged statement would lose this binding after the proposed drop.':
@@ -181,9 +254,15 @@ function createImpactView(){
       var evidence=new Set<string>();
       finding.references.forEach(function(r){if(r.evidence) evidence.add(r.evidence);});
       evidence.forEach(function(text){add(card,'p',text).className='impact-proof';});
-      finding.references.forEach(function(r){locationButton(card,source,r,r.role);});
+      locations(card,finding,finding.references);
+      paths(card,finding);
     }
+    if(statements.length) add(output,'h3','Direct · '+statements.length);
     statements.forEach(findingCard);
+    if(downstream.length){
+      add(output,'h3','Downstream · '+downstream.length);
+      downstream.forEach(findingCard);
+    }
     if(constraints){
       add(output,'h3','Declared foreign keys');
       result.findings.filter(function(f){return f.constraint;}).forEach(findingCard);
@@ -195,7 +274,8 @@ function createImpactView(){
       var card=add(output,'article','');
       add(card,'strong',sourceLabel(source));
       add(card,'p',gap.reason);
-      if(gap.span.end>gap.span.start) locationButton(card,source,gap.span);
+      if(gap.command) locations(card,gap,[{...gap.span,role:'Command'}]);
+      else if(gap.span.end>gap.span.start) locationButton(card,source,gap.span);
     });
   }
   function check(): void {
@@ -286,14 +366,18 @@ function createImpactView(){
   };
   dialect.onchange=scope.onchange=function(){reset();};
   get('import').onclick=function(){files.click();};
-  files.onchange=function(){
-    Array.from(files.files||[]).forEach(function(file){
+  get('add-report').onclick=function(){reports.click();};
+  function attach(input: HTMLInputElement): void {
+    Array.from(input.files||[]).forEach(function(file){
       var attachment: ImpactAttachment={id:nextId++,file:file,name:file.name,text:'',state:'Reading'};
+      if(input===reports) attachment.reportScope='unconfirmed';
       attachments.push(attachment);
       read(attachment);
     });
-    files.value='';
-  };
+    input.value='';
+  }
+  files.onchange=function(){attach(files);};
+  reports.onchange=function(){attach(reports);};
   get('clear').onclick=function(){
     editor.value='';
     attachments=[];
@@ -309,6 +393,7 @@ function createImpactView(){
       mode(false);
       dialog.showModal();
       dialog.scrollTop=0;
+      editor.parentElement!.scrollTop=0;
     }
   };
 }

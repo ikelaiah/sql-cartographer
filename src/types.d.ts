@@ -889,6 +889,7 @@ interface ReportDataSource {
    reference, so it cannot be linked to any SQL analysis). `analysis` holds the
    SQL analysis of an embedded dataset's command text. */
 interface ReportDataset {
+  commandType?: string | null;
   name: string;
   source: ReportDatasetSource;
   dataSourceName?: string | null;
@@ -906,6 +907,7 @@ interface ReportDefinition {
   xmlSpan: SourceSpan | null;
 }
 
+declare function parseReport(text: string,analyseCommands?: boolean): ReportParseResult;
 interface ReportParseResult {
   reports: ReportDefinition[];
   datasets: ReportDataset[];

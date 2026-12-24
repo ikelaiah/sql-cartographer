@@ -55,7 +55,6 @@ function impactConstraints(schema, target, column, drop, result) {
 /* A null column denotes a whole-table investigation. A table read alone
    cannot establish a column use. Shape risks survive as separate evidence. */
 function* analyseImpact(schema, entityId, columnName, sources, drop, cat) {
-    var _a;
     var result = { findings: [], gaps: [], coverage: [] };
     var tables = new Map();
     for (const entity of schema.entities) {
@@ -85,63 +84,10 @@ function* analyseImpact(schema, entityId, columnName, sources, drop, cat) {
         return result;
     }
     impactConstraints(schema, target, columnName, drop, result);
-    var count = 0;
-    for (const source of sources) {
-        var before = result.gaps.length;
-        var bound = 0;
-        var tokens = tokenize(source.text);
-        var diagnostic = (_a = tokens.diagnostics) === null || _a === void 0 ? void 0 : _a[0];
-        if (diagnostic || !tokens.length) {
-            result.gaps.push({ sourceId: source.id, span: (diagnostic === null || diagnostic === void 0 ? void 0 : diagnostic.span) || { start: 0, end: source.text.length },
-                reason: (diagnostic === null || diagnostic === void 0 ? void 0 : diagnostic.message) || 'No statement found.' });
-        }
-        else {
-            for (const statement of impactStatements(tokens)) {
-                if (++count % IMPACT_BATCH_SIZE === 0)
-                    yield count;
-                var span = impactSpan(statement);
-                if (statement.some(function (t) { return /^(USE|CREATE|ALTER|BEGIN|DECLARE|IF|WHILE)$/.test(t.u); })) {
-                    result.gaps.push({ sourceId: source.id, span: { start: span.start, end: source.text.length },
-                        reason: 'The remaining SQL may change scope or contain an unsupported module.' });
-                    break;
-                }
-                var analysis = bindImpactStatement(statement, tables, cat);
-                if (typeof analysis === 'string') {
-                    result.gaps.push({ sourceId: source.id, span: span, reason: analysis });
-                    continue;
-                }
-                for (const gap of analysis.gaps)
-                    result.gaps.push(Object.assign({ sourceId: source.id }, gap));
-                if (!analysis.gaps.length)
-                    bound++;
-                var refs = [];
-                var named = false;
-                for (const use of analysis.uses) {
-                    if (use.table !== target)
-                        continue;
-                    var shape = use.role === 'Wildcard' || use.role === 'Positional insert';
-                    if (columnName !== null && use.column !== columnName && !shape)
-                        continue;
-                    if (!shape)
-                        named = true;
-                    // Uses are in source order. A star can cover both sides of a self-join.
-                    var previous = refs[refs.length - 1];
-                    if (previous && previous.start === use.start && previous.end === use.end)
-                        continue;
-                    refs.push({ start: use.start, end: use.end, role: use.role, column: use.column, evidence: use.evidence });
-                }
-                if (refs.length)
-                    result.findings.push({ sourceId: source.id, statement: span,
-                        references: refs, effect: !named ? 'shape' : drop ? 'lost' : 'use' });
-            }
-            if (!bound && result.gaps.length === before) {
-                result.gaps.push({ sourceId: source.id, span: { start: 0, end: source.text.length }, reason: 'No statement found.' });
-            }
-        }
-        result.coverage.push({ sourceId: source.id, status: result.gaps.length === before ? 'Checked' : bound ? 'Partial' : 'Unresolved' });
-        if (sources.length > 1)
-            yield count;
+    if (schema.entities.some(function (e) { return e.kind === 'view'; })) {
+        sources = sources.concat({ id: IMPACT_DDL_ID, name: 'Schema DDL', text: schema.text });
     }
+    yield* impactConsumers(sources, tables, target, columnName, drop, result, cat);
     return result;
 }
 //# sourceMappingURL=impact.js.map

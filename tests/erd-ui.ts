@@ -682,6 +682,59 @@
       check.click();
       await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
       record('detached synonym reverts to unknown',!d.querySelector('.impact-loss')&&get('impact-status').textContent.includes('1 unknown'));
+      get('impact-clear').click();
+      pasteConsumer('SELECT Amount FROM dbo.vFees; SELECT Fee FROM archive.Student; EXEC(@sql);');
+      var sqlFiles=new body.DataTransfer(), reports=new body.DataTransfer();
+      sqlFiles.items.add(new body.File(['CREATE VIEW dbo.vFees AS SELECT Fee AS Amount FROM dbo.Student;'],'fees.sql'));
+      sqlFiles.items.add(new body.File(['CREATE PROC dbo.SetFee AS BEGIN UPDATE dbo.Student SET Fee=1; END;'],'update.sql'));
+      var commandXml='<CommandText>  SELECT Amount FROM dbo.vFees WHERE Amount &gt; 1 </CommandText>';
+      var reportText='<Report Name="Fees"><DataSources><DataSource Name="School"><ConnectionProperties>'+
+        '<DataProvider>SQL</DataProvider></ConnectionProperties></DataSource></DataSources>'+
+        '<DataSets><DataSet Name="FeeList"><Query><DataSourceName>School</DataSourceName>'+
+        commandXml+'</Query></DataSet></DataSets></Report>';
+      reports.items.add(new body.File([reportText],'fees.rdl'));
+      get('impact-files').files=sqlFiles.files;
+      get('impact-files').dispatchEvent(new Event('change'));
+      get('impact-reports').files=reports.files;
+      get('impact-reports').dispatchEvent(new Event('change'));
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('RDL scope must be confirmed separately',get('impact-results').textContent.includes('Confirm that this report')&&
+        d.querySelectorAll('.impact-downstream').length===1);
+      d.querySelector<HTMLInputElement>('#impact-sources input').click();
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      var findings=get('impact-results');
+      record('school drop groups two direct consumers, three downstream and one unknown',
+        findings.querySelectorAll('.impact-loss').length===2&&findings.querySelectorAll('.impact-downstream').length===3&&
+        get('impact-status').textContent.includes('3 downstream · 1 unknown')&&findings.textContent.includes('Fees report'),
+        get('impact-status').textContent);
+      var trace=d.querySelectorAll<HTMLDetailsElement>('.impact-downstream .impact-path')[2];
+      trace.open=true;
+      await until(function(){return !!trace.querySelector('ol');},POLL_TIMEOUT_MS);
+      var hops=trace.querySelectorAll('li');
+      record('report trace links view, dataset and owner in order',hops.length===3&&
+        hops[0].textContent.includes('Output · Amount')&&hops[1].textContent.includes('FeeList')&&
+        hops[2].textContent.includes('Contains dataset'),trace.textContent);
+      var datasetLinks=hops[1].querySelectorAll('button');
+      datasetLinks[0].click();
+      record('decoded command opens with exact column highlight',
+        d.querySelector('#impact-evidence mark').textContent==='Amount'&&
+        d.querySelector('#impact-evidence pre').textContent==='SELECT Amount FROM dbo.vFees WHERE Amount > 1');
+      get('impact-return').click();
+      datasetLinks[datasetLinks.length-1].click();
+      record('XML opens separately at its command container',d.querySelector('#impact-evidence mark').textContent===commandXml&&
+        d.querySelector('#impact-evidence pre').textContent===reportText);
+      get('impact-return').click();
+      record('return keeps the expanded path and restores focus',trace.open&&d.activeElement===datasetLinks[datasetLinks.length-1]);
+      get('impact-sources').querySelector('button').click();
+      record('removing the view invalidates every path immediately',!findings.children.length);
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('the missing producer cannot leave a report path',!findings.querySelector('.impact-downstream')&&
+        findings.querySelectorAll('.impact-loss').length===1&&get('impact-status').textContent.includes('3 unknowns'));
+      get('impact-clear').click();
       get('impact-back').click();
       get('btn-erd-query').click();
       record('impact leaves builder picks and SQL intact',sql()===beforeImpact&&sql().includes('Fee'),sql());

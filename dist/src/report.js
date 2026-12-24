@@ -15,7 +15,7 @@
                   cannot be linked to any SQL analysis (reported with a
                   region- or document-scoped diagnostic).
 
-   XML source locations are preserved as byte spans over the raw report text
+   XML source locations are preserved as UTF-16 spans over the raw report text
    wherever the element tags can be located deterministically (report, data
    source, dataset, and command-text regions). Parser uncertainty is scoped:
    a malformed document or a missing <Report> is a document-scoped diagnostic
@@ -84,7 +84,9 @@ function rdlOpenTags(text, local) {
     var re = new RegExp('<((?:[\\w.-]+:)?' + local + ')([\\s>\\/])', 'g');
     var out = [];
     var m;
-    while ((m = re.exec(text)) !== null) {
+    // Keep offsets intact and ignore tag-like text in comments, CDATA and PIs.
+    var markup = text.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, function (s) { return ' '.repeat(s.length); });
+    while ((m = re.exec(markup)) !== null) {
         var start = m.index;
         var openEnd = rdlOpenTagEnd(text, start);
         if (openEnd < 0)
@@ -94,10 +96,16 @@ function rdlOpenTags(text, local) {
         var selfClosing = /\/\s*$/.test(openText.slice(0, openEnd - start - 1));
         var end = openEnd;
         if (!selfClosing) {
-            var close = text.indexOf('</' + local, openEnd);
-            var closeEnd = close < 0 ? -1 : text.indexOf('>', close) + 1;
-            if (closeEnd > 0)
-                end = closeEnd;
+            var closing = '</' + m[1];
+            var close = markup.indexOf(closing, openEnd);
+            while (close >= 0 && !/[\s>]/.test(markup[close + closing.length])) {
+                close = markup.indexOf(closing, close + closing.length);
+            }
+            if (close < 0)
+                continue;
+            end = markup.indexOf('>', close) + 1;
+            if (end <= openEnd)
+                continue;
         }
         out.push({ start: start, end: end, attrText: attrText, openEnd: openEnd, selfClosing: selfClosing });
     }
@@ -123,13 +131,10 @@ function rdlSpanForName(spans, name, index) {
 function rdlInnerSpan(text, outer, local) {
     if (!outer)
         return null;
-    var all = rdlOpenTags(text, local).filter(function (s) {
-        return s.start >= outer.start && s.end <= outer.end;
-    });
-    if (!all.length)
+    var all = rdlOpenTags(text.slice(outer.start, outer.end), local);
+    if (all.length !== 1)
         return null;
-    var s = all[0];
-    return { start: s.start, end: s.end };
+    return { start: outer.start + all[0].start, end: outer.start + all[0].end };
 }
 /* Determine the SQL command text inside a dataset's <Query>. Returns the
    decoded text and its span (the <CommandText> element). */
@@ -141,11 +146,9 @@ function rdlDatasetCommand(text, dsEl, outer) {
     var dataSourceName = query ? rdlText(query, 'DataSourceName') : null;
     return { sql: sql, sqlSpan: sqlSpan, dataSourceName: dataSourceName };
 }
-/* Parse a report definition (RDL/XML text) into a ReportParseResult. Every
-   embedded dataset's command text is run through the existing SQL analysis so
-   each dataset links to its analysis; shared and unresolved datasets stay
-   explicit. Returns diagnostics with correct region/document scope. */
-function parseReport(text) {
+/* By default Flowchart analyses each embedded command. Pass false for a
+   single report with source locations only, to bind commands in ERD scope. */
+function parseReport(text, analyseCommands = true) {
     var src = String(text == null ? '' : text);
     var diagnostics = [];
     var reports = [];
@@ -178,7 +181,7 @@ function parseReport(text) {
             reportCount: 0, datasetCount: 0, embeddedCount: 0, sharedCount: 0, unresolvedCount: 0 };
     }
     var reportEls = rdlLocal(doc, 'Report');
-    if (!reportEls.length) {
+    if (!reportEls.length || (!analyseCommands && (reportEls.length !== 1 || reportEls[0] !== doc.documentElement))) {
         diagnostics.push({ severity: 'warning', code: 'report_not_report',
             message: 'The XML is well formed but contains no <Report> root element, so it is not an SSRS report definition.',
             span: null, scope: 'document' });
@@ -195,14 +198,17 @@ function parseReport(text) {
             var dsSpan = rdlSpanForName(dsSpans, dsName, i);
             var kind = rdlChild(dsEl, 'DataSourceReference')
                 ? 'shared' : 'embedded';
-            var provider = rdlText(dsEl, 'DataProvider');
+            var provider = rdlLocal(dsEl, 'DataProvider').length === 1 ? rdlText(dsEl, 'DataProvider') : null;
             dataSources.push({ name: dsName, kind: kind, provider: provider, xmlSpan: dsSpan });
         });
         var datasets = [];
         var setSpans = rdlOpenTags(src, 'DataSet');
         rdlLocal(reportEl, 'DataSet').forEach(function (dsEl, i) {
+            var _a;
             var dsName = dsEl.getAttribute('Name') || '';
-            var dsSpan = rdlSpanForName(setSpans, dsName, i);
+            // In a single report, document order remains unambiguous even when
+            // two datasets have identical names or encoded attribute values.
+            var dsSpan = rdlSpanForName(setSpans, analyseCommands ? dsName : null, i);
             var sharedRef = rdlText(dsEl, 'SharedDataSetReference');
             var cmd = rdlDatasetCommand(src, dsEl, dsSpan);
             var source;
@@ -214,22 +220,31 @@ function parseReport(text) {
                 source = 'unresolved';
             var ds = {
                 name: dsName, source: source,
-                dataSourceName: cmd.dataSourceName,
+                dataSourceName: cmd.dataSourceName, commandType: rdlText(rdlChild(dsEl, 'Query'), 'CommandType'),
                 sql: cmd.sql || null, sqlSpan: cmd.sqlSpan,
                 sharedReference: sharedRef || null, xmlSpan: dsSpan, analysis: null
             };
             if (source === 'embedded') {
                 embedded++;
-                try {
-                    ds.analysis = analyse(ds.sql, { dialect: 'auto', mode: 'auto', group: false, sources: true });
+                // The ERD has its own scoped binder and never opens the Flowchart workspace.
+                if (!analyseCommands) {
+                    var queries = rdlLocal(dsEl, 'Query');
+                    if (queries.length !== 1 || rdlLocal(queries[0], 'CommandText').length !== 1 ||
+                        rdlLocal(queries[0], 'DataSourceName').length !== 1 || rdlLocal(queries[0], 'CommandType').length > 1 ||
+                        ((_a = rdlChild(queries[0], 'CommandText')) === null || _a === void 0 ? void 0 : _a.children.length))
+                        ds.sqlSpan = null;
                 }
-                catch (e) {
-                    ds.analysis = null;
-                    diagnostics.push({ severity: 'warning', code: 'report_dataset_analysis_error',
-                        message: 'Dataset "' + dsName + '" command text could not be analysed: ' +
-                            (e instanceof Error ? e.message : String(e)),
-                        span: cmd.sqlSpan || dsSpan, scope: cmd.sqlSpan || dsSpan ? 'region' : 'document' });
-                }
+                else
+                    try {
+                        ds.analysis = analyse(ds.sql, { dialect: 'auto', mode: 'auto', group: false, sources: true });
+                    }
+                    catch (e) {
+                        ds.analysis = null;
+                        diagnostics.push({ severity: 'warning', code: 'report_dataset_analysis_error',
+                            message: 'Dataset "' + dsName + '" command text could not be analysed: ' +
+                                (e instanceof Error ? e.message : String(e)),
+                            span: cmd.sqlSpan || dsSpan, scope: cmd.sqlSpan || dsSpan ? 'region' : 'document' });
+                    }
             }
             else if (source === 'shared') {
                 shared++;

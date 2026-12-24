@@ -2,27 +2,39 @@
    own scope, including the two sides of a self join. */
 interface ImpactSource extends WorkspaceFile {
   id: number;
+  reportScope?: 'unconfirmed' | 'same';
 }
 
 type ImpactRole = 'Table read' | 'Projection' | 'Join' | 'Filter' | 'Grouping' |
   'Having' | 'Ordering' | 'Wildcard' | 'Update' | 'Assignment input' |
-  'Insert' | 'Positional insert' | 'Delete' | 'Local FK' | 'Referenced FK';
+  'Insert' | 'Positional insert' | 'Delete' | 'Local FK' | 'Referenced FK' | 'Call' | 'Contains dataset' | 'Command';
 
 interface ImpactReference extends SourceSpan {
   role: ImpactRole;
   column?: string;
   evidence?: string;
+  output?: SourceSpan & {name: string};
+  mapped?: boolean;
+}
+
+// Views expose only the columns declared by this investigation. DDL
+// entities satisfy this interface without modifying the diagram model.
+interface ImpactTable {
+  name: string;
+  schema: string | null;
+  kind: SchemaObjectKind;
+  columns: {name: string}[];
 }
 
 interface ImpactRelation {
-  table: SchemaEntity;
+  table: ImpactTable;
   name: string;
   alias?: string;
   evidence?: string;
 }
 
 interface ImpactUse extends ImpactReference {
-  table: SchemaEntity;
+  table: ImpactTable;
 }
 
 interface ImpactStatement {
@@ -52,7 +64,7 @@ function impactCatalogueName(raw: string): string | null {
   return parts.every(function(p){return p&&!p.includes('.');})?parts.join('.'):null;
 }
 
-function impactRelation(name: string,tables: Map<string,SchemaEntity>,cat?: Catalogue): ImpactRelation | string {
+function impactRelation(name: string,tables: Map<string,ImpactTable>,cat?: Catalogue): ImpactRelation | string {
   var table=tables.get(name);
   var conflict='Conflicting or inexact catalogue identity for '+name+'.';
   if(cat){
@@ -62,11 +74,12 @@ function impactRelation(name: string,tables: Map<string,SchemaEntity>,cat?: Cata
     if(candidate){
       var canonical=impactCatalogueName(candidate.name);
       if(!canonical||cat.conflicts[normalizeCatalogueName(canonical)]===1||
-         (candidate.kind!=='TABLE'&&candidate.kind!=='OTHER')) return conflict;
+         (candidate.kind!=='TABLE'&&candidate.kind!=='VIEW'&&candidate.kind!=='OTHER')) return conflict;
       var synonym=canonical!==name;
       if(synonym&&(table||!candidate.synonyms.some(function(s){return impactCatalogueName(s)===name;}))) return conflict;
       table=tables.get(canonical);
-      if(!table||!table.schema||canonical.split('.').length!==2) return conflict;
+      if(!table||!table.schema||canonical.split('.').length!==2||
+         candidate.kind!=='OTHER'&&candidate.kind!==table.kind.toUpperCase()) return conflict;
       return {table:table,name:name,evidence:synonym?'Catalogue synonym '+name+' → '+canonical:'Catalogue · '+canonical};
     }
   }
@@ -88,7 +101,29 @@ function impactItems(tokens: Token[]): Token[][] {
   return items;
 }
 
-function bindImpactStatement(tokens: Token[],tables: Map<string,SchemaEntity>,cat?: Catalogue): ImpactStatement | string {
+/* Identify a projected name before binding the FROM sources. Only a
+   simple column can carry an unchanged value into that output. */
+function impactProjection(item: Token[]){
+  var expr=item, alias: Token | undefined;
+  if(item.length>1){
+    var last=item[item.length-1], previous=item[item.length-2];
+    if(impactIdentifier(item[0])&&item[1].v==='='){
+      alias=item[0];
+      expr=item.slice(2);
+    } else if(impactIdentifier(last)&&(previous.u==='AS'||previous.v===')'||previous.type==='num'||
+              previous.type==='str'||previous.u==='NULL'||previous.v.startsWith('@')||impactIdentifier(previous))){
+      alias=last;
+      expr=item.slice(0,previous.u==='AS'?-2:-1);
+    }
+  }
+  var simple=expr.length%2===1&&expr.length<=5&&expr.every(function(t,i){
+    return i%2?t.v==='.':!!impactIdentifier(t);
+  });
+  var input=simple?expr[expr.length-1]:undefined;
+  return {expr:expr,alias:alias,input:input,output:alias||input};
+}
+
+function bindImpactStatement(tokens: Token[],tables: Map<string,ImpactTable>,cat?: Catalogue): ImpactStatement | string {
   var unsupported='Unsupported statement or scope. Use direct T-SQL reads or named writes on declared tables.';
   var result: ImpactStatement={uses:[],gaps:[]};
   var sources: ImpactRelation[]=[];
@@ -115,6 +150,7 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,SchemaEntity>,ca
     }
     var relation=impactRelation(name,tables,cat);
     if(typeof relation==='string') return relation;
+    if(relation.table.kind==='view'&&role!=='Table read') return 'Writes through views need independent review.';
     use(relation,impactSpan(tokens.slice(start,i)),role);
     if(role==='Table read'){
       var explicit=take('AS');
@@ -164,18 +200,10 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,SchemaEntity>,ca
       gap(impactSpan(expr),'ORDER BY position depends on the projection order.');
       return;
     }
-    if(role==='Projection'&&expr.length>1){
-      var assigned=impactIdentifier(expr[0]);
-      var last=impactIdentifier(expr[expr.length-1]);
-      var previous=expr[expr.length-2];
-      if(assigned&&expr[1].v==='='){
-        aliases.add(assigned);
-        expr=expr.slice(2);
-      } else if(last&&(previous.u==='AS'||previous.v===')'||previous.type==='num'||previous.type==='str'||
-                       previous.u==='NULL'||previous.v.startsWith('@')||impactIdentifier(previous))){
-        aliases.add(last);
-        expr=expr.slice(0,previous.u==='AS'?-2:-1);
-      }
+    if(role==='Projection'){
+      var projection=impactProjection(expr);
+      if(projection.alias) aliases.add(impactIdentifier(projection.alias)!);
+      expr=projection.expr;
     }
     for(var j=0;j<expr.length;j++){
       var t=expr[j];
@@ -219,6 +247,9 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,SchemaEntity>,ca
     return true;
   }
   if(tokens[0].u==='EXEC'||tokens[0].u==='EXECUTE') return 'EXEC may have a dynamic target. Its dependencies are unknown.';
+  if(tokens[0].u==='SELECT'&&tokens.some(function(t,j){return t.v==='.'&&tokens[j+2]?.v==='(';})){
+    return 'Qualified function calls require a verified signature.';
+  }
   if(tokens.slice(1).some(function(t){return /^(SELECT|INSERT|UPDATE|DELETE|MERGE|WITH|EXEC|EXECUTE)$/.test(t.u);})) return unsupported;
   if(take('SELECT')){
     if(!take('DISTINCT')) take('ALL');
@@ -288,9 +319,8 @@ function bindImpactStatement(tokens: Token[],tables: Map<string,SchemaEntity>,ca
   return result;
 }
 
-/* Only enter an explicit straight-line procedure body for direct writes.
-   Preserve file offsets and never propagate from one statement to another. */
-function* impactStatements(tokens: TokenList): Generator<Token[]> {
+/* Preserve absolute token positions across batch and statement boundaries. */
+function* impactBatches(tokens: TokenList): Generator<Token[]> {
   var batch=0;
   for(var i=0;i<=tokens.length;i++){
     var t=tokens[i];
@@ -298,21 +328,15 @@ function* impactStatements(tokens: TokenList): Generator<Token[]> {
     var body=tokens.slice(batch,i);
     batch=i+1;
     while(body.length&&body[body.length-1].v===';') body.pop();
-    if(!body.length) continue;
-    if(/^(CREATE|ALTER)$/.test(body[0].u)){
-      var begin=body.findIndex(function(word,j){return word.u==='BEGIN'&&body[j-1]?.u==='AS';});
-      if(!/^(PROC|PROCEDURE)$/.test(body[1]?.u)||begin<0||body[body.length-1].u!=='END'||
-        body.slice(begin+1,-1).some(function(word){return /^(BEGIN|END|IF|WHILE|SELECT|EXEC|EXECUTE)$/.test(word.u);})){
-        yield body;
-        continue;
-      }
-      body=body.slice(begin+1,-1);
-    }
-    var start=0;
-    for(var j=0;j<=body.length;j++){
-      if(j<body.length&&body[j].v!==';') continue;
-      if(j>start) yield body.slice(start,j);
-      start=j+1;
-    }
+    if(body.length) yield body;
+  }
+}
+
+function* impactStatements(body: Token[]): Generator<Token[]> {
+  var start=0;
+  for(var j=0;j<=body.length;j++){
+    if(j<body.length&&body[j].v!==';') continue;
+    if(j>start) yield body.slice(start,j);
+    start=j+1;
   }
 }

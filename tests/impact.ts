@@ -133,4 +133,125 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
     var gap=check([],true,ddl+'ALTER TABLE dbo.Student ADD FOREIGN KEY(Fee) REFERENCES '+ref+';');
     record('unknown or unsupported FK stays a gap',!gap.findings.length&&gap.gaps.length===1,gap);
   });
+  var view='CREATE VIEW dbo.vFees AS SELECT s.Id, s.Fee AS Amount FROM dbo.Student s;';
+  var invoice='SELECT Amount FROM dbo.vFees;';
+  var nextView='CREATE VIEW dbo.vInvoice AS SELECT Amount AS Cost FROM dbo.vFees;';
+  var reader='SELECT Cost FROM dbo.vInvoice;';
+  var chain=[view,nextView,reader];
+  for(const order of [chain,chain.slice().reverse()]){
+    var path=check(order,true);
+    var mapping=path.findings[0]?.references[0];
+    record('view hops preserve both aliases and the original spans regardless of attachment order',
+      !path.gaps.length&&path.findings.map(function(f){return f.distance;}).join()==='1,2,3'&&
+      path.findings[2].effect==='exposure'&&path.findings[2].references[0].mapped===true&&
+      path.findings[1].references[0].output?.name==='Cost'&&mapping?.output?.name==='Amount'&&
+      view.slice(mapping.start,mapping.end)==='Fee'&&view.slice(mapping.output.start,mapping.output.end)==='Amount',path);
+  }
+  var fromDDL=check([invoice],true,ddl+view);
+  record('a view declared in schema DDL retains file-relative coordinates',
+    fromDDL.findings[0]?.sourceId===IMPACT_DDL_ID&&fromDDL.findings[1]?.distance===2&&
+    fromDDL.findings[0].references[0].start===ddl.length+view.indexOf('Fee AS'),fromDDL);
+  var filter=check(['CREATE VIEW dbo.vFees AS SELECT Id AS Amount FROM dbo.Student WHERE Fee>0',invoice],true);
+  record('a predicate exposes availability without an output mapping',
+    filter.findings[0]?.references[0].role==='Filter'&&filter.findings[1]?.effect==='exposure'&&
+    !filter.findings[1].references.some(function(r){return r.mapped;}),filter);
+  var missing=check([invoice],true),conflict=check([invoice,view,view],true);
+  record('missing and competing producers establish no path',
+    !missing.findings.length&&missing.gaps.length===1&&!conflict.findings.length&&conflict.gaps.length===3,conflict);
+  var diamond=[view,nextView,nextView.replace('vInvoice','vOther'),
+    'SELECT a.Cost, b.Cost FROM dbo.vInvoice a JOIN dbo.vOther b ON a.Cost=b.Cost',other];
+  for(const fileset of [diamond,diamond.slice().reverse()]){
+    var fork=check(fileset,true);
+    var end=fork.findings[3];
+    record('diamond keeps stable shortest parents and excludes the archive',
+      fork.findings.length===4&&end.distance===3&&end.parents?.map(function(p){return fork.findings[p.index].name;}).join()==='dbo.vInvoice,dbo.vOther'&&
+      end.parents.every(function(p){return p.references.some(function(r){return r.role==='Join';});}),fork);
+  }
+  var mixed=check([view,'SELECT s.Fee, v.Amount FROM dbo.Student s JOIN dbo.vFees v ON s.Id=v.Id'],true);
+  record('a direct reader retains the downstream alternative without double counting',
+    mixed.findings.length===2&&mixed.findings.every(function(f){return f.distance===1;})&&
+    mixed.findings.some(function(f){return f.parents?.length===1;}),mixed);
+  var calls=check([writer,'CREATE PROC dbo.Bill AS BEGIN EXEC dbo.SetFee 10; END;',
+    'EXEC dbo.Bill;',dynamic],true);
+  record('callers inherit only availability exposure and dynamic EXEC has no target',
+    roles(calls)==='Update|Call|Call'&&calls.findings[2].effect==='exposure'&&calls.gaps.length===1,calls);
+  var reportCall=check(['EXEC dbo.Invoice',view,'CREATE PROC dbo.Invoice AS SELECT Amount FROM dbo.vFees'],true);
+  record('a named reader can expose its caller without a parameter mapping',
+    reportCall.findings[2]?.distance===3&&reportCall.findings[2].references[0].role==='Call'&&
+    !reportCall.findings[2].references[0].mapped,reportCall);
+  var collisions=check([writer,writer,'EXEC dbo.SetFee 10',query,view.replace('dbo.vFees','dbo.Student')],true);
+  record('duplicate routines and shadowed declarations cannot establish an edge',
+    !collisions.findings.length&&collisions.gaps.length===5,collisions);
+  var recursive=check([writer.replace(' END;',' EXEC dbo.Bill; END;'),
+    'CREATE PROC dbo.Bill AS BEGIN EXEC dbo.SetFee 10; END;'],true);
+  record('cycles stop at the visited procedure and preserve a back reference',
+    recursive.findings.length===2&&recursive.findings[0].parents?.[0].index===1,recursive);
+  var unsupported=['CREATE TRIGGER dbo.T ON dbo.Student AFTER INSERT AS UPDATE dbo.Student SET Fee=1',
+    'SELECT dbo.Compute(Fee) FROM dbo.Student','SELECT Fee FROM #Student',
+    'WITH Student AS (SELECT 1 AS Fee) SELECT Fee FROM Student','EXEC SetFee 1'];
+  var opaque=check(unsupported,true);
+  record('unsupported triggers, functions, temp scopes, shadowing and short calls stay unknown',
+    !opaque.findings.length&&opaque.gaps.length===unsupported.length,opaque);
+  var longChain=[view];
+  for(var i=0;i<150;i++) longChain.push('CREATE VIEW dbo.v'+i+' AS SELECT Amount FROM dbo.v'+(i?i-1:'Fees'));
+  var deep=check(longChain.reverse(),true);
+  record('long chains use predecessor links',deep.findings.length===151&&deep.findings[150].distance===151&&
+    deep.findings[150].parents?.[0].index===149,deep.findings.length);
+  var command='  SELECT Amount FROM dbo.vFees WHERE Id &gt; 0  ';
+  function reportXml(sql: string){
+    return '<r:Report xmlns:r="urn:school" Name="Fees"><r:DataSources><r:DataSource Name="School">'+
+      '<r:ConnectionProperties><r:DataProvider>SQL</r:DataProvider></r:ConnectionProperties></r:DataSource></r:DataSources>'+
+      '<!-- <r:DataSet Name="FeeList"><r:CommandText>'+sql+'</r:CommandText></r:DataSet> -->'+
+      '<r:DataSets><r:DataSet Name="FeeList"><r:Query><r:DataSourceName>School</r:DataSourceName>'+
+      '<r:CommandText>'+sql+'</r:CommandText></r:Query></r:DataSet></r:DataSets></r:Report>';
+  }
+  function school(reports: string[],includeView=true,scope: 'same'|'unconfirmed'='same'){
+    var texts=[writer,invoice,other+dynamic];
+    if(includeView) texts.push(view);
+    var inputs: ImpactSource[]=texts.map(function(text,id){return {text:text,id:id,name:id===1?'invoice.sql':'school.sql'};});
+    reports.forEach(function(text,i){inputs.push({text:text,id:10+i,name:'fees.rdl',reportScope:scope});});
+    var run=analyseImpact(parseSchema(ddl),'DBO.STUDENT','Fee',inputs,true);
+    var step=run.next();
+    while(!step.done) step=run.next();
+    return step.value;
+  }
+  var xml=reportXml(command);
+  var full=school([xml]);
+  var dataset=full.findings.find(function(f){return !!f.command;});
+  var report=full.findings.find(function(f){return f.name==='Fees report';});
+  record('school gate counts two direct, three downstream and one opaque gap',
+    full.findings.length===5&&full.findings.filter(function(f){return f.distance===1;}).length===2&&
+    dataset?.distance===2&&report?.distance===3&&full.gaps.length===1&&full.gaps[0].sourceId===2&&
+    !full.findings.some(function(f){return f.sourceId===2;})&&
+    full.findings[report.parents[0].index]===dataset,full);
+  var decoded=dataset?.command, first=dataset?.references[0];
+  record('decoded SQL and raw XML use independent coordinates in prefixed, repeated content',
+    !!decoded&&decoded.text==='SELECT Amount FROM dbo.vFees WHERE Id > 0'&&
+    decoded.text.slice(first.start,first.end)==='Amount'&&decoded.xml.start===xml.lastIndexOf('<r:CommandText>')&&
+    xml.slice(decoded.xml.start,decoded.xml.end)==='<r:CommandText>'+command+'</r:CommandText>',decoded);
+  var cdata=reportXml('<![CDATA[SELECT Amount FROM dbo.vFees WHERE Id > 0]]>');
+  var two=school([cdata,xml]);
+  record('same dataset and filenames in two reports stay separate',
+    two.findings.length===7&&two.findings.filter(function(f){return !!f.command;}).length===2&&
+    two.findings.some(function(f){return f.command&&cdata.slice(f.command.xml.start,f.command.xml.end).includes('CDATA');}),two);
+  var repeated=xml.replace('</r:DataSets>',xml.slice(xml.lastIndexOf('<r:DataSet Name='),xml.indexOf('</r:DataSets>'))
+    .replace('FeeList','MoreFees')+'</r:DataSets>');
+  var twice=school([repeated]);
+  var containers=twice.findings.filter(function(f){return !!f.command;});
+  record('two identical commands have distinct XML spans and one report with both parents',
+    containers.length===2&&containers[0].command.xml.start!==containers[1].command.xml.start&&
+    twice.findings.length===6&&twice.findings[5].parents?.length===2,twice);
+  var removed=school([xml],false);
+  record('removing the definition removes invoice, dataset and owning report paths',
+    removed.findings.length===1&&removed.findings[0].name==='dbo.SetFee'&&removed.gaps.length===3,removed);
+  var unconfirmed=school([xml],true,'unconfirmed');
+  record('unconfirmed report scope never binds',unconfirmed.findings.length===3&&unconfirmed.gaps.length===2);
+  var invalidReports=[xml.replace('>SQL<','>ORACLE<'),reportXml('=Parameters!Sql.Value'),reportXml(''),
+    xml.replace(/<r:Query>[\s\S]*?<\/r:Query>/,'<r:SharedDataSet><r:SharedDataSetReference>External</r:SharedDataSetReference></r:SharedDataSet>'),
+    xml.replace('</r:Query>','<r:CommandText>SELECT Id FROM dbo.Student</r:CommandText></r:Query>'),
+    xml.replace('</r:Query>','<r:CommandType>StoredProcedure</r:CommandType></r:Query>'),
+    '<Report><DataSets>'];
+  var unresolved=school(invalidReports);
+  record('unknown providers, expressions, shared, missing, ambiguous and malformed commands stay gaps',
+    unresolved.findings.length===3&&unresolved.gaps.length===invalidReports.length+1,unresolved);
 }
