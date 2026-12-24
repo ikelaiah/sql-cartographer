@@ -30,7 +30,7 @@ const distFiles = [
   "app.js", "catalogue.js", "columnflow.js", "columns.js", "dialects.js",
   "exporters.js", "ir.js", "lineage.js", "report.js", "schema.js", "query.js",
   "analysis/join-review.js", "analysis/join-example.js", "ui/join-example-view.js",
-  "analysis/uses.js", "analysis/impact.js", "ui/impact-view.js",
+  "analysis/uses.js", "analysis/impact-graph.js", "analysis/impact.js", "ui/impact-view.js",
   "query-store.js", "token-utils.js", "dialects-state.js", "samples.js",
   "tokenizer.js", "workspace.js", "erd.js", "analysis/confidence.js",
   "ui/large-input.js", "ui/splitter.js", "ui/flow-diagram.js", "ui/diagnostics.js", "ui/lesson-picker.js", "ui/clipboard.js",

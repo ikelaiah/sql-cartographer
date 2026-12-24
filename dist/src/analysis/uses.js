@@ -35,13 +35,14 @@ function impactRelation(name, tables, cat) {
         if (candidate) {
             var canonical = impactCatalogueName(candidate.name);
             if (!canonical || cat.conflicts[normalizeCatalogueName(canonical)] === 1 ||
-                (candidate.kind !== 'TABLE' && candidate.kind !== 'OTHER'))
+                (candidate.kind !== 'TABLE' && candidate.kind !== 'VIEW' && candidate.kind !== 'OTHER'))
                 return conflict;
             var synonym = canonical !== name;
             if (synonym && (table || !candidate.synonyms.some(function (s) { return impactCatalogueName(s) === name; })))
                 return conflict;
             table = tables.get(canonical);
-            if (!table || !table.schema || canonical.split('.').length !== 2)
+            if (!table || !table.schema || canonical.split('.').length !== 2 ||
+                candidate.kind !== 'OTHER' && candidate.kind !== table.kind.toUpperCase())
                 return conflict;
             return { table: table, name: name, evidence: synonym ? 'Catalogue synonym ' + name + ' → ' + canonical : 'Catalogue · ' + canonical };
         }
@@ -66,6 +67,28 @@ function impactItems(tokens) {
     });
     items.push(tokens.slice(start));
     return items;
+}
+/* Identify a projected name before binding the FROM sources. Only a
+   simple column can carry an unchanged value into that output. */
+function impactProjection(item) {
+    var expr = item, alias;
+    if (item.length > 1) {
+        var last = item[item.length - 1], previous = item[item.length - 2];
+        if (impactIdentifier(item[0]) && item[1].v === '=') {
+            alias = item[0];
+            expr = item.slice(2);
+        }
+        else if (impactIdentifier(last) && (previous.u === 'AS' || previous.v === ')' || previous.type === 'num' ||
+            previous.type === 'str' || previous.u === 'NULL' || previous.v.startsWith('@') || impactIdentifier(previous))) {
+            alias = last;
+            expr = item.slice(0, previous.u === 'AS' ? -2 : -1);
+        }
+    }
+    var simple = expr.length % 2 === 1 && expr.length <= 5 && expr.every(function (t, i) {
+        return i % 2 ? t.v === '.' : !!impactIdentifier(t);
+    });
+    var input = simple ? expr[expr.length - 1] : undefined;
+    return { expr: expr, alias: alias, input: input, output: alias || input };
 }
 function bindImpactStatement(tokens, tables, cat) {
     var unsupported = 'Unsupported statement or scope. Use direct T-SQL reads or named writes on declared tables.';
@@ -98,6 +121,8 @@ function bindImpactStatement(tokens, tables, cat) {
         var relation = impactRelation(name, tables, cat);
         if (typeof relation === 'string')
             return relation;
+        if (relation.table.kind === 'view' && role !== 'Table read')
+            return 'Writes through views need independent review.';
         use(relation, impactSpan(tokens.slice(start, i)), role);
         if (role === 'Table read') {
             var explicit = take('AS');
@@ -159,19 +184,11 @@ function bindImpactStatement(tokens, tables, cat) {
             gap(impactSpan(expr), 'ORDER BY position depends on the projection order.');
             return;
         }
-        if (role === 'Projection' && expr.length > 1) {
-            var assigned = impactIdentifier(expr[0]);
-            var last = impactIdentifier(expr[expr.length - 1]);
-            var previous = expr[expr.length - 2];
-            if (assigned && expr[1].v === '=') {
-                aliases.add(assigned);
-                expr = expr.slice(2);
-            }
-            else if (last && (previous.u === 'AS' || previous.v === ')' || previous.type === 'num' || previous.type === 'str' ||
-                previous.u === 'NULL' || previous.v.startsWith('@') || impactIdentifier(previous))) {
-                aliases.add(last);
-                expr = expr.slice(0, previous.u === 'AS' ? -2 : -1);
-            }
+        if (role === 'Projection') {
+            var projection = impactProjection(expr);
+            if (projection.alias)
+                aliases.add(impactIdentifier(projection.alias));
+            expr = projection.expr;
         }
         for (var j = 0; j < expr.length; j++) {
             var t = expr[j];
@@ -224,6 +241,9 @@ function bindImpactStatement(tokens, tables, cat) {
     }
     if (tokens[0].u === 'EXEC' || tokens[0].u === 'EXECUTE')
         return 'EXEC may have a dynamic target. Its dependencies are unknown.';
+    if (tokens[0].u === 'SELECT' && tokens.some(function (t, j) { var _a; return t.v === '.' && ((_a = tokens[j + 2]) === null || _a === void 0 ? void 0 : _a.v) === '('; })) {
+        return 'Qualified function calls require a verified signature.';
+    }
     if (tokens.slice(1).some(function (t) { return /^(SELECT|INSERT|UPDATE|DELETE|MERGE|WITH|EXEC|EXECUTE)$/.test(t.u); }))
         return unsupported;
     if (take('SELECT')) {
@@ -324,10 +344,8 @@ function bindImpactStatement(tokens, tables, cat) {
     result.uses.sort(function (a, b) { return a.start - b.start; });
     return result;
 }
-/* Only enter an explicit straight-line procedure body for direct writes.
-   Preserve file offsets and never propagate from one statement to another. */
-function* impactStatements(tokens) {
-    var _a;
+/* Preserve absolute token positions across batch and statement boundaries. */
+function* impactBatches(tokens) {
     var batch = 0;
     for (var i = 0; i <= tokens.length; i++) {
         var t = tokens[i];
@@ -337,25 +355,18 @@ function* impactStatements(tokens) {
         batch = i + 1;
         while (body.length && body[body.length - 1].v === ';')
             body.pop();
-        if (!body.length)
+        if (body.length)
+            yield body;
+    }
+}
+function* impactStatements(body) {
+    var start = 0;
+    for (var j = 0; j <= body.length; j++) {
+        if (j < body.length && body[j].v !== ';')
             continue;
-        if (/^(CREATE|ALTER)$/.test(body[0].u)) {
-            var begin = body.findIndex(function (word, j) { var _a; return word.u === 'BEGIN' && ((_a = body[j - 1]) === null || _a === void 0 ? void 0 : _a.u) === 'AS'; });
-            if (!/^(PROC|PROCEDURE)$/.test((_a = body[1]) === null || _a === void 0 ? void 0 : _a.u) || begin < 0 || body[body.length - 1].u !== 'END' ||
-                body.slice(begin + 1, -1).some(function (word) { return /^(BEGIN|END|IF|WHILE|SELECT|EXEC|EXECUTE)$/.test(word.u); })) {
-                yield body;
-                continue;
-            }
-            body = body.slice(begin + 1, -1);
-        }
-        var start = 0;
-        for (var j = 0; j <= body.length; j++) {
-            if (j < body.length && body[j].v !== ';')
-                continue;
-            if (j > start)
-                yield body.slice(start, j);
-            start = j + 1;
-        }
+        if (j > start)
+            yield body.slice(start, j);
+        start = j + 1;
     }
 }
 //# sourceMappingURL=uses.js.map

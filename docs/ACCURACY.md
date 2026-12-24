@@ -52,7 +52,7 @@ a server will accept a drop or when a dependent statement will execute.
   ordering aliases and ordinals can leave gaps alongside known references.
 - Direct writes include single-table UPDATE assignments and their inputs,
   INSERT with a named column list and simple VALUES, and DELETE with an
-  optional filter. A simple procedure body containing straight-line writes
+  optional filter. A simple procedure body containing straight-line statements
   can be checked statement by statement. There is no propagation from one
   write to another. Wildcards and positional inserts are shape warnings
   for a column drop, without an assumed mapping to individual values.
@@ -60,9 +60,33 @@ a server will accept a drop or when a dependent statement will execute.
   tuples, uncertain targets and unsupported actions stay unresolved.
   An object catalogue may corroborate a table or give it an explicit
   synonym. The DDL remains authoritative for the columns.
-- Nested queries, complex procedure bodies, indirect dependencies, dynamic
+- Nested queries, complex procedure bodies, dynamic
   SQL and unsupported syntax need independent review. This check assumes
   syntactically valid input and does not validate the whole statement.
+
+### Downstream impact
+
+Supply schema-qualified CREATE VIEW definitions with distinct named
+projections. The investigation indexes the definitions before binding
+readers. A plain column projection can carry its name or an alias into
+the next view. Filters, joins and computed expressions can expose a view
+to a change without establishing a value mapping. An exact EXEC of a
+supplied procedure can expose its caller to an availability problem.
+Triggers, ambiguous routines, temporary scopes and dynamic calls remain
+outside this analysis.
+
+A consumer with several paths counts once, with direct uses taking
+precedence. The trace follows a shortest path and retains alternate
+predecessors and cycle links. A downstream result means the reader
+depends on an affected definition. Its own binding may remain valid.
+
+Each RDL file needs explicit confirmation of the database scope. The
+supported dataset has one literal SELECT, one embedded data source with
+provider `SQL`, and a known command location. Shared definitions, unknown
+providers, expressions and stored procedure commands remain unresolved.
+Command locations use the trimmed, decoded text. XML evidence selects
+the enclosing element separately. Report containment establishes no
+failure of a specific field, expression or visual.
 
 ## Join Detective
 

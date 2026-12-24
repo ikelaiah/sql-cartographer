@@ -11,6 +11,7 @@
     "src/tokenizer.ts",
     "src/catalogue.ts",
     "src/analysis/uses.ts",
+    "src/analysis/impact-graph.ts",
     "src/analysis/impact.ts",
     "src/analysis/confidence.ts",
     "src/analysis/join-review.ts",

@@ -301,12 +301,47 @@ cannot establish the same binding.
 
 Use a single-database DDL snapshot without drops or renames. Match
 spelling and case. Separate statements with semicolons or a standalone GO.
-The [direct impact limits](ACCURACY.md#direct-impact) describe the T-SQL
+The [impact limits](ACCURACY.md#direct-impact) describe the T-SQL
 subset. Zero established uses cannot guarantee that a drop is safe.
 
 Use **Remove** for an individual file, **Retry** after a read error, or
-**Clear inputs** to discard the investigation's SQL and catalogue. Returning to the
+**Clear inputs** to discard the investigation's SQL, reports and catalogue. Returning to the
 diagram keeps the inputs available in this tab. Edits invalidate results.
+
+### Trace a column to a report
+
+With the same Student table and Fee selected, clear the inputs and paste
+the following SQL. You can also add the batches as separate files in any order.
+
+```sql
+CREATE VIEW dbo.vFees AS SELECT Id, Fee AS Amount FROM dbo.Student;
+GO
+CREATE PROC dbo.SetFee @amount INT, @id INT AS
+BEGIN
+  UPDATE dbo.Student SET Fee = @amount WHERE Id = @id;
+END;
+GO
+SELECT Amount FROM dbo.vFees;
+EXEC(@sql);
+```
+
+Choose **Add RDL** to include a local report. For this example, use a report
+named Fees with an embedded SQL Server data source and a FeeList dataset
+whose text command is `SELECT Amount FROM dbo.vFees`. Check **Same database
+as the DDL** for that file only if its commands run against this database.
+The investigation does not connect to the data source.
+
+Select **Drop column** and **Check impact**. The view and procedure are
+the two direct consumers. The standalone SELECT, FeeList dataset and Fees
+report are three downstream consumers. The dynamic EXEC stays unknown.
+Without the report, only the standalone SELECT appears downstream.
+
+Expand **Trace path** on the report. Open **Projection** and **Output**
+to compare Fee with Amount. The dataset locations show decoded SQL.
+**Command XML** opens the original element, including any XML escapes or
+CDATA. **Contains dataset** shows the owning dataset declaration.
+Escape returns to the expanded path. Removing a definition clears the
+results so you can check the remaining inputs again.
 
 ### ERD query builder
 
