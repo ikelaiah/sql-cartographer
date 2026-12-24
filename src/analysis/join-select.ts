@@ -10,6 +10,13 @@ interface JoinSource {
   alias:string;
   span:SourceSpan;
 }
+type JoinFilterTest={operator:'IS NULL'|'IS NOT NULL'}|{operator:string;value:number};
+interface JoinFilter {
+  placement:'ON'|'WHERE';
+  ref:JoinReference;
+  test:JoinFilterTest;
+  span:SourceSpan;
+}
 interface JoinSelect {
   parent:JoinSource;
   child:JoinSource;
@@ -19,7 +26,10 @@ interface JoinSelect {
   on:SourceSpan;
   a:JoinReference;
   b:JoinReference;
+  filter?:JoinFilter;
 }
+
+const JOIN_INT_MIN=-2147483648, JOIN_INT_MAX=2147483647;
 
 function readJoinSelect(sql:string):JoinSelect|{message:string;span?:SourceSpan} {
   const tokens=tokenize(sql);
@@ -70,16 +80,67 @@ function readJoinSelect(sql:string):JoinSelect|{message:string;span?:SourceSpan}
   if(!take('JOIN')) return stop('Use one INNER JOIN or LEFT JOIN.');
   const child=source();
   if(!child) return stop('Use a schema-qualified child and an alias, such as dbo.Guardian AS g.');
-  const onStart=i;
-  if(!take('ON')) return stop('Expected ON and one column equality.');
-  const a=pair();
-  if(!a||!take('=')) return stop('Use a single equality between alias-qualified columns.');
-  const b=pair();
-  if(!b) return stop('Expected alias.column after the equality.');
-  const on=impactSpan(tokens.slice(onStart,i));
+  // Read each complete term before deciding which one binds the FK. The
+  // equality may be on either side of AND, but it must occur inside ON.
+  let equality:{a:JoinReference;b:JoinReference;on:SourceSpan}|undefined;
+  let filter:JoinFilter|undefined;
+  const joinEnd=i;
+  if(tokens[i]?.u!=='ON') return stop('Expected ON and one column equality.');
+  do{
+    const start=i,placement=tokens[i].u==='WHERE'?'WHERE':'ON';
+    if(filter&&(placement==='WHERE'||equality)) return stop('Only one child condition is supported, in ON or WHERE.');
+    i++;
+    const ref=pair();
+    if(!ref) return stop('Use an alias-qualified column without functions or nested expressions.');
+    let test:JoinFilterTest;
+    if(take('IS')){
+      const negate=take('NOT');
+      if(!take('NULL')) return stop('Use IS NULL or IS NOT NULL.');
+      test={operator:negate?'IS NOT NULL':'IS NULL'};
+    }else{
+      const operator=tokens[i]?.v;
+      if(!['=','<>','!=','<','<=','>','>='].includes(operator)) return stop('Use an integer comparison or a NULL test.');
+      i++;
+      if(operator==='='&&tokens[i]?.type==='word'){
+        if(placement!=='ON'||equality) return stop('Only the ON key equality can compare two columns.');
+        const b=pair();
+        if(!b) return stop('Expected alias.column after the equality.');
+        equality={a:ref,b,on:impactSpan(tokens.slice(start,i))};
+        continue;
+      }
+      const negative=take('-');
+      if(!negative) take('+');
+      const literal=tokens[i];
+      if(literal?.type!=='num'||!/^\d+$/.test(literal.v)) return stop('Compare the child column with a whole number.');
+      const value=Number(literal.v)*(negative?-1:1);
+      if(value<JOIN_INT_MIN||value>JOIN_INT_MAX) return stop('Use an integer in the T-SQL INT range.');
+      i++;
+      test={operator,value};
+    }
+    if(filter) return stop('Use one ON key equality and at most one child condition.');
+    filter={placement,ref,test,span:impactSpan(tokens.slice(start,i))};
+  }while(tokens[i]?.u==='AND'||tokens[i]?.u==='WHERE');
+  if(!equality) return stop('The ON clause needs one equality between the parent and child columns.');
   take(';');
-  if(i!==tokens.length) return stop('Only one unfiltered join is supported. Review stops at '+tokens[i].v.slice(0,40)+'.');
-  return {parent,child,kind,projections,a,b,on,join:impactSpan(tokens.slice(joinStart,onStart))};
+  if(i!==tokens.length) return stop('Only one join and one child condition are supported. Review stops at '+tokens[i].v.slice(0,40)+'.');
+  return {parent,child,kind,projections,...equality,filter,join:impactSpan(tokens.slice(joinStart,joinEnd))};
+}
+
+// Compare the set of real child rows with the separate NULL-filled row.
+// Only a decimal INT literal is accepted, so the endpoints are exact.
+function joinFilterRange(test:JoinFilterTest,nonNull:boolean):JoinFilterBounds['real'] {
+  if(!('value' in test)){
+    if(!nonNull) return test.operator==='IS NULL'?'single-value':'some';
+    return test.operator==='IS NULL'?'none':'all';
+  }
+  if(test.operator==='=') return 'single-value';
+  if(test.operator==='!='||test.operator==='<>') return 'some';
+  const below=test.operator.startsWith('<');
+  const distance=below?test.value-JOIN_INT_MIN:JOIN_INT_MAX-test.value;
+  const count=distance+(test.operator.endsWith('=')?1:0);
+  if(count===0) return 'none';
+  if(count===1) return 'single-value';
+  return count===JOIN_INT_MAX-JOIN_INT_MIN+1?'all':'some';
 }
 
 /** Check the complete pasted statement against the current immutable ERD
@@ -157,6 +218,36 @@ function reviewPastedJoin(schema:SchemaResult,sql:string,expectation:RowExpectat
     {source:'DDL',label:'Foreign key',span:pair.span},
     {source:'DDL',label:limit?'Key limitation':unique?'Child key':'Child declaration',span:limit||unique?.span||right.table.span}
   ];
-  const bounds={parent:parent.name,child:child.name,key,fk,joinType:kind,unique:!!unique,limited:!!limit};
+  const bounds:DirectJoinBounds={parent:parent.name,child:child.name,key,fk,joinType:kind,unique:!!unique,limited:!!limit};
+  if(query.filter){
+    const {ref,test,placement,span}=query.filter;
+    if(ref.qualifier===parent.alias) return stop('unsupported','Only a condition on the child table is supported.',span);
+    const column=right.table.columns.get(ref.name.toUpperCase());
+    if(ref.qualifier!==child.alias||column?.name!==ref.name){
+      return stop('unresolved','Check the child alias and filter column spelling.',ref.span);
+    }
+    const primary=right.table.keys.find(k=>!k.issue&&k.kind==='Primary key'&&k.columns.includes(ref.name));
+    const nullability=column.facts.Nullability?.value;
+    const nonNull=nullability==='NOT NULL'||!!primary;
+    if(column.issue||column.facts.Generated||(!nullability&&!primary)||(primary&&nullability==='NULL')){
+      return stop('unresolved','The filter column needs a known type and nullability. Check its declaration.',column.declaration,'DDL');
+    }
+    if('value' in test&&(!nonNull||!/^(INT|INTEGER)$/.test(column.facts.Type?.value||''))){
+      return stop('unsupported','Integer comparisons require a non-null INT or INTEGER child column.',column.declaration,'DDL');
+    }
+    evidence.push({source:'SQL',label:placement+' filter',span},
+      {source:'DDL',label:'Filter column',span:column.declaration});
+    if(primary&&!nullability) evidence.push({source:'DDL',label:'Filter primary key',span:primary.span});
+    // A fixed value can complete a unique (FK, flag) pair or fix an
+    // independent child key. Exclude filtered indexes and other opaque keys.
+    const real=joinFilterRange(test,nonNull);
+    const fixedKey=real==='single-value'&&!unique&&right.table.keys.find(k=>!k.issue&&
+      (k.kind==='Primary key'||k.kind==='Unique constraint'||k.unique)&&k.columns.includes(ref.name)&&
+      k.columns.every(name=>name===fk||name===ref.name));
+    if(fixedKey) evidence.push({source:'DDL',label:'Qualifying key',span:fixedKey.span});
+    const condition=ref.qualifier+'.'+ref.name+' '+test.operator+('value' in test?' '+test.value:'');
+    bounds.filter={placement,column:child.name+'.'+ref.name,condition,real,
+      acceptsNull:test.operator==='IS NULL',fixesKey:!!fixedKey};
+  }
   return {key,joinType:kind,expectation,evidence,bounds,findings:directJoinFindings(bounds,expectation)};
 }

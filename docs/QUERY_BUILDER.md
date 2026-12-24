@@ -153,6 +153,12 @@ shows how to check one written join. Use **Check query** or Ctrl+Enter
 The T-SQL review is independent of the builder's output dialect.
 Only generated plans offer **Show example**.
 
+For a single child filter, inspect **SQL · ON filter** or **SQL · WHERE
+filter** and **DDL · Filter column**. ON determines which children match.
+WHERE can remove a parent even after a LEFT JOIN. The review explains
+missing keys and possible duplicates separately. Changing the expectation
+updates the warnings and leaves the query intact.
+
 The draft stays in this tab until cleared or the page closes. Editing
 either source invalidates findings immediately. Refresh the diagram
 after changing the DDL if analysis is paused. Returning to the builder

@@ -66,7 +66,8 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     lastKey=review.key||'';
     get('key').textContent=lastKey;
     get('choice').hidden=!lastKey;
-    get('status').textContent='';
+    const filter=review.bounds?.filter;
+    get('status').textContent=filter?filter.placement+' filter on '+review.bounds?.child+' · '+filter.condition:'';
     const valid=()=>ticket===revision&&dialog.open&&current()===schema&&input.value===sql;
     // A different expectation changes warnings only. Avoid parsing a large
     // DDL snapshot a second time when the user makes the first choice.

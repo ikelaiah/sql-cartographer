@@ -750,6 +750,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #join-dialog .sql-highlight{font-size:13px;line-height:21px}
 #join-dialog .compare-line{justify-content:space-between}
 #join-key{display:block;color:var(--steel);font:600 13px var(--mono);margin:6px 0}
+#join-dialog #join-status:not(:empty){overflow-wrap:anywhere}
+#join-dialog #join-status:has(+ #join-choice:not([hidden])){font:600 13px/1.5 var(--mono);color:var(--ink)}
 #join-expectation{max-width:100%;width:100%;margin:4px 0 8px}
 #join-result .qb-finding{padding:9px 12px}
 #join-result .btn{margin:3px 5px 3px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--rule)}

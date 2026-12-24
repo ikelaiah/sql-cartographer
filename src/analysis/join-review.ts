@@ -154,21 +154,67 @@ interface DirectJoinBounds {
   joinType:'inner'|'left';
   unique:boolean;
   limited:boolean;
+  filter?:JoinFilterBounds;
+}
+
+interface JoinFilterBounds {
+  placement:'ON'|'WHERE';
+  column:string;
+  condition:string;
+  real:'all'|'some'|'single-value'|'none';
+  acceptsNull:boolean;
+  fixesKey:boolean;
+}
+
+// ON decides which child rows count as matches. WHERE sees the padded
+// row only when there was no match, even if it rejects every real row.
+function filterInclusion(filter:JoinFilterBounds,left:boolean):string {
+  const {placement,column,real,acceptsNull}=filter;
+  if(!left){
+    if(real==='none') return placement+' cannot be true for a real child row. INNER JOIN has no padded rows, so the result is empty.';
+    return 'INNER JOIN drops parents without a match. '+(real==='all'
+      ?'The '+placement+' condition passes every real child row.'
+      :'A parent also disappears if none of its matches pass the '+placement+' condition.');
+  }
+  if(placement==='ON'){
+    if(real==='none') return 'No child row can pass ON. LEFT JOIN returns one row with NULL child values for every parent.';
+    return 'ON tests child rows before LEFT JOIN fills in NULLs. '+(real==='all'
+      ?'All real matches pass. Unmatched parents still appear.'
+      :'Parents with no matches or only rejected matches still appear with NULL child values.');
+  }
+  if(acceptsNull){
+    if(real==='none') return 'WHERE keeps only unmatched parents. '+column+' cannot be NULL on a real child row, so every matched parent disappears.';
+    return 'WHERE keeps unmatched parents and real matches where '+column+' is NULL. Parents with only non-NULL matches disappear.';
+  }
+  if(real==='none') return 'WHERE rejects both the NULL-filled rows and every real match. The result is empty.';
+  return 'WHERE rejects the NULL-filled row for each unmatched parent. '+(real==='all'
+    ?'All real matches survive.'
+    :'Parents whose matches all fail the condition disappear too. LEFT JOIN does not add a replacement row.');
 }
 
 function directJoinFindings(bounds:DirectJoinBounds,expectation:RowExpectation):RowFinding[] {
   if(!expectation) return [];
-  var {parent,child,key,fk,joinType,unique,limited}=bounds;
+  var {parent,child,key,fk,joinType,unique,limited,filter}=bounds;
   var childKey=child+'.'+fk;
-  var preserved=joinType==='left',required=expectation==='exactly';
+  var preserved=joinType==='left'&&filter?.placement!=='WHERE',required=expectation==='exactly';
+  const empty=filter?.real==='none'&&!preserved&&!(joinType==='left'&&filter.acceptsNull);
   var findings:RowFinding[]=[];
   findings.push({
-    rule:'inclusion',state:preserved?'proven':'possible',warning:required&&!preserved,
-    title:preserved?'All base rows included':required?'Missing rows':'Missing rows (allowed)',
-    reason:preserved?'LEFT JOIN keeps unmatched '+parent+' rows with NULL child values.':
+    rule:'inclusion',state:preserved||empty?'proven':'possible',warning:required&&!preserved,
+    title:empty?'No result rows':preserved?'All base rows included':required?'Missing rows':'Missing rows (allowed)',
+    reason:filter?filterInclusion(filter,joinType==='left'):
+      preserved?'LEFT JOIN keeps unmatched '+parent+' rows with NULL child values.':
       'INNER JOIN drops unmatched rows from '+parent+'. The foreign key does not require a matching row in '+child+'.'
   });
-  if(limited){
+  if(filter?.real==='none'){
+    findings.push({rule:'repetition',state:'proven',warning:false,title:'No repetition',
+      reason:empty?'No rows survive to repeat a key.':'Only one NULL-filled row can appear per parent key.'});
+  }else if(filter?.fixesKey){
+    findings.push({rule:'repetition',state:'proven',warning:false,title:'At most one match',
+      reason:(filter.acceptsNull?'T-SQL uniqueness also limits duplicate NULL key combinations. ':
+        'The condition fixes '+filter.column+' to one value. ')+
+        'Together the condition and join equality cover a declared child key.'});
+  }else if(limited){
     findings.push({rule:'repetition',state:'unsupported',warning:false,
       title:'Repetition unknown',reason:'A constraint, index or alteration is outside this check. No unconditional match bound is assumed.'});
   } else if(unique){
@@ -176,7 +222,8 @@ function directJoinFindings(bounds:DirectJoinBounds,expectation:RowExpectation):
       title:'At most one match',reason:childKey+' is a declared single-column key. Two child rows cannot match the same '+key+'.'});
   } else {
     findings.push({rule:'repetition',state:'possible',warning:true,
-      title:'Repeated rows',reason:'No single-column key limits '+childKey+'. Two matches would return two rows for the same '+key+'.'});
+      title:'Repeated rows',reason:filter?'Multiple child rows can still pass the '+filter.placement+' condition for the same '+key+'.':
+        'No single-column key limits '+childKey+'. Two matches would return two rows for the same '+key+'.'});
   }
   return findings;
 }

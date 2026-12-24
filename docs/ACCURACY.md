@@ -298,10 +298,24 @@ INT or INTEGER and NOT NULL. Supply schema-qualified CREATE TABLE statements
 separated by semicolons or standalone GO. Use exact identifier spelling,
 ordinary names or simple bracketed components.
 
+One child condition may accompany the equality with AND in ON, in either
+order, or appear alone in WHERE. Compare a non-null INT or INTEGER column
+with a signed decimal integer in the INT range using `=`, `<>`, `!=`, `<`,
+`<=`, `>` or `>=`. IS NULL and IS NOT NULL also accept ordinary nullable
+columns with a known declaration. ON filters matches before LEFT fills
+missing child values with NULL. WHERE keeps only rows for which the
+condition is true, including any real matches that pass IS NULL.
+
+An impossible test on real children leaves at most one padded row per
+parent for LEFT and no rows for INNER. A condition fixing a single value
+can complete a declared unique key together with the join equality.
+This uses T-SQL uniqueness for NULL combinations. SQLite fixture checks
+cover shared join semantics, not that dialect-specific uniqueness rule.
+
 This check does not search for an alternative join path. An ambiguous name,
 missing key or name-only diagram match cannot establish the written pair.
 Uncertain uniqueness can leave the match bound unknown even when LEFT
-preservation is established. Filters, extra predicates or joins, wildcards,
+preservation is established. Parent filters, OR, extra conditions or joins, wildcards,
 expressions, output aliases, sorting, grouping, DISTINCT, limits, subqueries
 and additional statements prevent a result. The review checks the supported
 structure against supplied declarations without running the SQL.
