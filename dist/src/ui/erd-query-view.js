@@ -5,7 +5,7 @@ function qbViewTag(text, className) {
     tagEl.textContent = text;
     return tagEl;
 }
-function qbViewReview(review) {
+function qbViewReview(review, pasted = false) {
     var fragment = document.createDocumentFragment();
     function line(text) {
         var p = document.createElement('p');
@@ -31,7 +31,7 @@ function qbViewReview(review) {
             row.insertBefore(title, row.firstChild);
         });
     }
-    if (review.findings.length) {
+    if (!pasted && review.findings.length) {
         var example = document.createElement('button');
         example.type = 'button';
         example.className = 'btn primary';
@@ -44,8 +44,9 @@ function qbViewReview(review) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn quiet';
-        button.textContent = item.label;
-        button.title = 'Select in DDL. Press Escape in the editor to return.';
+        button.textContent = pasted ? item.source + ' · ' + item.label : item.label;
+        if (!pasted)
+            button.title = 'Select in DDL. Press Escape in the editor to return.';
         button.setAttribute('data-evidence', String(index));
         fragment.appendChild(button);
     });

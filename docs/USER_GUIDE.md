@@ -258,6 +258,47 @@ resolved, and opaque constructs. These values describe parser evidence and do
 not guarantee semantic correctness; verify important findings against the
 input and target database.
 
+### Review a pasted join
+
+In the development build, load these declarations in ERD and choose
+**Refresh**.
+
+```sql
+CREATE TABLE dbo.Student (
+  StudentId INT NOT NULL PRIMARY KEY,
+  Fee INT NOT NULL
+);
+CREATE TABLE dbo.Guardian (
+  GuardianId INT NOT NULL PRIMARY KEY,
+  StudentId INT NOT NULL,
+  ActiveFlag INT NOT NULL,
+  FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId)
+);
+```
+
+Open **Query builder → Review pasted SQL**. No column picks are needed.
+Paste this T-SQL query and choose **Check query**.
+
+```sql
+SELECT s.StudentId, s.Fee, g.GuardianId
+FROM dbo.Student AS s
+INNER JOIN dbo.Guardian AS g
+  ON g.StudentId = s.StudentId;
+```
+
+Choose **Exactly one for every key**. A student with no guardian can
+disappear. A student with two guardians can appear twice. The row count
+could look right even if both happen. Open **SQL · ON equality** and
+**DDL · Foreign key** to inspect the matching columns. Press Escape to
+return to the evidence button.
+
+Replace INNER with LEFT and check again. Every student is now included,
+but repetition remains possible. **At most one per key** allows missing
+students and still warns about repetition. Try adding
+`WHERE g.ActiveFlag = 1` before the semicolon. This is outside the
+[supported subset](ACCURACY.md#pasted-join-review), so the review stops
+at WHERE and removes the previous findings.
+
 ### Compare tables, columns, keys and indexes
 
 In the development build, open ERD and paste this Before snapshot.

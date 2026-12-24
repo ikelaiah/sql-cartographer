@@ -203,6 +203,7 @@
               </div>
             </details>
             <button class="btn primary" id="btn-qb-copy">Copy SQL</button>
+            <button class="btn" id="btn-review-sql" aria-haspopup="dialog">Review pasted SQL</button>
           </div>
           <div class="qb-picks" id="qb-picks"></div>
           <p class="qb-status" id="qb-status" role="status" aria-live="polite"></p>
@@ -426,6 +427,48 @@
   </section>
 </dialog>
 
+<dialog id="join-dialog" aria-labelledby="join-title">
+  <header class="compare-bar">
+    <h2 id="join-title">Join Detective</h2>
+    <span id="join-context"></span>
+    <button class="btn" id="join-close">Back to Query Builder</button>
+  </header>
+  <div class="join-grid">
+    <section>
+      <label for="join-sql">Pasted SQL</label>
+      <p id="join-help">Use one INNER or LEFT JOIN with schema-qualified tables and aliases. Select the parent primary key.</p>
+      <div class="editor">
+        <textarea id="join-sql" spellcheck="false" aria-describedby="join-help"
+          placeholder="SELECT s.StudentId, g.GuardianId&#10;FROM dbo.Student AS s&#10;LEFT JOIN dbo.Guardian AS g&#10;  ON g.StudentId = s.StudentId;"></textarea>
+      </div>
+      <div class="compare-line">
+        <button class="btn" id="join-clear">Clear</button>
+        <button class="btn primary" id="join-check">Check query</button>
+      </div>
+      <p>Checked locally against the ERD declarations. No SQL is executed.</p>
+    </section>
+    <section aria-labelledby="join-heading">
+      <h3 id="join-heading">Result rows</h3>
+      <p id="join-status" role="status"></p>
+      <div id="join-choice" hidden>
+        <label for="join-expectation">Expected rows per <strong id="join-key"></strong></label>
+        <select id="join-expectation">
+          <option value="">Choose an expectation</option>
+          <option value="exactly">Exactly one for every key</option>
+          <option value="at-most">At most one per key</option>
+        </select>
+      </div>
+      <div id="join-result" aria-live="polite"></div>
+    </section>
+  </div>
+  <section id="join-evidence" hidden aria-labelledby="join-location">
+    <div class="compare-line">
+      <h3 id="join-location">Source evidence</h3>
+      <button class="btn" id="join-return">Back to results</button>
+    </div>
+    <pre></pre>
+  </section>
+</dialog>
 <dialog id="join-example" aria-labelledby="example-title">
   <form method="dialog">
     <h2 id="example-title">Join Detective</h2>
@@ -477,6 +520,8 @@
 <script src="dist/src/analysis/schema-renames.js"></script>
 <script src="dist/src/analysis/schema-diff.js"></script>
 <script src="dist/src/analysis/schema-assessment.js"></script>
+<script src="dist/src/analysis/join-select.js"></script>
+<script src="dist/src/ui/join-select.js"></script>
 <script src="dist/src/ui/rename-review.js"></script>
 <script src="dist/src/ui/schema-compare.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>

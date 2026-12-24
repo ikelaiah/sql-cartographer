@@ -1075,6 +1075,11 @@
   }catch(err){
     record('Change impact fixtures',false,String(err&&err.stack||err));
   }
+  try{
+    runPastedJoinFixtures(record);
+  }catch(err){
+    record('Pasted join fixtures',false,String(err&&err.stack||err));
+  }
   var passed=results.filter(function(r){return r.pass;}).length;
   document.body.className=passed===results.length?'pass':'fail';
   document.getElementById('summary').textContent=passed+'/'+results.length+' tests passed';

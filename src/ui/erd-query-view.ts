@@ -17,7 +17,7 @@ function qbViewTag(text: string, className?: string): HTMLElement {
   return tagEl;
 }
 
-function qbViewReview(review: JoinReview): DocumentFragment {
+function qbViewReview(review: JoinReview, pasted=false): DocumentFragment {
   var fragment=document.createDocumentFragment();
   function line(text: string): HTMLElement {
     var p=document.createElement('p');
@@ -41,7 +41,7 @@ function qbViewReview(review: JoinReview): DocumentFragment {
       row.insertBefore(title,row.firstChild);
     });
   }
-  if(review.findings.length){
+  if(!pasted&&review.findings.length){
     var example=document.createElement('button');
     example.type='button';
     example.className='btn primary';
@@ -54,8 +54,8 @@ function qbViewReview(review: JoinReview): DocumentFragment {
     var button=document.createElement('button');
     button.type='button';
     button.className='btn quiet';
-    button.textContent=item.label;
-    button.title='Select in DDL. Press Escape in the editor to return.';
+    button.textContent=pasted?item.source+' · '+item.label:item.label;
+    if(!pasted) button.title='Select in DDL. Press Escape in the editor to return.';
     button.setAttribute('data-evidence',String(index));
     fragment.appendChild(button);
   });

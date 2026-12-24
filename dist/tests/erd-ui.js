@@ -1130,6 +1130,95 @@
                 !!longTitleStyle && longTitleStyle.overflowWrap === 'anywhere' &&
                 longTitle.clientWidth > 0 && longTitle.scrollWidth <= longTitle.clientWidth &&
                 longTitle.getBoundingClientRect().right <= longCard.getBoundingClientRect().right);
+            const schoolDDL = 'CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);\n' +
+                'CREATE TABLE dbo.Guardian (GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, ' +
+                'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId));';
+            const pastedSQL = 'SELECT s.StudentId, s.Fee, g.GuardianId FROM dbo.Student s INNER JOIN dbo.Guardian g ' +
+                'ON g.StudentId = s.StudentId;';
+            editor.value = schoolDDL;
+            get('btn-erd-draw').click();
+            if (get('btn-erd-query').getAttribute('aria-pressed') !== 'true')
+                get('btn-erd-query').click();
+            get('btn-qb-clear').click();
+            const launch = get('btn-review-sql'), dialogSQL = get('join-dialog'), draftSQL = get('join-sql');
+            const resultSQL = get('join-result'), checkSQL = get('join-check'), intentSQL = get('join-expectation');
+            function pasteJoin(value) {
+                draftSQL.value = value;
+                draftSQL.dispatchEvent(new Event('input'));
+            }
+            function escapeJoin() {
+                dialogSQL.dispatchEvent(new body.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+            }
+            launch.focus();
+            launch.click();
+            record('pasted join launches without picks or automatic intent', dialogSQL.open && checkSQL.disabled &&
+                d.activeElement === draftSQL && !intentSQL.value);
+            pasteJoin(pastedSQL);
+            checkSQL.click();
+            record('pasted join binds key with no findings until requested', get('join-key').textContent === 'dbo.Student.StudentId' &&
+                !get('join-choice').hidden && !resultSQL.querySelector('.qb-finding') && !!dialogSQL.querySelector('.sql-keyword'));
+            intentSQL.value = 'exactly';
+            intentSQL.dispatchEvent(new Event('change'));
+            record('pasted INNER shows two risks without builder examples', resultSQL.querySelectorAll('.risk').length === 2 &&
+                !resultSQL.querySelector('[data-action="example"]'), resultSQL.textContent);
+            const onLink = resultSQL.querySelector('[data-evidence="2"]');
+            onLink.click();
+            record('pasted SQL evidence selects the written equality', get('join-evidence').querySelector('mark').textContent ===
+                'ON g.StudentId = s.StudentId' && get('join-location').textContent.includes('SQL'));
+            escapeJoin();
+            record('escape from pasted evidence restores the selected trigger', d.activeElement === onLink && dialogSQL.open);
+            resultSQL.querySelector('[data-evidence="4"]').click();
+            record('DDL evidence selects the declared FK', get('join-location').textContent.includes('DDL') &&
+                get('join-evidence').querySelector('mark').textContent === 'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId)');
+            pasteJoin(pastedSQL.replace('INNER', 'LEFT'));
+            onLink.click();
+            record('pasted edits clear results and expire old SQL and DDL links', get('join-evidence').hidden && !resultSQL.textContent);
+            checkSQL.click();
+            record('pasted LEFT keeps the same intent and clears only inclusion risk', intentSQL.value === 'exactly' && resultSQL.querySelectorAll('.risk').length === 1 &&
+                !!resultSQL.querySelector('[data-rule="repetition"].risk'));
+            pasteJoin(draftSQL.value.replace(';', ' WHERE g.GuardianId = 7;'));
+            checkSQL.click();
+            record('pasted WHERE cannot inherit a preservation claim', !resultSQL.querySelector('.qb-finding') &&
+                get('join-choice').hidden && resultSQL.textContent.includes('WHERE'));
+            pasteJoin(pastedSQL.replace('g.StudentId =', 'g.GuardianId ='));
+            checkSQL.click();
+            record('no substitution for the wrong child key', !resultSQL.querySelector('.qb-finding') &&
+                resultSQL.textContent.includes('No exact declared foreign key'));
+            pasteJoin(pastedSQL + ' [<img src=x onerror=alert(1)>]');
+            checkSQL.click();
+            resultSQL.querySelector('button').click();
+            record('hostile token remains literal in query, message and evidence', !dialogSQL.querySelector('img') &&
+                get('join-evidence').textContent.includes('<img'));
+            get('join-close').click();
+            pick('DBO.STUDENT', 'StudentId');
+            pick('DBO.GUARDIAN', 'GuardianId');
+            const originalBuilder = sql();
+            launch.focus();
+            launch.click();
+            pasteJoin(pastedSQL);
+            checkSQL.click();
+            escapeJoin();
+            record('closing pasted review restores the exact builder query and focus', !dialogSQL.open && d.activeElement === launch && originalBuilder.includes('JOIN') && sql() === originalBuilder &&
+                editor.value === schoolDDL, sql());
+            launch.click();
+            record('reopening keeps only the draft', draftSQL.value === pastedSQL && !resultSQL.textContent && !intentSQL.value);
+            checkSQL.click();
+            const expired = resultSQL.querySelector('button');
+            editor.value += ' '.repeat(100001);
+            editor.dispatchEvent(new Event('input'));
+            expired.click();
+            record('paused DDL invalidates pasted results synchronously', checkSQL.disabled && !resultSQL.textContent &&
+                get('join-evidence').hidden && get('join-status').textContent.includes('Refresh'));
+            editor.value = schoolDDL.replace('StudentId INT NOT NULL,', 'StudentId INT NOT NULL UNIQUE,');
+            get('btn-erd-draw').click();
+            checkSQL.click();
+            intentSQL.value = 'exactly';
+            intentSQL.dispatchEvent(new Event('change'));
+            record('refreshed DDL uses the new unique child key', draftSQL.value === pastedSQL &&
+                resultSQL.querySelectorAll('.risk').length === 1 && !!resultSQL.querySelector('[data-rule="inclusion"].risk'));
+            get('join-clear').click();
+            record('clear removes the draft, intent and findings', !draftSQL.value && !intentSQL.value && !resultSQL.textContent && checkSQL.disabled);
+            get('join-close').click();
             finish();
         })().catch(function (err) {
             record('suite completed without exceptions', false, String(err && err.stack || err));

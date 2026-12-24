@@ -19,7 +19,7 @@ interface JoinReview {
   message?: string;
   state?: ReviewState;
   findings: RowFinding[];
-  evidence: {label: string; span: SourceSpan}[];
+  evidence: {label: string; span: SourceSpan; source?:'SQL'|'DDL'}[];
 }
 
 function reviewableInteger(column: SchemaColumn): boolean {
@@ -82,10 +82,6 @@ function reviewJoin(schema: SchemaResult, plan: QueryPlan, expectation: RowExpec
     return first;
   }
   var join=plan.joins[0];
-  if(join&&(join.kind!=='declared'||join.predicate||join.selfJoin||!join.reverse||
-      join.attachToId!==parent.id||(join.joinType!=='left'&&join.joinType!=='inner'))){
-    return stop('unsupported','Pick the parent first and use a declared LEFT or INNER join to its child.');
-  }
   var keys=parent.keys.filter(function(k){return k.kind==='pk';});
   if(keys.length!==1) return stop('unresolved','The base table needs one declared primary key.',parent.span);
   var pk=keys[0];
@@ -96,6 +92,10 @@ function reviewJoin(schema: SchemaResult, plan: QueryPlan, expectation: RowExpec
   }
   result.key=key;
   if(!join) return stop('unresolved','Pick a column from a child table to check its join.');
+  if(join.kind!=='declared'||join.predicate||join.selfJoin||!join.reverse||
+     join.attachToId!==parent.id||(join.joinType!=='left'&&join.joinType!=='inner')){
+    return stop('unsupported','Pick the parent first and use a declared LEFT or INNER join to its child.');
+  }
   if(options.grouped||options.distinct||options.rowLimit){
     return stop('unsupported','Aggregates, DISTINCT and row limits can change the final rows. Turn them off to check this join.');
   }
@@ -136,27 +136,47 @@ function reviewJoin(schema: SchemaResult, plan: QueryPlan, expectation: RowExpec
     return stop('unresolved','The child key spelling differs from the declared join column.',rel.span);
   }
   var limit=child.reviewLimit||parent.reviewLimit;
-  var preserved=join.joinType==='left';
-  var required=expectation==='exactly';
-  var childKey=child.name+'.'+fk;
   result.evidence.push({label:'Show relationship',span:rel.span},{label:'Show primary key',span:pk.span});
-  result.findings.push({
+  if(limit) result.evidence.push({label:'Show limitation',span:limit});
+  else if(unique) result.evidence.push({label:'Show child key',span:unique.span});
+  result.findings=directJoinFindings({parent:parent.name,child:child.name,key,fk,
+    joinType:join.joinType,unique:!!unique,limited:!!limit},expectation);
+  return result;
+}
+
+// The builder and pasted SQL bind their joins independently. Share only the
+// bounds after each caller has established the actual parent and child pair.
+interface DirectJoinBounds {
+  parent:string;
+  child:string;
+  key:string;
+  fk:string;
+  joinType:'inner'|'left';
+  unique:boolean;
+  limited:boolean;
+}
+
+function directJoinFindings(bounds:DirectJoinBounds,expectation:RowExpectation):RowFinding[] {
+  if(!expectation) return [];
+  var {parent,child,key,fk,joinType,unique,limited}=bounds;
+  var childKey=child+'.'+fk;
+  var preserved=joinType==='left',required=expectation==='exactly';
+  var findings:RowFinding[]=[];
+  findings.push({
     rule:'inclusion',state:preserved?'proven':'possible',warning:required&&!preserved,
     title:preserved?'All base rows included':required?'Missing rows':'Missing rows (allowed)',
-    reason:preserved?'LEFT JOIN keeps unmatched '+parent.name+' rows with NULL child values.':
-      'INNER JOIN drops unmatched rows from '+parent.name+'. The foreign key does not require a matching row in '+child.name+'.'
+    reason:preserved?'LEFT JOIN keeps unmatched '+parent+' rows with NULL child values.':
+      'INNER JOIN drops unmatched rows from '+parent+'. The foreign key does not require a matching row in '+child+'.'
   });
-  if(limit){
-    result.evidence.push({label:'Show limitation',span:limit});
-    result.findings.push({rule:'repetition',state:'unsupported',warning:false,
+  if(limited){
+    findings.push({rule:'repetition',state:'unsupported',warning:false,
       title:'Repetition unknown',reason:'A constraint, index or alteration is outside this check. No unconditional match bound is assumed.'});
   } else if(unique){
-    result.evidence.push({label:'Show child key',span:unique.span});
-    result.findings.push({rule:'repetition',state:'proven',warning:false,
+    findings.push({rule:'repetition',state:'proven',warning:false,
       title:'At most one match',reason:childKey+' is a declared single-column key. Two child rows cannot match the same '+key+'.'});
   } else {
-    result.findings.push({rule:'repetition',state:'possible',warning:true,
+    findings.push({rule:'repetition',state:'possible',warning:true,
       title:'Repeated rows',reason:'No single-column key limits '+childKey+'. Two matches would return two rows for the same '+key+'.'});
   }
-  return result;
+  return findings;
 }
