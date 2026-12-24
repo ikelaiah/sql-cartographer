@@ -1,6 +1,6 @@
 "use strict";
 function runSchemaComparisonFixtures(record) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f, _g, _h;
     var school = 'CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);';
     var archive = school.replace('dbo', 'archive');
     var before = school + archive, after = before.replace('Fee', 'Tuition');
@@ -11,6 +11,56 @@ function runSchemaComparisonFixtures(record) {
             step = job.next();
         return step.value;
     }
+    const email = 'CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Email VARCHAR(100) NULL);';
+    function lengthCheck(a, b, profile = 'tsql') {
+        const review = compare(a, b, true, true, true, profile);
+        const items = comparisonChanges(review);
+        const item = items.find(i => { var _a, _b; return ((_b = (_a = i.column) === null || _a === void 0 ? void 0 : _a.before) === null || _b === void 0 ? void 0 : _b.name.toUpperCase()) === 'EMAIL'; });
+        return item ? comparisonProposal(parseSchema(a), review, items, item, 9) : 'No matching difference';
+    }
+    const small = email.replace('100', '50'), reduced = lengthCheck(email, small);
+    record('verified T-SQL narrowing keeps separate byte limits and original token ranges', typeof reduced !== 'string' && reduced.operation === 'narrow' && !!reduced.reduction && !reduced.excluded.length &&
+        reduced.reduction.before.value === 100 && reduced.reduction.after.value === 50 &&
+        email.slice(reduced.reduction.before.start, reduced.reduction.before.end) === '100' &&
+        small.slice(reduced.reduction.after.start, reduced.reduction.after.end) === '50', reduced);
+    record('length comparisons are numeric and bounded to explicit VARCHAR declarations', typeof lengthCheck(email, email.replace('100', '9')) !== 'string' &&
+        typeof lengthCheck(email.replace('100', '8000'), email.replace('100', '1')) !== 'string' &&
+        ['MAX', '8001', '99999999999999999999', '0'].every(v => typeof lengthCheck(email.replace('100', v), small) === 'string') &&
+        typeof lengthCheck(email.replace('(100)', ''), small) === 'string' && typeof lengthCheck(small, email) === 'string' &&
+        typeof lengthCheck(email, small.replace('50) NULL', '50) NOT NULL')) === 'string' &&
+        typeof lengthCheck(email.replace('VARCHAR', 'NVARCHAR'), small.replace('VARCHAR', 'NVARCHAR')) === 'string' &&
+        typeof lengthCheck(email + email, small) === 'string');
+    const sqliteLength = lengthCheck(email, small, 'sqlite');
+    const sqliteNull = lengthCheck(email, email.replace('100) NULL', '100) NOT NULL'), 'sqlite');
+    record('other dialects cannot inherit SQL Server byte limits', typeof sqliteLength === 'string' && sqliteLength.includes('SQLite does not enforce') &&
+        typeof sqliteNull === 'string' && !sqliteNull.includes('VARCHAR') &&
+        ['postgres', 'db2'].every(profile => {
+            const refusal = lengthCheck(email, small, profile);
+            return typeof refusal === 'string' && refusal.includes('T-SQL');
+        }));
+    const adjacent = lengthCheck(email, email.replace('100', '99'));
+    record('one-byte decrease describes a single boundary', typeof adjacent !== 'string' &&
+        ((_a = adjacent.reduction) === null || _a === void 0 ? void 0 : _a.warning.includes('requiring 100 bytes')));
+    const emailReview = compare(email + archive, small + archive.replace('Fee', 'OtherFee'));
+    const rows = comparisonChanges(emailReview);
+    const selected = comparisonProposal(parseSchema(email + archive), emailReview, rows, rows.find(i => i.group.name === 'dbo.Student'), 9);
+    if (typeof selected === 'string')
+        throw new Error(selected);
+    const empty = { findings: [], coverage: [], gaps: [] };
+    const narrowing = narrowingAssessment(selected, empty);
+    const unknown = narrowingAssessment(selected, Object.assign(Object.assign({}, empty), { coverage: [{ sourceId: 0, status: 'Unresolved' }], gaps: [{ sourceId: 0, span: { start: 0, end: 4 }, reason: 'Dynamic SQL' }] }));
+    record('unknown SQL remains partial even without any known consumers', (unknown === null || unknown === void 0 ? void 0 : unknown.consumerCoverage) === 'partial');
+    const impact = { revision: 9, operation: selected.operation, impactRevision: 1, changeId: selected.changeId,
+        counts: impactIndex(empty).counts, narrowing };
+    const decisions = { confirmed: [], rejected: [] };
+    const attached = comparisonAssessment(emailReview, decisions, 9, impact);
+    const standalone = buildImpactAssessment(empty, impactIndex(empty), { operation: 'narrow', dialect: 'tsql',
+        table: 'dbo.Student', column: 'Email', catalogue: false, narrowing });
+    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_c = (_b = attached.impact) === null || _b === void 0 ? void 0 : _b.narrowing) === null || _c === void 0 ? void 0 : _c.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
+        attached.impact.excluded.length === 2 && narrowing.excluded.join() === attached.impact.excluded.join() &&
+        !comparisonAssessment(emailReview, decisions, 10, impact).impact && standalone.version === 2 &&
+        standalone.completion === 'incomplete' && standalone.counts.findings === 0 && narrowing.consumerCoverage === 'unsupplied' &&
+        [impactMarkdown(standalone), comparisonMarkdown(attached)].every(text => text.includes('unsupplied') && text.includes('bytes') && !text.includes('CREATE TABLE')), attached);
     var review = compare(), counts = review.counts;
     record('column changes survive identical diagram fingerprints', schemaFingerprint(parseSchema(before)) === schemaFingerprint(parseSchema(after)) &&
         counts.matched === 2 && counts.retained === 3 && counts.added === 1 && counts.removed === 1 && !counts.gaps, counts);
@@ -144,11 +194,11 @@ function runSchemaComparisonFixtures(record) {
     var swapped = schoolKeys.replace('REFERENCES dbo.Student (SchoolId, Id)', 'REFERENCES dbo.Student (Id, SchoolId)');
     var paired = compare(schoolKeys, swapped);
     record('compare a composite reference in declaration order', paired.counts.matched === 2 &&
-        !paired.counts.gaps && ((_b = (_a = paired.groups[0].keyDifferences) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.verdict) === 'Modified', paired.counts);
+        !paired.counts.gaps && ((_e = (_d = paired.groups[0].keyDifferences) === null || _d === void 0 ? void 0 : _d[0]) === null || _e === void 0 ? void 0 : _e.verdict) === 'Modified', paired.counts);
     var ix = 'CREATE UNIQUE INDEX IX_Fee ON dbo.Fee (SchoolId, StudentId DESC);';
     var indexed = compare(schoolKeys + ix, schoolKeys + ix.replace('DESC', 'ASC'));
     record('index direction preserves unique index origin', !indexed.blocked &&
-        ((_d = (_c = indexed.groups[0].keyDifferences) === null || _c === void 0 ? void 0 : _c[0]) === null || _d === void 0 ? void 0 : _d.before[0].kind) === 'Index', indexed.blocked);
+        ((_g = (_f = indexed.groups[0].keyDifferences) === null || _f === void 0 ? void 0 : _f[0]) === null || _g === void 0 ? void 0 : _g.before[0].kind) === 'Index', indexed.blocked);
     function keys(a, b, profile = 'tsql', left = true, right = true) {
         var job = compareSchemaColumns({ text: a, complete: true, dialect: profile, keysComplete: left }, { text: b, complete: true, dialect: profile, keysComplete: right }, true);
         var step = job.next();
@@ -168,7 +218,7 @@ function runSchemaComparisonFixtures(record) {
         !keys(implied, anonymous).counts.gaps && keys(implied, swapped.replace('CONSTRAINT FK_Student ', '')).counts.keysModified === 1);
     var duplicate = anonymous.replace('Student (SchoolId, Id));', 'Student (SchoolId, Id), ' + link.replace('CONSTRAINT FK_Student ', '') + ');');
     var repeated = keys(duplicate, anonymous);
-    var repeatedKeys = (_e = repeated.groups[0].keyDifferences[0]) === null || _e === void 0 ? void 0 : _e.before;
+    var repeatedKeys = (_h = repeated.groups[0].keyDifferences[0]) === null || _h === void 0 ? void 0 : _h.before;
     record('grouped duplicate FKs retain both spans and one change in count', repeated.counts.keysRemoved === 1 &&
         (repeatedKeys === null || repeatedKeys === void 0 ? void 0 : repeatedKeys.length) === 2 && repeatedKeys[0].span.start !== repeatedKeys[1].span.start &&
         !keys(duplicate, duplicate).groups[0].keyDifferences.length, repeated.counts);

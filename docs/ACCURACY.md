@@ -102,13 +102,27 @@ remain available. Changed attributes or referential actions still count
 independently. A confirmed rename can therefore also be a modified column.
 Decisions are temporary and are never saved to a workspace or query file.
 
-Impact checks bind one verified removal or confirmed rename to the
-original Before declaration. They assume unchanged consumers. Other
-differences, including concurrent type edits on the same column, are
-excluded. Additions, key changes and uncertain identities cannot start
-a check. A successful check says nothing about the combined After state.
+Impact checks bind one verified removal, confirmed rename or supported
+length reduction to the original Before declaration. They assume
+unchanged consumers. Other differences, including type edits concurrent
+with a rename, are excluded. Additions, key changes and uncertain identities
+cannot start a check. The combined After state is outside the assessment.
 
-Comparison JSON version 1 and Markdown identify the snapshot side and
+For [T-SQL VARCHAR](https://learn.microsoft.com/en-us/sql/t-sql/data-types/char-and-varchar-transact-sql),
+both lengths must be explicit integers from 1 through 8000, measured in
+bytes. Only a decrease on a verified, unrenamed column of an unrenamed
+table with no other changed column attributes qualifies. MAX, omitted
+lengths and other types or profiles are excluded. In particular,
+[ordinary SQLite tables](https://www.sqlite.org/datatype3.html#affinity_name_examples)
+ignore a declared VARCHAR length.
+
+The declaration warning is independent of consumer counts. A writer
+may supply an oversized value. The analysis cannot predict actual
+truncation, rejection or stored data. Only plain projected columns
+carry an exact output mapping. A dependent report or filter alone
+does not establish such a mapping or a broken reference.
+
+Comparison JSON and Markdown identify the snapshot side and
 revision. Ranges count UTF-16 code units from zero and exclude the end.
 Coverage is partial if an inventory, column list or key list is incomplete
 or a gap remains. Consumer unknowns are reported separately. A complete
@@ -227,7 +241,15 @@ failure of a specific field, expression or visual.
 
 ### Assessment scope and privacy
 
-JSON format `sql-cartographer-impact` version 1 and Markdown describe the
+The `sql-cartographer-impact` and `sql-cartographer-comparison` exports
+use version 2 for assessments that include the new `narrow` operation.
+Existing operations retain version 1. The narrowing record includes the
+checked Length, Before and After token ranges, byte limits, revision,
+excluded change IDs, warning and consumer coverage. An impact export
+with no supplied consumers is incomplete even with zero recorded gaps.
+Checked coverage applies only to the supplied sources.
+
+JSON format `sql-cartographer-impact` and Markdown describe the
 same local check. A complete assessment means the supplied inputs have
 no recorded gaps. It makes no claim about missing files or runtime
 behavior. Findings count distinct consumers or declared keys. Each path

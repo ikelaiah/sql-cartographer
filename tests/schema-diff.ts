@@ -10,6 +10,60 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
     while(!step.done) step=job.next();
     return step.value;
   }
+  const email='CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Email VARCHAR(100) NULL);';
+  function lengthCheck(a:string,b:string,profile:ImpactDialect='tsql'){
+    const review=compare(a,b,true,true,true,profile);
+    const items=comparisonChanges(review);
+    const item=items.find(i=>i.column?.before?.name.toUpperCase()==='EMAIL');
+    return item?comparisonProposal(parseSchema(a),review,items,item,9):'No matching difference';
+  }
+  const small=email.replace('100','50'),reduced=lengthCheck(email,small);
+  record('verified T-SQL narrowing keeps separate byte limits and original token ranges',
+    typeof reduced!=='string'&&reduced.operation==='narrow'&&!!reduced.reduction&&!reduced.excluded.length&&
+    reduced.reduction.before.value===100&&reduced.reduction.after.value===50&&
+    email.slice(reduced.reduction.before.start,reduced.reduction.before.end)==='100'&&
+    small.slice(reduced.reduction.after.start,reduced.reduction.after.end)==='50',reduced);
+  record('length comparisons are numeric and bounded to explicit VARCHAR declarations',
+    typeof lengthCheck(email,email.replace('100','9'))!=='string'&&
+    typeof lengthCheck(email.replace('100','8000'),email.replace('100','1'))!=='string'&&
+    ['MAX','8001','99999999999999999999','0'].every(v=>typeof lengthCheck(email.replace('100',v),small)==='string')&&
+    typeof lengthCheck(email.replace('(100)',''),small)==='string'&&typeof lengthCheck(small,email)==='string'&&
+    typeof lengthCheck(email,small.replace('50) NULL','50) NOT NULL'))==='string'&&
+    typeof lengthCheck(email.replace('VARCHAR','NVARCHAR'),small.replace('VARCHAR','NVARCHAR'))==='string'&&
+    typeof lengthCheck(email+email,small)==='string');
+  const sqliteLength=lengthCheck(email,small,'sqlite');
+  const sqliteNull=lengthCheck(email,email.replace('100) NULL','100) NOT NULL'),'sqlite');
+  record('other dialects cannot inherit SQL Server byte limits',
+    typeof sqliteLength==='string'&&sqliteLength.includes('SQLite does not enforce')&&
+    typeof sqliteNull==='string'&&!sqliteNull.includes('VARCHAR')&&
+    (['postgres','db2'] as ImpactDialect[]).every(profile=>{
+      const refusal=lengthCheck(email,small,profile);
+      return typeof refusal==='string'&&refusal.includes('T-SQL');
+    }));
+  const adjacent=lengthCheck(email,email.replace('100','99'));
+  record('one-byte decrease describes a single boundary',typeof adjacent!=='string'&&
+    adjacent.reduction?.warning.includes('requiring 100 bytes'));
+  const emailReview=compare(email+archive,small+archive.replace('Fee','OtherFee'));
+  const rows=comparisonChanges(emailReview);
+  const selected=comparisonProposal(parseSchema(email+archive),emailReview,rows,rows.find(i=>i.group.name==='dbo.Student')!,9);
+  if(typeof selected==='string') throw new Error(selected);
+  const empty:ImpactResult={findings:[],coverage:[],gaps:[]};
+  const narrowing=narrowingAssessment(selected,empty);
+  const unknown=narrowingAssessment(selected,{...empty,coverage:[{sourceId:0,status:'Unresolved'}],
+    gaps:[{sourceId:0,span:{start:0,end:4},reason:'Dynamic SQL'}]});
+  record('unknown SQL remains partial even without any known consumers',unknown?.consumerCoverage==='partial');
+  const impact={revision:9,operation:selected.operation,impactRevision:1,changeId:selected.changeId,
+    counts:impactIndex(empty).counts,narrowing};
+  const decisions={confirmed:[],rejected:[]};
+  const attached=comparisonAssessment(emailReview,decisions,9,impact);
+  const standalone=buildImpactAssessment(empty,impactIndex(empty),{operation:'narrow',dialect:'tsql',
+    table:'dbo.Student',column:'Email',catalogue:false,narrowing});
+  record('narrowing checks Length even without consumers and excludes only the other changes',
+    attached.version===2&&attached.impact?.narrowing?.attribute==='Length'&&!attached.impact.excludedFacets.length&&
+    attached.impact.excluded.length===2&&narrowing.excluded.join()===attached.impact.excluded.join()&&
+    !comparisonAssessment(emailReview,decisions,10,impact).impact&&standalone.version===2&&
+    standalone.completion==='incomplete'&&standalone.counts.findings===0&&narrowing.consumerCoverage==='unsupplied'&&
+    [impactMarkdown(standalone),comparisonMarkdown(attached)].every(text=>text.includes('unsupplied')&&text.includes('bytes')&&!text.includes('CREATE TABLE')),attached);
   var review=compare(),counts=review.counts;
   record('column changes survive identical diagram fingerprints',
     schemaFingerprint(parseSchema(before))===schemaFingerprint(parseSchema(after))&&

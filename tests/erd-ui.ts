@@ -1227,6 +1227,72 @@
       get('compare-discard').click();
       get('compare-close').click();
 
+      const emailDDL='CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Email VARCHAR(100) NULL);';
+      editor.value=emailDDL;
+      get('btn-erd-draw').click();
+      compareButton.click();
+      reviseDraft(emailDDL.replace('100','50'));
+      await compareDraft();
+      compareRows.querySelector('button').click();
+      get('compare-impact').click();
+      get('impact-clear').click();
+      record('verified reduction enables a declaration-only check',impactDialog.open&&!check.disabled&&
+        get('impact-dialect').disabled&&get('impact-status').textContent.includes('declaration alone'));
+      const limits=d.querySelectorAll<HTMLButtonElement>('.impact-length button');
+      for(const [i,token] of ['100','50'].entries()){
+        limits[i].click();
+        record('length evidence opens the correct snapshot '+token,d.querySelector('#impact-evidence mark').textContent===token&&
+          d.querySelector('#impact-evidence pre').textContent===(i?draft.value:emailDDL));
+        get('impact-return').click();
+      }
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('empty investigation keeps coverage unknown and export available',
+        get('impact-status').textContent.includes('coverage is unknown')&&!get('impact-tools').hidden);
+      get('impact-back').click();
+      record('declaration-only assessment returns its actual scope',get('compare-attached').textContent.includes('unsupplied'));
+      compareRows.querySelector('button').click();
+      get('compare-impact').click();
+      pasteConsumer('SELECT StudentId FROM dbo.Student;');
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('checked unrelated SQL differs from missing SQL',get('impact-status').textContent.includes('No established consumers')&&
+        !findings.querySelector('article')&&get('impact-selected').textContent.includes('51–100 bytes'));
+      pasteConsumer('INSERT INTO dbo.Student (StudentId, Email) VALUES (@Id, @Email);'+
+        'UPDATE dbo.Student SET Email=@NewEmail WHERE StudentId=@Id;'+
+        'SELECT s.StudentId FROM dbo.Student s WHERE s.Email=@Search;SELECT StudentId FROM dbo.Student;');
+      sqlFiles=new body.DataTransfer();
+      reports=new body.DataTransfer();
+      sqlFiles.items.add(new body.File(['CREATE VIEW dbo.vContact AS SELECT s.StudentId, s.Email AS Address FROM dbo.Student s;'],'view.sql'));
+      const contact=reportText.replace(commandXml,'<CommandText>SELECT v.Address FROM dbo.vContact v;</CommandText>')
+        .replace('Name="Fees"','Name="Contact"');
+      reports.items.add(new body.File([contact],'Contact.rdl'));
+      get('impact-files').files=sqlFiles.files;
+      get('impact-files').dispatchEvent(new Event('change'));
+      get('impact-reports').files=reports.files;
+      get('impact-reports').dispatchEvent(new Event('change'));
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      d.querySelector<HTMLInputElement>('#impact-sources input').click();
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('length review separates writers, comparison, projection, dataset and report',
+        findings.querySelectorAll('article').length===6&&findings.querySelectorAll('.impact-warning').length===2&&
+        findings.textContent.includes('Comparison ·')&&findings.textContent.includes('Mapped output')&&
+        findings.textContent.includes('Uses a mapped output')&&findings.textContent.includes('Contains a dependent dataset')&&
+        get('impact-status').textContent.includes('2 downstream · 0 unknown'),findings.textContent);
+      get('impact-clear').click();
+      record('clearing inputs removes stale length results but keeps the warning',get('impact-tools').hidden&&
+        !findings.children.length&&get('impact-selected').textContent.includes('51–100 bytes'));
+      get('impact-back').click();
+      record('invalidated narrowing does not attach to comparison',!get('compare-attached').textContent);
+      reviseDraft(emailDDL.replace('100) NULL','50) NOT NULL'));
+      await compareDraft();
+      compareRows.querySelector('button').click();
+      record('mixed length and nullability edits stay out of scope',get('compare-impact').disabled&&
+        get('compare-impact-note').textContent.includes('other edits'));
+      get('compare-return').click();
+      get('compare-close').click();
+
       editor.value='CREATE TABLE dbo.Parent (Id INT PRIMARY KEY);'+
         'CREATE TABLE dbo.Child (Pid INT, CONSTRAINT FK_Parent FOREIGN KEY(Pid) REFERENCES dbo.Parent(Id));';
       get('btn-erd-draw').click();
