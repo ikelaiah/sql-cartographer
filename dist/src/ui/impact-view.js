@@ -6,6 +6,12 @@ function createImpactView() {
     var files = get('files');
     var dialect = get('dialect');
     var scope = get('scope');
+    var subject = get('subject');
+    var catalogue = get('catalogue');
+    var catalogueFile = get('cat-file');
+    var metadata = null;
+    var catalogueRevision = 0, readingCatalogue = false;
+    var catalogueError = '';
     var run = get('run');
     var status = get('status'), output = get('results'), list = get('sources');
     var evidence = get('evidence'), review = get('review');
@@ -14,6 +20,7 @@ function createImpactView() {
     var nextId = 1, revision = 0, timer;
     var target = null;
     var drop = false;
+    var reviewed = false;
     var trigger = null;
     var scroll = 0;
     function add(parent, tag, text) {
@@ -39,7 +46,7 @@ function createImpactView() {
         }
     }
     var lineStarts = new Map();
-    function locationButton(parent, source, span) {
+    function locationButton(parent, source, span, role = '') {
         var starts = lineStarts.get(source.id);
         if (!starts) {
             starts = [0];
@@ -56,7 +63,7 @@ function createImpactView() {
             else
                 high = mid;
         }
-        var location = 'Line ' + (low + 1) + ', column ' + (span.start - starts[low] + 1);
+        var location = (role ? role + ' · ' : '') + 'Line ' + (low + 1) + ', column ' + (span.start - starts[low] + 1);
         var button = action(parent, location, function () {
             trigger = button;
             scroll = dialog.scrollTop;
@@ -79,7 +86,7 @@ function createImpactView() {
         return current;
     }
     function sourceLabel(source) {
-        return source.id ? '#' + source.id + ' ' + source.name : source.name;
+        return source.id > 0 ? '#' + source.id + ' ' + source.name : source.name;
     }
     function inventory(result) {
         list.replaceChildren();
@@ -112,6 +119,7 @@ function createImpactView() {
     }
     function reset(message) {
         revision++;
+        reviewed = false;
         finish();
         trigger = null;
         backToResults();
@@ -120,12 +128,14 @@ function createImpactView() {
         inventory();
         var pending = attachments.some(function (f) { return f.state === 'Reading'; });
         var empty = !editor.value.trim() && !attachments.length;
-        var reason = dialect.value !== 'tsql' ? 'Only T-SQL projections are supported. Other dialects remain unassessed.' :
+        var constraints = target === null || target === void 0 ? void 0 : target.schema.entities.some(function (e) { return e.keys.some(function (k) { return k.kind === 'fk'; }); });
+        var reason = dialect.value !== 'tsql' ? 'Only T-SQL is supported. Other dialects remain unassessed.' :
             scope.value !== 'current' ? 'Confirm that the SQL uses the same database as the DDL before binding names.' :
-                pending ? 'Reading local files…' : empty ? 'No consumer SQL supplied. Paste a SELECT or add SQL files.' :
-                    !sources().length ? 'No readable SQL files. Retry or remove failed inputs.' : '';
+                pending || readingCatalogue ? 'Reading local files…' : catalogueError ? catalogueError :
+                    !constraints && empty ? 'No consumer SQL supplied. Paste SQL or add SQL files.' :
+                        !constraints && !sources().length ? 'No readable SQL files. Retry or remove failed inputs.' : '';
         run.disabled = !!reason;
-        status.textContent = reason || message || 'Ready to check the supplied SQL.';
+        status.textContent = reason || message || (empty ? 'No consumer SQL supplied. You can check declared foreign keys.' : 'Ready to check the supplied SQL.');
     }
     async function read(file) {
         file.state = 'Reading';
@@ -147,25 +157,44 @@ function createImpactView() {
             status.textContent = result.blocked;
             return;
         }
+        reviewed = true;
         var byId = new Map(inputs.map(function (s) { return [s.id, s]; }));
         var failed = attachments.filter(function (f) { return f.state === 'Failed'; });
-        var total = result.findings.reduce(function (n, f) { return n + f.references.length; }, 0);
-        var count = result.findings.length;
+        var statements = result.findings.filter(function (f) { return !f.constraint; });
+        var constraints = result.findings.length - statements.length;
+        var total = statements.reduce(function (n, f) { return n + f.references.length; }, 0);
+        var count = statements.length;
         var gaps = result.gaps.length + failed.length;
-        status.textContent = (count ? count + ' direct statement' + (count === 1 ? '' : 's') + ' · ' + total + ' reference' + (total === 1 ? '' : 's') :
-            'No established consumers in the supplied inputs') + ' · ' + gaps + ' unknown' + (gaps === 1 ? '' : 's');
+        status.textContent = (count || constraints ? count + ' direct statement' + (count === 1 ? '' : 's') + ' · ' + total + ' reference' + (total === 1 ? '' : 's') :
+            'No established consumers in the supplied inputs') + (constraints ? ' · ' + constraints + ' foreign key' + (constraints === 1 ? '' : 's') : '') +
+            ' · ' + gaps + ' unknown' + (gaps === 1 ? '' : 's');
+        if (!count && !inputs.some(function (s) { return s.id >= 0; }))
+            add(output, 'p', 'DDL only. No consumer SQL checked.');
         if (gaps)
             add(output, 'p', 'Coverage is incomplete. Unchecked SQL may contain other uses.');
-        result.findings.forEach(function (finding) {
+        function findingCard(finding) {
             var source = byId.get(finding.sourceId);
             var card = add(output, 'article', '');
-            add(card, 'strong', sourceLabel(source));
-            var lost = finding.effect === 'lost';
-            card.className = lost ? 'impact-loss' : 'impact-use';
-            add(card, 'p', lost ? 'Error · This SELECT uses the declared column. After the drop, the unchanged reference would no longer resolve.' :
-                'Exact use · This SELECT projects the declared column.');
-            finding.references.forEach(function (span) { locationButton(card, source, span); });
-        });
+            add(card, 'strong', finding.constraint || sourceLabel(source));
+            card.className = finding.effect === 'lost' ? 'impact-loss' : finding.effect === 'use' ? 'impact-use' : 'impact-warning';
+            var positional = finding.references.some(function (r) { return r.role === 'Positional insert'; });
+            var reason = finding.effect === 'constraint' ? 'Review the declared key pair before dropping this target. No cascade is assumed.' :
+                finding.effect === 'shape' ? positional ? 'Shape risk · INSERT omits its column list. Value positions may change.' :
+                    'Shape risk · A wildcard may return different columns after the drop.' :
+                    finding.effect === 'lost' ? 'Error · The unchanged statement would lose this binding after the proposed drop.' :
+                        'Exact use · The supplied declaration matches this reference.';
+            add(card, 'p', reason);
+            var evidence = new Set();
+            finding.references.forEach(function (r) { if (r.evidence)
+                evidence.add(r.evidence); });
+            evidence.forEach(function (text) { add(card, 'p', text).className = 'impact-proof'; });
+            finding.references.forEach(function (r) { locationButton(card, source, r, r.role); });
+        }
+        statements.forEach(findingCard);
+        if (constraints) {
+            add(output, 'h3', 'Declared foreign keys');
+            result.findings.filter(function (f) { return f.constraint; }).forEach(findingCard);
+        }
         if (gaps)
             add(output, 'h3', 'Unknown dependencies');
         failed.forEach(function (f) { add(output, 'p', sourceLabel(f) + ' could not be read.'); });
@@ -183,7 +212,8 @@ function createImpactView() {
         if (run.disabled || !target)
             return;
         var inputs = sources();
-        var search = analyseImpact(target.schema, target.table.id, target.column, inputs, drop);
+        var search = analyseImpact(target.schema, target.table.id, subject.value === 'table' ? null : target.column, inputs, drop, metadata === null || metadata === void 0 ? void 0 : metadata.catalogue);
+        var ddl = { id: IMPACT_DDL_ID, name: 'Schema DDL', text: target.schema.text };
         var job = revision;
         run.disabled = true;
         get('cancel').hidden = false;
@@ -194,7 +224,7 @@ function createImpactView() {
                 return;
             var step = search.next();
             if (step.done) {
-                render(step.value, inputs);
+                render(step.value, inputs.concat(ddl));
                 return;
             }
             timer = window.setTimeout(advance, 0);
@@ -203,9 +233,13 @@ function createImpactView() {
     }
     function mode(proposal) {
         drop = proposal;
+        var whole = subject.value === 'table';
+        if (target)
+            get('target').textContent = target.table.name + (whole ? '' : '.' + target.column);
+        get('drop').textContent = whole ? 'Drop table' : 'Drop column';
         get('uses').setAttribute('aria-pressed', String(!drop));
         get('drop').setAttribute('aria-pressed', String(drop));
-        if (output.children.length || timer !== undefined)
+        if (reviewed || timer !== undefined)
             check();
         else
             reset();
@@ -226,12 +260,56 @@ function createImpactView() {
         else
             invalidate();
     };
-    dialog.onkeydown = function (event) { event.stopPropagation(); };
+    dialog.onkeydown = function (event) {
+        event.stopPropagation();
+        // A repeated native cancel request may be non-cancelable. Handle the
+        // inner evidence step before the browser tries to dismiss the dialog.
+        if (event.key === 'Escape' && !evidence.hidden) {
+            event.preventDefault();
+            backToResults();
+        }
+    };
     get('uses').onclick = function () { mode(false); };
     get('drop').onclick = function () { mode(true); };
+    subject.onchange = function () { mode(drop); };
     run.onclick = check;
     get('cancel').onclick = function () { reset('Check cancelled. No results retained.'); run.focus(); };
     editor.oninput = function () { reset(); };
+    function updateCatalogue(error = '') {
+        catalogueRevision++;
+        readingCatalogue = false;
+        metadata = catalogue.value.trim() ? parseCatalogue(catalogue.value) : null;
+        catalogueError = error;
+        if (metadata && (metadata.diagnostics.some(function (d) { return d.severity === 'error'; }) || !metadata.objectCount)) {
+            catalogueError = 'Supply a valid object catalogue or remove the attachment.';
+        }
+        get('cat-summary').textContent = catalogueError ? 'Check input' : metadata ? catalogueSummary(metadata.catalogue) : 'Optional';
+        reset();
+    }
+    catalogue.oninput = function () { updateCatalogue(); };
+    get('cat-clear').onclick = function () { catalogue.value = ''; updateCatalogue(); catalogue.focus(); };
+    get('cat-import').onclick = function () { catalogueFile.click(); };
+    catalogueFile.onchange = async function () {
+        var _a;
+        var file = (_a = catalogueFile.files) === null || _a === void 0 ? void 0 : _a[0];
+        if (!file)
+            return;
+        catalogueFile.value = '';
+        var job = ++catalogueRevision;
+        readingCatalogue = true;
+        reset();
+        try {
+            var text = await file.text();
+            if (job !== catalogueRevision)
+                return;
+            catalogue.value = text;
+            updateCatalogue();
+        }
+        catch (_b) {
+            if (job === catalogueRevision)
+                updateCatalogue('Catalogue file could not be read. Retry or remove it.');
+        }
+    };
     dialect.onchange = scope.onchange = function () { reset(); };
     get('import').onclick = function () { files.click(); };
     files.onchange = function () {
@@ -245,14 +323,15 @@ function createImpactView() {
     get('clear').onclick = function () {
         editor.value = '';
         attachments = [];
-        reset();
+        catalogue.value = '';
+        updateCatalogue();
         editor.focus();
     };
     return {
         invalidate: invalidate,
         open: function (schema, table, column) {
             target = { schema: schema, table: table, column: column };
-            get('target').textContent = table.name + '.' + column;
+            subject.value = 'column';
             mode(false);
             dialog.showModal();
             dialog.scrollTop = 0;

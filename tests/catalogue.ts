@@ -93,6 +93,10 @@
   }
 
   /* ---- conflicting catalogue data is conservative ---- */
+  var duplicateJson=parseCatalogue(JSON.stringify([{name:'dbo.Student',kind:'TABLE'},
+    {name:'dbo.Student',kind:'VIEW'}]));
+  record('JSON duplicates preserve conflicting evidence',
+    resolveCatalogue(duplicateJson.catalogue,'dbo.Student').resolution==='conflict',duplicateJson.diagnostics);
   try{
     var dup=parseCatalogue('dbo.orders TABLE\ndbo.orders VIEW');
     var dupResolve=resolveCatalogue(dup.catalogue,'dbo.orders');
