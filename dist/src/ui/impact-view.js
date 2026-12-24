@@ -35,7 +35,7 @@ function createImpactView() {
             get(id).disabled = locked;
         }
         get('selected').hidden = !locked;
-        get('modes').hidden = locked && !!((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability) || (selected === null || selected === void 0 ? void 0 : selected.numeric));
+        get('modes').hidden = locked && !!((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability) || (selected === null || selected === void 0 ? void 0 : selected.numeric) || (selected === null || selected === void 0 ? void 0 : selected.key));
         get('back').textContent = locked ? 'Back to comparison' : 'Back to diagram';
     }
     function profile() { return dialect.value; }
@@ -175,7 +175,7 @@ function createImpactView() {
         inventory();
         var pending = attachments.some(function (f) { return f.state === 'Reading'; });
         var empty = !editor.value.trim() && !attachments.length;
-        const declarationOnly = empty && ((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability) || (selected === null || selected === void 0 ? void 0 : selected.numeric));
+        const declarationOnly = empty && ((selected === null || selected === void 0 ? void 0 : selected.reduction) || (selected === null || selected === void 0 ? void 0 : selected.nullability) || (selected === null || selected === void 0 ? void 0 : selected.numeric) || (selected === null || selected === void 0 ? void 0 : selected.key));
         var ddlConsumers = target === null || target === void 0 ? void 0 : target.schema.entities.some(function (e) {
             return e.kind === 'view' || e.keys.some(function (k) { return k.kind === 'fk'; });
         });
@@ -252,6 +252,10 @@ function createImpactView() {
         }
         status.textContent = summary + (constraints ? ' · ' + constraints + ' foreign key' + (constraints === 1 ? '' : 's') : '') +
             (downstream.length ? ' · ' + downstream.length + ' downstream' : '') + ' · ' + gaps + ' unknown' + (gaps === 1 ? '' : 's');
+        const keySources = (selected === null || selected === void 0 ? void 0 : selected.key) ? {
+            Before: { id: IMPACT_DDL_ID, name: 'Before', text: selected.key.before.text },
+            After: { id: IMPACT_DDL_ID, name: 'After', text: selected.key.after.text }
+        } : undefined;
         var commands = new Map();
         function locations(parent, item, refs) {
             var raw = byId.get(item.sourceId);
@@ -278,6 +282,17 @@ function createImpactView() {
                         locationButton(parent, source, ref.output, 'Output · ' + ref.output.name);
                 }
             });
+            if ('joinKey' in item && item.joinKey && keySources) {
+                for (const on of item.joinKey.equalities)
+                    locationButton(parent, source, on, 'ON equality');
+                for (const [side, proof] of [['Before', item.joinKey.before], ['After', item.joinKey.after]]) {
+                    const ddl = keySources[side];
+                    if (proof.unique)
+                        locationButton(parent, ddl, proof.unique, side + ' uniqueness');
+                    if (proof.foreign)
+                        locationButton(parent, ddl, proof.foreign, side + ' relationship');
+                }
+            }
             if (item.command)
                 locationButton(parent, raw, item.command.xml, 'Command XML');
         }
@@ -341,6 +356,7 @@ function createImpactView() {
             });
         }
         function findingCard(finding, index) {
+            var _a, _b;
             var card = add(output, 'article', '');
             add(card, 'strong', title(finding));
             if (finding.name)
@@ -356,7 +372,9 @@ function createImpactView() {
             if (finding.effect === 'retained')
                 card.className = 'impact-use';
             var positional = finding.references.some(function (r) { return r.role === 'Positional insert'; });
-            const warnWrite = checked && (checked.attribute !== 'Numeric' || checked.rangeReduced || checked.scaleReduced);
+            if (((_a = finding.joinKey) === null || _a === void 0 ? void 0 : _a.bound) === 'lost' || ((_b = finding.joinKey) === null || _b === void 0 ? void 0 : _b.relationship) === 'lost')
+                card.className = 'impact-warning';
+            const warnWrite = checked && checked.attribute !== 'Key' && (checked.attribute !== 'Numeric' || checked.rangeReduced || checked.scaleReduced);
             if (warnWrite && finding.references.some(r => r.role === 'Insert' || r.role === 'Update' || r.role === 'Omitted column'))
                 card.className = 'impact-warning';
             var reason = checked ? columnReason(finding, assessment) : finding.effect === 'comparison' ? '' : finding.effect === 'retained' ?
@@ -383,8 +401,8 @@ function createImpactView() {
         }
         var lookup = impactIndex(result);
         const assessment = selected ? { narrowing: narrowingAssessment(selected, result),
-            nullability: nullabilityAssessment(selected, result), numeric: numericAssessment(selected, result) } : {};
-        const checked = assessment.narrowing || assessment.nullability || assessment.numeric;
+            nullability: nullabilityAssessment(selected, result), numeric: numericAssessment(selected, result), key: keyAssessment(selected, result) } : {};
+        const checked = assessment.narrowing || assessment.nullability || assessment.numeric || assessment.key;
         if ((checked === null || checked === void 0 ? void 0 : checked.consumerCoverage) === 'unsupplied')
             status.textContent = 'Declaration checked · No consumer SQL supplied. Consumer coverage is unknown.';
         if (selected) {
@@ -527,7 +545,7 @@ function createImpactView() {
             }
             if (!inputs.some(function (s) { return s.id >= 0; }))
                 add(output, 'p', checked ?
-                    'Add SQL or reports to investigate writers and readers.' : 'DDL only. No separate consumer files checked.');
+                    assessment.key ? 'Add SQL to check exact equality joins.' : 'Add SQL or reports to investigate writers and readers.' : 'DDL only. No separate consumer files checked.');
             if (gaps)
                 add(output, 'p', 'Coverage is incomplete. Unchecked SQL may contain other uses.');
             if (graph)
@@ -573,7 +591,7 @@ function createImpactView() {
         if (run.disabled || !target)
             return;
         var inputs = sources();
-        var search = analyseImpact(target.schema, target.table.id, subject.value === 'table' ? null : target.column, inputs, operation === 'drop', metadata === null || metadata === void 0 ? void 0 : metadata.catalogue, { dialect: profile(), nullability: operation === 'nullability',
+        var search = analyseImpact(target.schema, target.table.id, subject.value === 'table' ? null : target.column, inputs, operation === 'drop', metadata === null || metadata === void 0 ? void 0 : metadata.catalogue, { dialect: profile(), nullability: operation === 'nullability', key: selected === null || selected === void 0 ? void 0 : selected.key,
             rename: operation === 'rename' ? { name: proposedName.value, confirmed: confirmed.checked } : undefined });
         var ddl = { id: IMPACT_DDL_ID, name: 'Schema DDL', text: target.schema.text };
         var job = revision;
@@ -749,6 +767,25 @@ function createImpactView() {
             lockSelection(true);
             var note = get('selected');
             note.replaceChildren();
+            if (proposal.key) {
+                const key = keyDescriptionLines(proposal.key);
+                const panel = add(note, 'div', '');
+                panel.className = 'impact-change';
+                add(panel, 'strong', 'Key guarantees · ' + proposal.table.name);
+                for (const line of key.lines)
+                    add(panel, 'div', line);
+                add(panel, 'div', key.warning);
+                const links = add(panel, 'div', '');
+                links.className = 'impact-actions';
+                for (const [side, value, support, text] of [['Before', key.before, key.support.before, schema.text],
+                    ['After', key.after, key.support.after, after]]) {
+                    const source = { id: IMPACT_DDL_ID, name: side, text };
+                    if (value)
+                        locationButton(links, source, value.span, side + ' declaration');
+                    if (support && support.span.start !== (value === null || value === void 0 ? void 0 : value.span.start))
+                        locationButton(links, source, support.span, side + ' support');
+                }
+            }
             const change = proposal.reduction || proposal.nullability || proposal.numeric;
             if (change) {
                 const panel = add(note, 'div', '');
@@ -783,7 +820,7 @@ function createImpactView() {
             reset();
             dialog.showModal();
             dialog.scrollTop = 0;
-            if (change)
+            if (change || proposal.key)
                 (_a = note.querySelector('button')) === null || _a === void 0 ? void 0 : _a.focus({ preventScroll: true });
             else
                 editor.focus({ preventScroll: true });

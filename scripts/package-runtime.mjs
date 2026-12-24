@@ -35,6 +35,7 @@ const distFiles = [
   "analysis/assessment.js", "ui/impact-view.js",
   "analysis/column-facts.js", "analysis/key-facts.js", "analysis/key-diff.js",
   "analysis/schema-renames.js", "analysis/schema-diff.js", "analysis/schema-assessment.js",
+  "analysis/key-impact.js",
   "ui/rename-review.js", "ui/schema-compare.js",
   "query-store.js", "token-utils.js", "dialects-state.js", "samples.js",
   "tokenizer.js", "ui/sql-highlight.js", "workspace.js", "erd.js", "analysis/confidence.js",

@@ -812,7 +812,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #compare-pages{margin:10px 0}
 #impact-selected{padding:12px 20px;background:var(--chosen);color:var(--ink);border-bottom:1px solid var(--rule)}
 #impact-selected details{max-height:128px;overflow:auto}
-.impact-change{padding-left:12px;border-left:3px solid var(--marigold);margin-bottom:12px}
+.impact-change{overflow-wrap:anywhere;padding-left:12px;border-left:3px solid var(--marigold);margin-bottom:12px}
 .impact-change strong{display:block;font-size:15px;margin-bottom:4px}
 .impact-change .impact-actions{margin-top:8px}
 .impact-change .btn{white-space:normal;text-align:left;max-width:100%}
