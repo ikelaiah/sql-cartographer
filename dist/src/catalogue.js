@@ -131,7 +131,7 @@ function parseCatalogue(text, format) {
             raw = [];
         var list = Array.isArray(raw) ? raw : (Array.isArray(raw.objects) ? raw.objects : []);
         var colList = Array.isArray(raw) ? [] : (Array.isArray(raw.columns) ? raw.columns : []);
-        var objSeen = {};
+        // Retain duplicates for the same conflict checks as line-format input.
         (list || []).forEach(function (entry) {
             if (typeof entry === 'string') {
                 objects.push({ name: entry, kind: 'OTHER', synonyms: [] });
@@ -139,10 +139,6 @@ function parseCatalogue(text, format) {
             }
             if (!entry || typeof entry !== 'object' || !entry.name)
                 return;
-            var norm = normalizeCatalogueName(entry.name);
-            if (objSeen[norm])
-                return;
-            objSeen[norm] = 1;
             var syns = [];
             if (Array.isArray(entry.synonyms))
                 entry.synonyms.forEach(function (s) { syns.push(String(s)); });

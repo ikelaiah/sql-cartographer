@@ -4,11 +4,12 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
   var query='-- Fee 😀\r\nSELECT s.Fee, s.[Fee] AS Copy FROM dbo.Student AS s;';
   var other='SELECT Fee FROM archive.Student;';
   var dynamic="EXEC(@sql);";
-  function check(texts: string[],drop=false,baseline=ddl){
+  function check(texts: string[],drop=false,baseline=ddl,column: string | null='Fee',catalogue=''){
     var schema=parseSchema(baseline);
     var files=texts.map(function(text,i){return {id:i,name:'fees.sql',text:text};});
     var before=JSON.stringify([files,schema]);
-    var search=analyseImpact(schema,'DBO.STUDENT','Fee',files,drop);
+    var search=analyseImpact(schema,'DBO.STUDENT',column,files,drop,
+      catalogue?parseCatalogue(catalogue).catalogue:undefined);
     var step=search.next();
     while(!step.done) step=search.next();
     if(before!==JSON.stringify([files,schema])) throw new Error('Impact mutated an input');
@@ -34,10 +35,10 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
     partial.gaps.length===1&&partial.coverage[0].status==='Partial',partial);
   var control=check([other,dynamic]);
   record('no inferred archive or dynamic edge',!control.findings.length&&control.gaps.length===1);
-  ['SELECT Fee FROM Student','SELECT f.Fee FROM dbo.Student s','SELECT * FROM dbo.Student',
-    'SELECT Fee FROM dbo.Student WHERE Id=1','SELECT Fee FROM dbo.Student JOIN dbo.X ON 1=1',
+  ['SELECT Fee FROM Student','SELECT f.Fee FROM dbo.Student s',
+    'SELECT Fee FROM dbo.Student JOIN dbo.X ON 1=1',
     'SELECT Fee FROM school.dbo.Student','SELECT Fee FROM dbo.Missing','SELECT fee FROM dbo.Student',
-    "SELECT 'Fee' FROM dbo.Student",'SELECT Fee FROM dbo.Student /*',
+    'SELECT Fee FROM dbo.Student /*',
     'USE archive; SELECT Fee FROM dbo.Student','SELECT Fee FROM [dbo.Student]',
     'CREATE PROCEDURE p AS BEGIN SELECT 1; SELECT Fee FROM dbo.Student; END'].forEach(function(text){
     var result=check([text],true);
@@ -52,4 +53,84 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
   record('bracketed names and implicit table alias bind',bracketed.findings.length===1,bracketed);
   var split=check([query+query]);
   record('separate statements retain distinct consumer locations',split.findings.length===2,split);
+  function roles(result: ImpactResult): string {
+    return result.findings.map(function(f){return f.references.map(function(r){return r.role;}).join();}).join('|');
+  }
+  var clauses='SELECT s.Id, SUM(s.Fee) AS Total FROM dbo.Student s JOIN dbo.Student t ON s.Id=t.Fee '+
+    'WHERE s.Fee>0 GROUP BY s.Id, s.Fee HAVING SUM(t.Fee)>1 ORDER BY s.Id, t.Fee DESC';
+  var scoped=check([clauses],true);
+  record('retain all six roles over a self-join and second list items',
+    roles(scoped)==='Projection,Join,Filter,Grouping,Having,Ordering'&&!scoped.gaps.length&&
+    scoped.findings[0].references.every(function(ref){return clauses.slice(ref.start,ref.end)==='Fee';}),scoped);
+  record('predicate-only Fee is no projection',
+    roles(check(['SELECT Id FROM dbo.Student WHERE Fee>0']))==='Filter'&&
+    roles(check(['SELECT Fee FROM dbo.Student WHERE Id=1']))==='Projection');
+  var ambiguous=check(['SELECT Fee FROM dbo.Student a JOIN archive.Student b ON a.Id=b.Id']);
+  record('ambiguous input never guessed',!ambiguous.findings.length&&ambiguous.gaps.length===1,ambiguous);
+  var uncertain=check(['SELECT Id AS Fee FROM dbo.Student ORDER BY Fee, 1']);
+  record('ordering aliases and ordinals stay uncertain',!uncertain.findings.length&&uncertain.gaps.length===2,uncertain);
+  var literalAliases=check(['SELECT 1 Fee FROM dbo.Student ORDER BY Fee',
+    "SELECT 'x' [Fee] FROM dbo.Student",'SELECT Fee = Id FROM dbo.Student ORDER BY Fee']);
+  record('literal and assignment aliases do not bind to same-named inputs',
+    !literalAliases.findings.length&&literalAliases.gaps.length===2,literalAliases);
+  var existence=['SELECT COUNT(*) FROM dbo.Student',"SELECT 'Fee' FROM dbo.Student"];
+  record('existence-only reads match the table but no column',
+    roles(check(existence,true,ddl,null))==='Table read|Table read'&&!check(existence,true).findings.length);
+  var stars=check(['SELECT * FROM dbo.Student','SELECT s.* FROM dbo.Student s','SELECT Fee*2 FROM dbo.Student'],true);
+  record('wildcards warn about shape and multiplication uses a named column',
+    roles(stars)==='Wildcard|Wildcard|Projection'&&stars.findings.map(function(f){return f.effect;}).join()==='shape,shape,lost',stars);
+  var tableDrop=check([clauses],true,ddl,null);
+  record('table drop counts self-join once with both sources and column references',
+    tableDrop.findings.length===1&&tableDrop.findings[0].references.filter(function(r){return r.role==='Table read';}).length===2,tableDrop);
+  var writes=['UPDATE dbo.Student SET Fee=Fee+@delta WHERE Id=@id',
+    'INSERT INTO dbo.Student(Id,Fee) VALUES(1,@fee)','INSERT dbo.Student VALUES(2,3)',
+    'DELETE FROM dbo.Student WHERE Id=1','DELETE dbo.Student WHERE Fee=0'];
+  var written=check(writes,true);
+  record('write targets, inputs, positional risk and DELETE filters have distinct roles',
+    roles(written)==='Update,Assignment input|Insert|Positional insert|Filter'&&
+    written.findings[2].effect==='shape'&&check(writes,true,ddl,null).findings.length===5,written);
+  var writer='CREATE PROCEDURE dbo.SetFee @amount INT AS BEGIN UPDATE dbo.Student SET Fee=@amount; '+
+    'UPDATE archive.Student SET Fee=@amount; END;';
+  var procedure=check([writer],true);
+  record('a second write in a procedure is not a dependency',
+    roles(procedure)==='Update'&&procedure.findings[0].references[0].start===writer.indexOf('Fee=@'),procedure);
+  var synonym='SELECT p.Fee FROM dbo.Pupil p';
+  var meta='dbo.Student TABLE dbo.Pupil';
+  var canonical=check([query],true,ddl,'Fee',meta);
+  record('exact catalogue identity corroborates the declared table',
+    canonical.findings[0]?.references[0].evidence==='Catalogue · dbo.Student',canonical);
+  var duplicate=check([query],true,ddl,'Fee','[{"name":"dbo.Student"},{"name":"dbo.Student"}]');
+  record('duplicate JSON identity prevents an exact loss',!duplicate.findings.length&&duplicate.gaps.length===1,duplicate);
+  var via=check([synonym],true,ddl,'Fee',meta);
+  record('synonym retains provenance until catalogue is detached',roles(via)==='Projection'&&
+    via.findings[0].references[0].evidence?.includes('dbo.Pupil')===true&&check([synonym]).gaps.length===1,via);
+  [meta+'\narchive.Student TABLE dbo.Pupil','dbo.Student TABLE dbo.pupil',
+    'school.dbo.Student TABLE dbo.Pupil','dbo.Student TABLE [dbo.Pupil]',
+    'db1.dbo.Student TABLE\ndb2.dbo.Student TABLE'].forEach(function(cat){
+    var unverified=check([synonym],true,ddl,'Fee',cat);
+    record('inexact catalogue cannot promote an edge',!unverified.findings.length&&unverified.gaps.length===1,cat);
+  });
+  var fk='CREATE TABLE dbo.Student (Id INT, Fee INT, PRIMARY KEY(Fee,Id));'+
+    'CREATE TABLE dbo.Payment (A INT, B INT, C INT, '+
+    'CONSTRAINT FK1 FOREIGN KEY(A,B) REFERENCES dbo.Student(Fee,Id),'+
+    'CONSTRAINT FK2 FOREIGN KEY(C,B) REFERENCES dbo.Student(Fee,Id));';
+  var pairs=check([],true,fk);
+  record('parallel FKs preserve reversed referenced positions',roles(pairs)==='Referenced FK|Referenced FK'&&
+    pairs.findings[0].constraint?.includes('dbo.Payment.A → dbo.Student.Fee')===true&&
+    fk.slice(pairs.findings[1].statement.start,pairs.findings[1].statement.end).includes('FK2'),pairs);
+  var cycle=ddl+'ALTER TABLE dbo.Student ADD FOREIGN KEY(Fee) REFERENCES archive.Student(Id);'+
+    'ALTER TABLE archive.Student ADD FOREIGN KEY(Id) REFERENCES dbo.Student(Fee);';
+  var cyclic=check([],true,cycle);
+  record('cycles yield direct endpoints only',roles(cyclic)==='Local FK|Referenced FK',cyclic);
+  var shared='CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT UNIQUE);'+
+    'CREATE TABLE dbo.Payment (A INT, CONSTRAINT A1 FOREIGN KEY(A) REFERENCES dbo.Student(Id),'+
+    'CONSTRAINT A2 FOREIGN KEY(A) REFERENCES dbo.Student(Fee));';
+  var sameLocal=check([],true,shared);
+  record('grouped diagram keys preserve each declaration for impact',
+    parseSchema(shared).relationships.length===1&&sameLocal.findings.length===1&&
+    sameLocal.findings[0].constraint?.includes('A2')===true&&check([],true,shared,null).findings.length===2,sameLocal);
+  ['dbo.Missing(Id)','archive.Student(Id,Fee)','archive.Student(Id) ON DELETE RESTRICT'].forEach(function(ref){
+    var gap=check([],true,ddl+'ALTER TABLE dbo.Student ADD FOREIGN KEY(Fee) REFERENCES '+ref+';');
+    record('unknown or unsupported FK stays a gap',!gap.findings.length&&gap.gaps.length===1,gap);
+  });
 }

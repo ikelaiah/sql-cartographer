@@ -40,6 +40,30 @@ SQL into a resolved dependency.
   and in the generated SQL; SQL Cartographer states that it cannot verify them.
 - Unsupported or malformed regions are retained as source spans and reported.
 
+## Direct impact
+
+The ERD investigation tests direct references against the supplied DDL.
+It assumes unchanged SQL and a single database. It cannot predict whether
+a server will accept a drop or when a dependent statement will execute.
+
+- Supported T-SQL reads include explicit projections, simple expressions,
+  aliased joins and self-joins, WHERE, GROUP BY, HAVING and ORDER BY.
+  A filter or join does not establish output lineage. Ambiguous names,
+  ordering aliases and ordinals can leave gaps alongside known references.
+- Direct writes include single-table UPDATE assignments and their inputs,
+  INSERT with a named column list and simple VALUES, and DELETE with an
+  optional filter. A simple procedure body containing straight-line writes
+  can be checked statement by statement. There is no propagation from one
+  write to another. Wildcards and positional inserts are shape warnings
+  for a column drop, without an assumed mapping to individual values.
+- Foreign key evidence describes declared endpoint pairs. Incomplete
+  tuples, uncertain targets and unsupported actions stay unresolved.
+  An object catalogue may corroborate a table or give it an explicit
+  synonym. The DDL remains authoritative for the columns.
+- Nested queries, complex procedure bodies, indirect dependencies, dynamic
+  SQL and unsupported syntax need independent review. This check assumes
+  syntactically valid input and does not validate the whole statement.
+
 ## Join Detective
 
 The [builder review](QUERY_BUILDER.md#join-detective) compares a selected

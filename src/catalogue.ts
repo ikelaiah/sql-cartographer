@@ -124,13 +124,10 @@ function parseCatalogue(text: string, format?: 'json' | 'text'): CatalogueParseR
     if(!raw||typeof raw!=='object') raw=[];
     var list = Array.isArray(raw) ? raw : (Array.isArray(raw.objects)?raw.objects:[]);
     var colList = Array.isArray(raw) ? [] : (Array.isArray(raw.columns)?raw.columns:[]);
-    var objSeen: StringSet={};
+    // Retain duplicates for the same conflict checks as line-format input.
     (list||[]).forEach(function(entry: any){
       if(typeof entry==='string'){ objects.push({name:entry,kind:'OTHER',synonyms:[]}); return; }
       if(!entry||typeof entry!=='object'||!entry.name) return;
-      var norm=normalizeCatalogueName(entry.name);
-      if(objSeen[norm]) return;
-      objSeen[norm]=1;
       var syns: string[]=[];
       if(Array.isArray(entry.synonyms)) entry.synonyms.forEach(function(s: any){ syns.push(String(s)); });
       else if(typeof entry.synonyms==='string'&&entry.synonyms) syns.push(entry.synonyms);

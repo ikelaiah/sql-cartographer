@@ -1046,6 +1046,9 @@ interface SchemaKey {
 }
 
 interface SchemaEntity {
+  /* Preserve distinct declaration spans even when the relationship diagram
+     groups repeated foreign keys on the same local columns. */
+  additionalForeignKeys?: SchemaKey[];
   /* Constraints outside the row review subset cannot justify a match bound. */
   reviewLimit?: SourceSpan;
   id: string;

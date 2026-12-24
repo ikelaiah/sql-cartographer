@@ -270,6 +270,10 @@ function schemaAddKey(entity: SchemaEntity, key: SchemaKey): void {
       (existing.referenced?existing.referenced.norm:'')===signature;
   });
   if(!duplicate) entity.keys.push(key);
+  else if(key.kind==='fk'){
+    if(!entity.additionalForeignKeys) entity.additionalForeignKeys=[];
+    entity.additionalForeignKeys.push(key);
+  }
 }
 
 /* Split a statement on commas at the top level of the parentheses opened at

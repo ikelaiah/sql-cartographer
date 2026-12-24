@@ -258,7 +258,7 @@ resolved, and opaque constructs. These values describe parser evidence and do
 not guarantee semantic correctness; verify important findings against the
 input and target database.
 
-### Investigate a column drop
+### Investigate a column or table drop
 
 In ERD, load a schema-qualified table such as
 `CREATE TABLE dbo.Student (Id INT, Fee INT);`. Close Query builder if open.
@@ -267,28 +267,45 @@ Select the table card, choose `Fee` in its inspector and select
 this tab. The DDL and builder selections stay unchanged.
 
 Paste the following consumer SQL or choose **Add SQL files**. Check that
-all inputs use the same database as the DDL and select **Check SQL**.
+all inputs use the same database as the DDL and select **Check impact**.
 
 ```sql
 SELECT s.Fee, s.[Fee] AS Tuition FROM dbo.Student AS s;
+SELECT Id FROM dbo.Student WHERE Fee > 0;
+SELECT COUNT(*) FROM dbo.Student;
+UPDATE dbo.Student SET Fee = Fee + @increase WHERE Id = @id;
+SELECT * FROM dbo.Student;
 EXEC(@sql);
 ```
 
-**Show uses** groups the two references under one statement. Open a line
-and column location to inspect the highlighted token. Press Escape to
-return. **Drop column** previews how the unchanged SELECT would lose
-its binding. The dynamic statement remains unknown. No SQL runs.
+**Show uses** groups repeated references under one statement. Select a
+role and location to inspect the highlighted token. Press Escape to return.
+**Drop column** previews where unchanged statements would lose a binding.
+The filter uses Fee without projecting it. The UPDATE both writes and reads
+Fee. The wildcard warns that the result shape may change. COUNT(*) reads
+the table without naming Fee. The dynamic statement stays unknown.
 
-The check covers standalone T-SQL SELECT lists of named columns from one
-schema-qualified table, with optional aliases. Separate statements with
-semicolons or a standalone GO. Keep identifier spelling and case consistent
-with the DDL. Attach a single-database snapshot without drops or renames.
-Other clauses, dialects, indirect dependencies and ambiguous names are
-outside this check. No established uses in the supplied files cannot
-establish that a drop is safe.
+Switch **Target** to **Whole table** and select **Drop table** if needed.
+The same inputs now include COUNT(*) and all five direct statements.
+Declared foreign keys appear separately, with local and referenced columns
+paired in declaration order. Select the FK location to inspect the DDL.
+You can review these constraints even without attaching consumer SQL.
+No SQL runs and no cascade is assumed.
+
+Expand **Catalogue** to paste or import object metadata in the existing
+text or JSON format. For example, `dbo.Student TABLE dbo.Pupil` explicitly
+maps the synonym `dbo.Pupil` to the declared table. Rerun with
+`SELECT Fee FROM dbo.Pupil` to see the evidence. Removing the catalogue
+invalidates the result. A suffix, conflicting entry or case mismatch
+cannot establish the same binding.
+
+Use a single-database DDL snapshot without drops or renames. Match
+spelling and case. Separate statements with semicolons or a standalone GO.
+The [direct impact limits](ACCURACY.md#direct-impact) describe the T-SQL
+subset. Zero established uses cannot guarantee that a drop is safe.
 
 Use **Remove** for an individual file, **Retry** after a read error, or
-**Clear inputs** to discard the investigation's SQL. Returning to the
+**Clear inputs** to discard the investigation's SQL and catalogue. Returning to the
 diagram keeps the inputs available in this tab. Edits invalidate results.
 
 ### ERD query builder

@@ -1,81 +1,318 @@
-/* Only simple, standalone T-SQL projections are eligible for a direct
-   binding. Keep qualifier parts separate so [dbo.Student] cannot match
-   [dbo].[Student]. Exact spelling avoids assuming a database collation. */
+/* Evidence for a bounded T-SQL statement. Each source occurrence has its
+   own scope, including the two sides of a self join. */
 interface ImpactSource extends WorkspaceFile {
   id: number;
 }
 
-interface ImpactProjection {
+type ImpactRole = 'Table read' | 'Projection' | 'Join' | 'Filter' | 'Grouping' |
+  'Having' | 'Ordering' | 'Wildcard' | 'Update' | 'Assignment input' |
+  'Insert' | 'Positional insert' | 'Delete' | 'Local FK' | 'Referenced FK';
+
+interface ImpactReference extends SourceSpan {
+  role: ImpactRole;
+  column?: string;
+  evidence?: string;
+}
+
+interface ImpactRelation {
   table: SchemaEntity;
-  columns: {column: SchemaColumn; span: SourceSpan}[];
+  name: string;
+  alias?: string;
+  evidence?: string;
+}
+
+interface ImpactUse extends ImpactReference {
+  table: SchemaEntity;
+}
+
+interface ImpactStatement {
+  uses: ImpactUse[];
+  gaps: {span: SourceSpan; reason: string}[];
 }
 
 function impactIdentifier(token: Token | undefined): string | null {
   if(!token||token.type!=='word') return null;
   if(token.v.startsWith('[')&&token.v.endsWith(']')) return token.v.slice(1,-1).replace(/\]\]/g,']');
   if(!/^[A-Za-z_][A-Za-z_0-9$]*$/.test(token.v)||
-      /^(SELECT|FROM|AS|DISTINCT|ALL|TOP|INTO|WHERE|JOIN|LEFT|RIGHT|FULL|INNER|OUTER|CROSS|ON|GROUP|BY|ORDER|HAVING|UNION|EXCEPT|INTERSECT|WITH|GO|NULL|FOR|OPTION|END|BEGIN|EXEC|USE|OFFSET|FETCH|APPLY)$/.test(token.u)) return null;
+      /^(SELECT|FROM|AS|DISTINCT|ALL|TOP|INTO|WHERE|JOIN|LEFT|RIGHT|FULL|INNER|OUTER|CROSS|ON|GROUP|BY|ORDER|HAVING|UNION|EXCEPT|INTERSECT|WITH|GO|NULL|FOR|OPTION|END|BEGIN|EXEC|USE|OFFSET|FETCH|APPLY|ASC|DESC|AND|OR|IS|NOT|IN|LIKE|BETWEEN|SET|VALUES|UPDATE|INSERT|DELETE|OUTPUT|DEFAULT)$/.test(token.u)) return null;
   return token.v;
 }
 
-function bindImpactProjection(tokens: Token[],tables: Map<string,SchemaEntity>): ImpactProjection | string {
-  var unsupported='Only standalone SELECT lists of named columns from one schema-qualified table are supported.';
-  if(tokens[0].u==='EXEC'||tokens[0].u==='EXECUTE') return 'EXEC may have a dynamic target. Its dependencies are unknown.';
-  if(tokens[0].u!=='SELECT') return unsupported;
-  var from=tokens.findIndex(function(t){return t.u==='FROM';});
-  if(from<2) return unsupported;
-  var schema=impactIdentifier(tokens[from+1]);
-  var name=impactIdentifier(tokens[from+3]);
-  if(!schema||!name||tokens[from+2]?.v!=='.'||schema.includes('.')||name.includes('.')) return unsupported;
-  var table=tables.get(schema+'.'+name);
-  if(!table||table.schema!==schema) return 'No exact declaration for '+schema+'.'+name+' in the supplied DDL.';
-  var i=from+4;
-  var alias: string | null=null;
-  if(i<tokens.length){
-    if(tokens[i].u==='AS') i++;
-    alias=impactIdentifier(tokens[i++]);
-    if(!alias||i!==tokens.length) return unsupported;
-  }
-  var columns: ImpactProjection['columns']=[];
-  i=1;
-  while(i<from){
-    var part=impactIdentifier(tokens[i]);
-    if(!part) return unsupported;
-    if(tokens[i+1]?.v==='.'){
-      if(tokens[i+3]?.v==='.'){
-        if(alias||part!==schema||impactIdentifier(tokens[i+2])!==name) return 'Qualifier does not match the declared source.';
-        i+=4;
-      } else {
-        if(part!==(alias||name)) return 'Qualifier does not match the table or its alias.';
-        i+=2;
-      }
-    }
-    var token=tokens[i++];
-    var columnName=impactIdentifier(token);
-    if(!columnName) return unsupported;
-    var column=table.columns.find(function(c){return c.name===columnName;});
-    if(!column) return 'No exact column '+columnName+' in '+table.name+'. Check spelling and case.';
-    columns.push({column:column,span:{start:token.pos,end:token.end}});
-    if(i<from&&tokens[i].v!==','){
-      if(tokens[i].u==='AS') i++;
-      if(!impactIdentifier(tokens[i++])) return unsupported;
-    }
-    if(i===from) break;
-    if(tokens[i++].v!==','||i>=from) return unsupported;
-  }
-  return {table:table,columns:columns};
+function impactSpan(tokens: Token[]): SourceSpan {
+  return {start:tokens[0].pos,end:tokens[tokens.length-1].end};
 }
 
-/* A standalone GO or semicolon can separate consumers. Never split a
-   module body into seemingly independent SELECTs or follow a USE directive. */
-function* impactStatements(tokens: TokenList): Generator<Token[]> {
-  var start=0;
-  for(var i=0;i<tokens.length;i++){
-    var t=tokens[i];
-    var go=t.u==='GO'&&t.nl&&(!tokens[i+1]||tokens[i+1].nl);
-    if(t.v!==';'&&!go) continue;
-    if(i>start) yield tokens.slice(start,i);
-    start=i+1;
+/* The shared catalogue folds case and strips quoting. Require a second,
+   component-wise check before promoting a candidate to exact evidence. */
+function impactCatalogueName(raw: string): string | null {
+  var tokens=tokenize(raw);
+  if(tokens.diagnostics?.length||tokens.length!==1&&tokens.length!==3) return null;
+  if(tokens.length===3&&tokens[1].v!=='.') return null;
+  var parts=tokens.filter(function(_,i){return i%2===0;}).map(impactIdentifier);
+  return parts.every(function(p){return p&&!p.includes('.');})?parts.join('.'):null;
+}
+
+function impactRelation(name: string,tables: Map<string,SchemaEntity>,cat?: Catalogue): ImpactRelation | string {
+  var table=tables.get(name);
+  var conflict='Conflicting or inexact catalogue identity for '+name+'.';
+  if(cat){
+    var key=normalizeCatalogueName(name);
+    var candidate=cat.byName[key]||cat.bySynonym[key];
+    if(cat.conflicts[key]===1) return conflict;
+    if(candidate){
+      var canonical=impactCatalogueName(candidate.name);
+      if(!canonical||cat.conflicts[normalizeCatalogueName(canonical)]===1||
+         (candidate.kind!=='TABLE'&&candidate.kind!=='OTHER')) return conflict;
+      var synonym=canonical!==name;
+      if(synonym&&(table||!candidate.synonyms.some(function(s){return impactCatalogueName(s)===name;}))) return conflict;
+      table=tables.get(canonical);
+      if(!table||!table.schema||canonical.split('.').length!==2) return conflict;
+      return {table:table,name:name,evidence:synonym?'Catalogue synonym '+name+' → '+canonical:'Catalogue · '+canonical};
+    }
   }
-  if(start<tokens.length) yield tokens.slice(start);
+  if(!table||!table.schema||name.split('.').length!==2){
+    return 'No exact declaration for '+name+'. Use schema-qualified names and match the DDL spelling.';
+  }
+  return {table:table,name:name};
+}
+
+/* Split clause items without treating commas inside calls as separators. */
+function impactItems(tokens: Token[]): Token[][] {
+  var items: Token[][]=[],start=0,depth=0;
+  tokens.forEach(function(t,i){
+    if(t.v==='(') depth++;
+    if(t.v===')') depth--;
+    if(!depth&&t.v===','){items.push(tokens.slice(start,i));start=i+1;}
+  });
+  items.push(tokens.slice(start));
+  return items;
+}
+
+function bindImpactStatement(tokens: Token[],tables: Map<string,SchemaEntity>,cat?: Catalogue): ImpactStatement | string {
+  var unsupported='Unsupported statement or scope. Use direct T-SQL reads or named writes on declared tables.';
+  var result: ImpactStatement={uses:[],gaps:[]};
+  var sources: ImpactRelation[]=[];
+  var aliases=new Set<string>();
+  var i=0;
+  function current(): string {return tokens[i]?.u||'';}
+  function take(word: string): boolean {
+    if(current()!==word) return false;
+    i++;
+    return true;
+  }
+  function gap(span: SourceSpan,reason: string): void {result.gaps.push({span:span,reason:reason});}
+  function use(source: ImpactRelation,span: SourceSpan,role: ImpactRole,column?: string): void {
+    result.uses.push({...span,table:source.table,role:role,column:column,evidence:source.evidence});
+  }
+  function source(role: ImpactRole): string | undefined {
+    var start=i;
+    var name=impactIdentifier(tokens[i++]);
+    if(!name||name.includes('.')) return unsupported;
+    if(take('.')){
+      var part=impactIdentifier(tokens[i++]);
+      if(!part||part.includes('.')||current()==='.') return unsupported;
+      name+='.'+part;
+    }
+    var relation=impactRelation(name,tables,cat);
+    if(typeof relation==='string') return relation;
+    use(relation,impactSpan(tokens.slice(start,i)),role);
+    if(role==='Table read'){
+      var explicit=take('AS');
+      var alias=impactIdentifier(tokens[i]);
+      if(explicit&&!alias) return unsupported;
+      if(alias){relation.alias=alias;i++;}
+    }
+    var exposed=relation.alias||name.split('.').pop();
+    if(sources.some(function(s){return (s.alias||s.name.split('.').pop())===exposed;})){
+      return 'Duplicate source names need distinct table aliases.';
+    }
+    sources.push(relation);
+    return undefined;
+  }
+
+  function reference(parts: string[],token: Token,role: ImpactRole): void {
+    var column=impactIdentifier(token);
+    var span={start:token.pos,end:token.end};
+    var matches=sources.filter(function(s){
+      if(!parts.length) return true;
+      if(s.alias) return parts.length===1&&parts[0]===s.alias;
+      return parts.join('.')===(parts.length===1?s.name.split('.').pop():s.name);
+    });
+    if(role==='Wildcard'){
+      if(!matches.length) gap(span,'The wildcard source is unknown.');
+      for(const s of matches) use(s,span,role);
+      return;
+    }
+    if(!column) {gap(span,'Expected a named column.');return;}
+    if(!parts.length&&aliases.has(column)&&role==='Ordering'){
+      gap(span,'An ORDER BY alias may name a projected output. No column binding assumed.');
+      return;
+    }
+    var bound=matches.filter(function(s){return s.table.columns.some(function(c){return c.name===column;});});
+    if(bound.length!==1){
+      gap(span,bound.length?'Ambiguous column '+column+'. Qualify it with a table alias.':
+        'No exact source for '+column+'. Check the qualifier, spelling and case.');
+      return;
+    }
+    use(bound[0],span,role,column);
+  }
+
+  function expression(expr: Token[],role: ImpactRole): void {
+    if(!expr.length) return;
+    if(role==='Ordering'&&/^(ASC|DESC)$/.test(expr[expr.length-1].u)) expr=expr.slice(0,-1);
+    if(role==='Ordering'&&expr.length===1&&expr[0].type==='num'){
+      gap(impactSpan(expr),'ORDER BY position depends on the projection order.');
+      return;
+    }
+    if(role==='Projection'&&expr.length>1){
+      var assigned=impactIdentifier(expr[0]);
+      var last=impactIdentifier(expr[expr.length-1]);
+      var previous=expr[expr.length-2];
+      if(assigned&&expr[1].v==='='){
+        aliases.add(assigned);
+        expr=expr.slice(2);
+      } else if(last&&(previous.u==='AS'||previous.v===')'||previous.type==='num'||previous.type==='str'||
+                       previous.u==='NULL'||previous.v.startsWith('@')||impactIdentifier(previous))){
+        aliases.add(last);
+        expr=expr.slice(0,previous.u==='AS'?-2:-1);
+      }
+    }
+    for(var j=0;j<expr.length;j++){
+      var t=expr[j];
+      if(t.v==='*'){
+        if(role==='Projection'&&expr.length===1) reference([],t,'Wildcard');
+        // Multiplication and COUNT(*) have no implicit column binding.
+        continue;
+      }
+      if(t.type!=='word'||t.v.startsWith('@')||/^(AND|OR|IS|NOT|IN|LIKE|BETWEEN|NULL|DEFAULT|DISTINCT|ALL)$/.test(t.u)) continue;
+      if(expr[j+1]?.v==='('){
+        if(!/^(COUNT|COUNT_BIG|SUM|AVG|MIN|MAX|ABS|COALESCE|ISNULL)$/.test(t.u)){
+          gap({start:t.pos,end:t.end},'Unsupported function. Its argument bindings are unknown.');
+          var depth=0;
+          do{
+            j++;
+            if(expr[j].v==='(') depth++;
+            if(expr[j].v===')') depth--;
+          }while(depth&&j+1<expr.length);
+        }
+        continue;
+      }
+      var parts: string[]=[];
+      while(expr[j+1]?.v==='.'&&expr[j+2]){
+        parts.push(impactIdentifier(expr[j])||'');
+        j+=2;
+      }
+      var end=expr[j];
+      if(end.v==='*'&&role==='Projection') reference(parts,end,'Wildcard');
+      else reference(parts,end,role);
+    }
+  }
+
+  function clause(role: ImpactRole): boolean {
+    var start=i;
+    while(i<tokens.length&&!/^(JOIN|LEFT|RIGHT|FULL|INNER|CROSS|WHERE|GROUP|ORDER|HAVING|UNION|EXCEPT|INTERSECT|OPTION|OFFSET|FOR|OUTPUT)$/.test(current())) i++;
+    if(start===i) return false;
+    for(const item of impactItems(tokens.slice(start,i))){
+      if(!item.length) return false;
+      expression(item,role);
+    }
+    return true;
+  }
+  if(tokens[0].u==='EXEC'||tokens[0].u==='EXECUTE') return 'EXEC may have a dynamic target. Its dependencies are unknown.';
+  if(tokens.slice(1).some(function(t){return /^(SELECT|INSERT|UPDATE|DELETE|MERGE|WITH|EXEC|EXECUTE)$/.test(t.u);})) return unsupported;
+  if(take('SELECT')){
+    if(!take('DISTINCT')) take('ALL');
+    var from=tokens.findIndex(function(t){return t.u==='FROM';});
+    if(from<=i||tokens.slice(i,from).some(function(t){return /^(TOP|INTO|OVER)$/.test(t.u);})) return unsupported;
+    var projections=impactItems(tokens.slice(i,from));
+    i=from+1;
+    var error=source('Table read');
+    if(error) return error;
+    while(/^(JOIN|LEFT|RIGHT|FULL|INNER|CROSS)$/.test(current())){
+      var cross=take('CROSS');
+      if(!cross&&!take('INNER')&&(take('LEFT')||take('RIGHT')||take('FULL'))) take('OUTER');
+      if(!take('JOIN')) return unsupported;
+      error=source('Table read');
+      if(error) return error;
+      if(!cross&&(!take('ON')||!clause('Join'))) return unsupported;
+    }
+    for(const item of projections){
+      if(!item.length) return unsupported;
+      expression(item,'Projection');
+    }
+    if(take('WHERE')&&!clause('Filter')) return unsupported;
+    if(take('GROUP')&&(!take('BY')||!clause('Grouping'))) return unsupported;
+    if(take('HAVING')&&!clause('Having')) return unsupported;
+    if(take('ORDER')&&(!take('BY')||!clause('Ordering'))) return unsupported;
+  } else if(take('UPDATE')){
+    var updateError=source('Update');
+    if(updateError) return updateError;
+    if(!take('SET')) return unsupported;
+    var start=i;
+    while(i<tokens.length&&current()!=='WHERE'){
+      if(/^(FROM|OUTPUT)$/.test(current())) return unsupported;
+      i++;
+    }
+    for(const assignment of impactItems(tokens.slice(start,i))){
+      if(assignment.length<3||!impactIdentifier(assignment[0])||assignment[1].v!=='=') return unsupported;
+      reference([],assignment[0],'Update');
+      expression(assignment.slice(2),'Assignment input');
+    }
+    if(take('WHERE')&&!clause('Filter')) return unsupported;
+  } else if(take('INSERT')){
+    take('INTO');
+    var insertError=source('Insert');
+    if(insertError) return insertError;
+    if(take('(')){
+      do{
+        if(!impactIdentifier(tokens[i])) return unsupported;
+        reference([],tokens[i++],'Insert');
+      }while(take(','));
+      if(!take(')')) return unsupported;
+    } else {
+      // A value position is not a proven reference to a named column.
+      var tableUse=result.uses[0];
+      use(sources[0],{start:tableUse.start,end:tableUse.end},'Positional insert');
+    }
+    if(!take('VALUES')||current()!=='('||tokens[tokens.length-1].v!==')') return unsupported;
+    if(tokens.slice(i).some(function(t){return t.type==='word'&&!/^(NULL|DEFAULT|@.*)$/.test(t.u);})) return unsupported;
+    i=tokens.length;
+  } else if(take('DELETE')){
+    take('FROM');
+    var deleteError=source('Delete');
+    if(deleteError) return deleteError;
+    if(take('WHERE')&&!clause('Filter')) return unsupported;
+  } else return unsupported;
+  if(i!==tokens.length) return unsupported;
+  result.uses.sort(function(a,b){return a.start-b.start;});
+  return result;
+}
+
+/* Only enter an explicit straight-line procedure body for direct writes.
+   Preserve file offsets and never propagate from one statement to another. */
+function* impactStatements(tokens: TokenList): Generator<Token[]> {
+  var batch=0;
+  for(var i=0;i<=tokens.length;i++){
+    var t=tokens[i];
+    if(t&&!(t.u==='GO'&&t.nl&&(!tokens[i+1]||tokens[i+1].nl))) continue;
+    var body=tokens.slice(batch,i);
+    batch=i+1;
+    while(body.length&&body[body.length-1].v===';') body.pop();
+    if(!body.length) continue;
+    if(/^(CREATE|ALTER)$/.test(body[0].u)){
+      var begin=body.findIndex(function(word,j){return word.u==='BEGIN'&&body[j-1]?.u==='AS';});
+      if(!/^(PROC|PROCEDURE)$/.test(body[1]?.u)||begin<0||body[body.length-1].u!=='END'||
+        body.slice(begin+1,-1).some(function(word){return /^(BEGIN|END|IF|WHILE|SELECT|EXEC|EXECUTE)$/.test(word.u);})){
+        yield body;
+        continue;
+      }
+      body=body.slice(begin+1,-1);
+    }
+    var start=0;
+    for(var j=0;j<=body.length;j++){
+      if(j<body.length&&body[j].v!==';') continue;
+      if(j>start) yield body.slice(start,j);
+      start=j+1;
+    }
+  }
 }

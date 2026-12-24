@@ -628,6 +628,14 @@
       await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
       record('an old job cannot replace a new negative result',!d.querySelector('.impact-loss')&&
         get('impact-status').textContent.includes('No established'));
+      var subject=get('impact-subject');
+      subject.value='table';
+      subject.dispatchEvent(new Event('change'));
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('an empty column result is rechecked on switching to the table',
+        !!d.querySelector('.impact-loss')&&get('impact-status').textContent.includes('1 direct statement'));
+      subject.value='column';
+      subject.dispatchEvent(new Event('change'));
       get('impact-clear').click();
       var attempt=0;
       var retryFile=new body.File([], 'fees.sql');
@@ -647,6 +655,33 @@
       record('retry recovers evidence for the same source',attempt===2&&get('impact-results').textContent.includes('fees.sql'));
       get('impact-sources').querySelector('button').click();
       record('removing an attachment removes its findings',!get('impact-results').children.length&&check.disabled);
+      pasteConsumer('SELECT COUNT(*) FROM dbo.Student; SELECT Id FROM dbo.Student WHERE Fee>0;');
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('column review shows the filter and excludes count star',
+        get('impact-status').textContent.includes('1 direct statement')&&get('impact-results').textContent.includes('Filter'));
+      subject.value='table';
+      subject.dispatchEvent(new Event('change'));
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('switching to a table includes existence reads and retains the proposal',
+        get('impact-drop').textContent==='Drop table'&&get('impact-status').textContent.includes('2 direct statements')&&
+        get('impact-target').textContent==='dbo.Student'&&!!d.querySelector('.impact-loss'));
+      subject.value='column';
+      subject.dispatchEvent(new Event('change'));
+      pasteConsumer('UPDATE dbo.Pupil SET Fee=Fee+1; INSERT dbo.Student VALUES (1,0);');
+      var cat=get('impact-catalogue');
+      cat.value='dbo.Student TABLE dbo.Pupil';
+      cat.dispatchEvent(new Event('input'));
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('catalogue provenance, assignment and positional risk are visible',
+        get('impact-results').textContent.includes('Catalogue synonym dbo.Pupil')&&
+        get('impact-results').textContent.includes('Assignment input')&&!!d.querySelector('.impact-warning'));
+      get('impact-cat-clear').click();
+      record('catalogue removal invalidates all previous evidence',!get('impact-results').children.length);
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('detached synonym reverts to unknown',!d.querySelector('.impact-loss')&&get('impact-status').textContent.includes('1 unknown'));
       get('impact-back').click();
       get('btn-erd-query').click();
       record('impact leaves builder picks and SQL intact',sql()===beforeImpact&&sql().includes('Fee'),sql());
@@ -659,6 +694,22 @@
       editor.dispatchEvent(new Event('input'));
       record('paused DDL edits invalidate open impact results immediately',
         !impactDialog.open&&!get('impact-results').children.length);
+
+      editor.value='CREATE TABLE dbo.Parent (Id INT PRIMARY KEY);'+
+        'CREATE TABLE dbo.Child (Pid INT, CONSTRAINT FK_Parent FOREIGN KEY(Pid) REFERENCES dbo.Parent(Id));';
+      get('btn-erd-draw').click();
+      d.querySelector<HTMLElement>('.erd-card[data-entity-id="DBO.PARENT"]').click();
+      get('btn-impact').click();
+      get('impact-clear').click();
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('a DDL-only review exposes the referenced FK',
+        get('impact-status').textContent.includes('1 foreign key')&&get('impact-results').textContent.includes('Referenced FK'));
+      get('impact-results').querySelector('button').click();
+      record('FK evidence opens its DDL and preserves the declaration',
+        d.querySelector('#impact-evidence mark').textContent.includes('FK_Parent')&&
+        d.querySelector('#impact-evidence pre').textContent===editor.value);
+      get('impact-back').click();
 
       var longEntityName='dbo.BillingAdjustmentAwaitingFinanceApproval';
       get('erd-sql').value='CREATE TABLE '+longEntityName+' (Id INT PRIMARY KEY);';

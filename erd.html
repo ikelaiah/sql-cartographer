@@ -238,11 +238,12 @@
 
 <dialog id="impact-dialog" aria-labelledby="impact-title">
   <header>
-    <div><h2 id="impact-title">Column impact</h2><strong id="impact-target"></strong></div>
+    <div><h2 id="impact-title">Direct impact</h2><strong id="impact-target"></strong></div>
     <button type="button" class="btn" id="impact-back">Back to diagram</button>
   </header>
   <div id="impact-review">
     <div class="impact-modes" role="group" aria-label="Review mode">
+      <label>Target <select id="impact-subject"><option value="column">Column</option><option value="table">Whole table</option></select></label>
       <button class="btn" id="impact-uses" aria-pressed="true" autofocus>Show uses</button>
       <button class="btn" id="impact-drop" aria-pressed="false">Drop column</button>
       <span>Preview only · No SQL executed</span>
@@ -266,9 +267,19 @@
           <button class="btn quiet" id="impact-clear">Clear inputs</button>
         </div>
         <ul id="impact-sources" aria-label="Source coverage"></ul>
-        <p>Use standalone SELECT statements with explicit columns from one schema-qualified table. Match DDL spelling and case.</p>
+        <details id="impact-metadata">
+          <summary>Catalogue <span id="impact-cat-summary">Optional</span></summary>
+          <label for="impact-catalogue">Objects and synonyms · text or JSON</label>
+          <textarea id="impact-catalogue" rows="3" spellcheck="false" placeholder="dbo.Student TABLE dbo.Pupil"></textarea>
+          <div class="impact-actions">
+            <input hidden type="file" id="impact-cat-file" accept=".txt,.json,.csv">
+            <button class="btn" id="impact-cat-import">Import catalogue</button>
+            <button class="btn quiet" id="impact-cat-clear">Remove</button>
+          </div>
+        </details>
+        <p>Use schema-qualified tables and match DDL spelling. Checks include direct reads, writes and declared foreign keys.</p>
         <div class="impact-actions">
-          <button class="btn primary" id="impact-run">Check SQL</button>
+          <button class="btn primary" id="impact-run">Check impact</button>
           <button class="btn" id="impact-cancel" hidden>Cancel</button>
         </div>
       </section>
@@ -304,6 +315,7 @@
 <footer>Declared constraints only — relationships come from PRIMARY KEY / UNIQUE / FOREIGN KEY declarations in the DDL, never inferred from queries. Unresolved references stay explicit.</footer>
 
 <script src="dist/src/tokenizer.js"></script>
+<script src="dist/src/catalogue.js"></script>
 <script src="dist/src/schema.js"></script>
 <script src="dist/src/erd.js"></script>
 <script src="dist/src/query.js"></script>
