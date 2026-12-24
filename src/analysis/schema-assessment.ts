@@ -21,12 +21,32 @@ interface NullabilityChange {
   defaultKind:'absent'|'NULL'|'non-null literal';
   warning:string;
 }
+interface DecimalCapacity extends ColumnFact {
+  precision:number;
+  scale:number;
+  wholeDigits:number;
+}
+interface IntegerCapacity extends ColumnFact {
+  bits:number;
+  minimum:string;
+  maximum:string;
+}
+type NumericChange={
+  attribute:'Numeric';
+  attributes:ColumnAttribute[];
+  rangeReduced:boolean;
+  scaleReduced:boolean;
+  warning:string;
+} & ({family:'decimal';before:DecimalCapacity;after:DecimalCapacity}|
+     {family:'integer';before:IntegerCapacity;after:IntegerCapacity});
+
 interface SelectedImpact {
   revision:number;
   changeId:string;
-  operation:'drop'|'rename'|'narrow'|'nullability';
+  operation:'drop'|'rename'|'narrow'|'nullability'|'numeric';
   reduction?:LengthReduction;
   nullability?:NullabilityChange;
+  numeric?:NumericChange;
   excludedIds:string[];
   dialect:ImpactDialect;
   table:SchemaEntity;
@@ -38,6 +58,7 @@ interface SelectedImpact {
 interface ColumnAssessment {
   narrowing?:ReturnType<typeof narrowingAssessment>;
   nullability?:ReturnType<typeof nullabilityAssessment>;
+  numeric?:ReturnType<typeof numericAssessment>;
 }
 interface ComparisonImpactSummary extends ColumnAssessment {
   revision:number;
@@ -100,9 +121,79 @@ function nullabilityChange(group:TableComparison,column:ColumnDifference,dialect
       'Future values may be NULL. Review comparisons, counts and outputs. No row changes are assumed.'};
 }
 
+function decimalCapacity(column:ComparisonColumn):DecimalCapacity|undefined {
+  const {Type,Precision,Scale}=column.facts;
+  if(!Type||!COMPARISON_DECIMAL.test(Type.value)||!Precision||!Scale||!column.typeSpan) return;
+  const precision=Number(Precision.value),scale=Number(Scale.value);
+  if(precision<1||precision>38||scale<0||scale>precision) return;
+  return {value:Type.value+'('+precision+','+scale+')',span:column.typeSpan,precision,scale,wholeDigits:precision-scale};
+}
+
+// The signed BIGINT endpoints exceed JavaScript's safe integer range.
+// Keep exact decimal strings from the declaration review through JSON.
+function integerCapacity(column:ComparisonColumn):IntegerCapacity|undefined {
+  const type=column.facts.Type;
+  if(!type) return;
+  switch(type.value){
+    case 'SMALLINT': return {...type,bits:16,minimum:'-32768',maximum:'32767'};
+    case 'INT':
+    case 'INTEGER': return {...type,bits:32,minimum:'-2147483648',maximum:'2147483647'};
+    case 'BIGINT': return {...type,bits:64,minimum:'-9223372036854775808',maximum:'9223372036854775807'};
+  }
+}
+
+function numericChange(group:TableComparison,column:ColumnDifference,dialect:ImpactDialect):NumericChange|string {
+  const a=column.before,b=column.after;
+  if(!a||!b||!a.facts.Type||!b.facts.Type) return 'Both declared types must be verified.';
+  const left=integerCapacity(a),right=integerCapacity(b);
+  if(!(left&&right)&&!(COMPARISON_DECIMAL.test(a.facts.Type.value)&&COMPARISON_DECIMAL.test(b.facts.Type.value))){
+    return 'This conversion needs independent review. Choose two supported integers or two explicit decimal declarations.';
+  }
+  if(dialect!=='tsql') return 'Numeric impact is available for T-SQL only.';
+  const attributes=column.changes?.map(c=>c.attribute)||[];
+  if(a.issue||b.issue||group.renamed||a.name!==b.name||a.facts.Identity||b.facts.Identity||
+      a.facts.Generated||b.facts.Generated||attributes.some(key=>!['Type','Precision','Scale'].includes(key))){
+    return 'Choose a verified numeric change with no rename, generated values or other edits to this column.';
+  }
+  if(left&&right){
+    if(left.bits===right.bits) return 'The declared integer range is unchanged.';
+    const rangeReduced=right.bits<left.bits;
+    return {attribute:'Numeric',attributes,family:'integer',before:left,after:right,rangeReduced,scaleReduced:false,
+      warning:rangeReduced?'The integer range shrinks. Check stored values and incoming writes for overflow. No rows were inspected.':
+        'The integer range expands. Review consumers that still expect the smaller range. No rows were inspected.'};
+  }
+  const before=decimalCapacity(a),after=decimalCapacity(b);
+  if(!before||!after) return 'Specify precision (1–38) and scale (0 through precision) explicitly on both sides.';
+  if(before.precision===after.precision&&before.scale===after.scale) return 'The declared numeric capacity is unchanged.';
+  const rangeReduced=after.wholeDigits<before.wholeDigits,scaleReduced=after.scale<before.scale;
+  const warnings:string[]=[];
+  if(rangeReduced) warnings.push('Fewer whole digits fit. Check large values for overflow.');
+  if(scaleReduced){
+    warnings.push('Fewer fractional digits fit. Conversion may round values.');
+    if(after.wholeDigits===before.wholeDigits) warnings.push('Rounding near the limit can also overflow.');
+  }
+  if(!warnings.length) warnings.push('Capacity increases. Check whether downstream consumers can accept larger or more precise values.');
+  return {attribute:'Numeric',attributes,family:'decimal',before,after,rangeReduced,scaleReduced,
+    warning:warnings.join(' ')+' No rows were inspected.'};
+}
+
 function assessmentScope(selected:SelectedImpact,result:ImpactResult) {
   return {changeId:selected.changeId,revision:selected.revision,excluded:selected.excludedIds,
     consumerCoverage:!result.coverage.length?'unsupplied':result.gaps.length?'partial':'checked'};
+}
+
+function numericAssessment(selected:SelectedImpact,result:ImpactResult) {
+  if(!selected.numeric) return undefined;
+  return {...assessmentScope(selected,result),...selected.numeric,scope:'Selected numeric change only · Before with unchanged consumers'};
+}
+
+function numericDetails(change:NumericChange):string[] {
+  if(change.family==='integer') return [
+    'Before range · '+change.before.minimum+' to '+change.before.maximum,
+    'After range · '+change.after.minimum+' to '+change.after.maximum
+  ];
+  return ['Whole digits · '+change.before.wholeDigits+' → '+change.after.wholeDigits,
+    'Fractional digits · '+change.before.scale+' → '+change.after.scale];
 }
 
 function nullabilityAssessment(selected:SelectedImpact,result:ImpactResult) {
@@ -123,7 +214,7 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   if(review.blocked||!items.includes(item)||schema.text!==review.before.text) return 'Refresh and compare the current Before declaration.';
   const modified=column&&item.verdict==='Modified';
   if(!old||group.issue||item.key||(!modified&&!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
-    return 'Choose a verified removal, confirmed rename or supported T-SQL length or nullability change.';
+    return 'Choose a verified removal, confirmed rename or supported T-SQL column change.';
   }
   var table=schema.entities.find(t=>t.kind==='table'&&!t.unresolved&&t.span.start===old.span.start);
   if(!table) return 'The Before table cannot be resolved in the diagram.';
@@ -134,10 +225,14 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   const nullEdit=modified&&column.changes?.length===1&&column.changes[0].attribute==='Nullability';
   const nullability=nullEdit?nullabilityChange(group,column,dialect):undefined;
   if(typeof nullability==='string') return nullability;
-  const reduction=modified&&!nullEdit?lengthReduction(group,column,dialect):undefined;
+  const numericEdit=modified&&column.changes?.some(c=>['Type','Precision','Scale'].includes(c.attribute));
+  const numeric=numericEdit?numericChange(group,column,dialect):undefined;
+  if(typeof numeric==='string') return numeric;
+  const reduction=modified&&!nullEdit&&!numericEdit?lengthReduction(group,column,dialect):undefined;
   if(typeof reduction==='string') return reduction;
-  var proposal:SelectedImpact={revision,changeId:item.id,operation:nullability?'nullability':reduction?'narrow':rename?'rename':'drop',dialect,table,
-    column:field?.name??null,declaration:original?.span||old.span,excluded:[],excludedIds:[],reduction,nullability};
+  const operation=numeric?'numeric':nullability?'nullability':reduction?'narrow':rename?'rename':'drop';
+  var proposal:SelectedImpact={revision,changeId:item.id,operation,dialect,table,
+    column:field?.name??null,declaration:original?.span||old.span,excluded:[],excludedIds:[],reduction,nullability,numeric};
   if(rename){
     var span=column?.after?.span||group.after?.nameSpan;
     if(!span) return 'Missing replacement name.';
@@ -199,7 +294,8 @@ function comparisonAssessment(review:SchemaReview,decisions:RenameReview,revisio
         ['Review','Case conflict','Only in Before','Only in After'].includes(verdict))};
   });
   const current=impact?.revision===revision?impact:undefined;
-  const checked=current?.narrowing||current?.nullability;
+  const checked=current?.narrowing||current?.nullability||current?.numeric;
+  const checkedAttributes:ColumnAttribute[]=!checked?[]:checked.attribute==='Numeric'?checked.attributes:[checked.attribute];
   return {format:'sql-cartographer-comparison',version:checked?2:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
     dialect:review.before.dialect,completion:partialComparison(review)?'partial':'complete',
     coverage:{before:comparisonCoverage(review.before),after:comparisonCoverage(review.after)},counts:review.counts,
@@ -207,7 +303,7 @@ function comparisonAssessment(review:SchemaReview,decisions:RenameReview,revisio
     impact:current?{...current,scope:'Selected change only · Before with unchanged consumers',
       excluded:changes.filter(c=>c.id!==current.changeId).map(c=>c.id),
       excludedFacets:changes.find(c=>c.id===current.changeId)?.facets?.map(c=>c.attribute)
-        .filter(attribute=>attribute!==checked?.attribute)||[]}:null,
+        .filter(attribute=>!checkedAttributes.includes(attribute))||[]}:null,
     limitations:['Supplied declarations and confirmed coverage only. No combined After assessment.',
       'Ranges are zero-based UTF-16 offsets with exclusive ends. Missing declarations have no token range.',
       'Names may be sensitive. Unsafe names and default literals are omitted.']};
@@ -225,8 +321,12 @@ function comparisonMarkdown(report:ReturnType<typeof comparisonAssessment>):stri
   for(const [action,items] of Object.entries(report.decisions)){
     for(const d of items) lines.push('- '+action+' · '+d.from+(d.column?'.'+d.column:'')+' → '+d.to+(d.replacement?'.'+d.replacement:''));
   }
-  if(report.impact) lines.push('','## Selected change only','',report.impact.changeId+' · '+report.impact.operation,
-    '', '```json',JSON.stringify(report.impact,null,2),'```');
+  if(report.impact){
+    lines.push('','## Selected change only','',report.impact.changeId+' · '+report.impact.operation);
+    const numeric=report.impact.numeric;
+    if(numeric) lines.push('',numeric.before.value+' → '+numeric.after.value,'',...numericDetails(numeric).map(s=>'- '+s),'',numeric.warning);
+    lines.push('', '```json',JSON.stringify(report.impact,null,2),'```');
+  }
   lines.push('','## Differences','');
   for(const c of report.changes){
     lines.push('### '+c.id+' · '+c.kind+' · '+c.verdict+(c.unverified?' · Unverified':''),'');

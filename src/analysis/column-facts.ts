@@ -14,6 +14,7 @@ interface ComparisonColumn {
   name:string;
   span:SourceSpan;
   declaration:SourceSpan;
+  typeSpan?:SourceSpan;
   ordinal:number;
   facts:Partial<Record<ColumnAttribute,ColumnFact>>;
   primary:boolean;
@@ -58,6 +59,7 @@ function comparisonColumn(name:string,item:Token[],ordinal:number,dialect:Impact
       i+=5;
     }else return unknown('Unsupported type dimensions');
   }
+  column.typeSpan=impactSpan(item.slice(1,i));
   while(i<item.length){
     var start=i,word=item[i++].u;
     if((word==='NULL'||word==='NOT'&&item[i]?.u==='NULL')&&!facts.Nullability){

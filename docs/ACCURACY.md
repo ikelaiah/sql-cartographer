@@ -103,9 +103,9 @@ independently. A confirmed rename can therefore also be a modified column.
 Decisions are temporary and are never saved to a workspace or query file.
 
 Impact checks bind one verified removal, confirmed rename, supported
-length reduction or explicit nullability change to the original Before
-declaration. They assume
-unchanged consumers. Other differences, including type edits concurrent
+length reduction, explicit nullability change or numeric change to the
+original Before declaration. They assume unchanged consumers.
+Other differences, including type edits concurrent
 with a rename, are excluded. Additions, key changes and uncertain identities
 cannot start a check. The combined After state is outside the assessment.
 
@@ -142,6 +142,28 @@ the supplied declarations. Omitted nullability is never inferred.
   unmatched side independently of a stored column's declaration. This
   possibility follows plain named view outputs. No change in actual
   row counts or truth of a compound predicate is inferred.
+
+### Numeric capacity
+
+One T-SQL numeric check covers the changed type, precision and scale
+together on a matched column. Both sides need an unambiguous declaration
+without a rename, identity, generation or other changes to that column.
+
+- [DECIMAL and NUMERIC](https://learn.microsoft.com/en-us/sql/t-sql/data-types/decimal-and-numeric-transact-sql)
+  require explicit precision (1–38) and scale (0 through precision).
+  Whole digits equal precision minus scale. A smaller whole part can
+  overflow. A smaller fractional part can require rounding, which can
+  carry into the whole part even if whole-digit capacity is unchanged.
+- [Signed integer ranges](https://learn.microsoft.com/en-us/sql/t-sql/data-types/int-bigint-smallint-and-tinyint-transact-sql)
+  cover SMALLINT, INT or INTEGER, and BIGINT. The assessment stores
+  both endpoints as decimal strings to preserve exact 64-bit limits.
+- Widening can expose a consumer that still expects the earlier limits.
+  Equivalent spellings alone, approximate types, omitted dimensions and
+  conversions between families cannot start this investigation.
+
+The review follows supported writers, comparisons and mapped outputs.
+It does not infer implicit casts, calculate expression types, inspect
+stored data or predict a particular conversion result.
 
 Comparison JSON and Markdown identify the snapshot side and
 revision. Ranges count UTF-16 code units from zero and exclude the end.
@@ -263,11 +285,13 @@ failure of a specific field, expression or visual.
 ### Assessment scope and privacy
 
 The `sql-cartographer-impact` and `sql-cartographer-comparison` exports
-use version 2 for assessments that include `narrow` or `nullability`.
+use version 2 for assessments that include `narrow`, `nullability` or `numeric`.
 Uses, drops and renames retain version 1. The narrowing record includes the
 checked Length, Before and After token ranges, byte limits, revision,
 excluded change IDs, warning and consumer coverage. The nullability
-record provides the two explicit clauses and a default category.
+record provides the two explicit clauses and a default category. Numeric
+assessments identify all checked attributes, the complete type ranges in
+both snapshots and the two decimal capacities or signed integer limits.
 Evidence identifies the expression and its range without copying input
 values. An impact export
 with no supplied consumers is incomplete even with zero recorded gaps.
