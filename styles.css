@@ -812,6 +812,11 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #compare-pages{margin:10px 0}
 #impact-selected{padding:12px 20px;background:var(--chosen);color:var(--ink);border-bottom:1px solid var(--rule)}
 #impact-selected details{max-height:128px;overflow:auto}
+.impact-length{padding-left:12px;border-left:3px solid var(--marigold);margin-bottom:12px}
+.impact-length strong{display:block;font-size:15px;margin-bottom:4px}
+.impact-length .impact-actions{margin-top:8px}
+.impact-length .btn{white-space:normal;text-align:left;max-width:100%}
+.impact-length .btn:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
 #impact-selected summary{cursor:pointer;font-weight:600}
 #impact-selected summary:focus-visible,#compare-pages button:focus{outline:2px solid var(--steel);outline-offset:-2px}
 #compare-renames{border:1px solid var(--rule);border-radius:var(--r);margin:10px 0}

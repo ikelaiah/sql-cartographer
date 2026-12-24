@@ -16,6 +16,25 @@ function runImpactFixtures(record: (name: string, pass: boolean, detail?: unknow
     return step.value;
   }
   var files=[query,other,dynamic];
+  const contactDDL='CREATE TABLE dbo.Student (Id INT, Email VARCHAR(100) NULL);'+
+    'CREATE TABLE archive.Student (Id INT, Email VARCHAR(100) NULL);';
+  const contactRead='SELECT Address FROM dbo.vContact;';
+  const contactView='CREATE VIEW dbo.vContact AS SELECT Email AS Address FROM dbo.Student;';
+  const projected=check([contactView,contactRead],false,contactDDL,'Email');
+  const predicate=check(['CREATE VIEW dbo.vContact AS SELECT Id AS Address FROM dbo.Student WHERE Email=@search;',
+    contactRead],false,contactDDL,'Email');
+  record('an alias can transmit a narrower value but a filter cannot',projected.findings.length===2&&predicate.findings.length===2&&
+    narrowingReason(projected.findings[1]).includes('Uses a mapped output')&&
+    narrowingReason(predicate.findings[1]).includes('No value mapping')&&
+    !predicate.findings[1].references.some(r=>r.mapped),predicate);
+  const contactUses=check(['CREATE PROC dbo.SetContact AS BEGIN UPDATE dbo.Student SET Email=@v WHERE Email=@old; END;',
+    'SELECT s.Id FROM dbo.Student s JOIN archive.Student a ON s.Email=a.Email;',
+    'SELECT Email FROM archive.Student;',dynamic,'SELECT * FROM dbo.Student;',
+    'INSERT INTO dbo.Student VALUES (1,@v);'],false,contactDDL,'Email');
+  const reasons=contactUses.findings.map(narrowingReason);
+  record('length review preserves multiple roles and leaves implicit and dynamic uses unproven',
+    contactUses.gaps.length===1&&contactUses.findings.length===4&&reasons[0].includes('Write target')&&reasons[0].includes('Comparison')&&
+    reasons[1].includes('Comparison')&&reasons.slice(2).every(r=>r.includes('No individual value')),contactUses);
   var uses=check(files);
   var drop=check(files,true);
   record('uses and drop keep one consumer, two locations and one independent gap',

@@ -28,7 +28,7 @@ function createImpactView(){
   var attachments: ImpactAttachment[]=[];
   var nextId=1, revision=0, timer: number | undefined;
   var target: {schema: SchemaResult; table: SchemaEntity; column: string} | null=null;
-  var operation: 'uses'|'drop'|'rename'='uses';
+  var operation: AssessmentContext['operation']='uses';
   var proposedName=get('name') as HTMLInputElement;
   var confirmed=get('confirm') as HTMLInputElement;
   var defaultSupport=get('support').textContent;
@@ -41,6 +41,7 @@ function createImpactView(){
       (get(id) as HTMLButtonElement).disabled=locked;
     }
     get('selected').hidden=!locked;
+    get('modes').hidden=locked&&!!selected?.reduction;
     get('back').textContent=locked?'Back to comparison':'Back to diagram';
   }
   function profile(): ImpactDialect {return dialect.value as ImpactDialect;}
@@ -190,10 +191,11 @@ function createImpactView(){
       pending||readingCatalogue?'Reading local files…':catalogueError?catalogueError:
       !valid?'Enter one valid name without the schema.':
       renaming&&!confirmed.checked?'Confirm the proposed name before checking the rename.':
-      !ddlConsumers&&empty?'No consumer SQL supplied. Paste SQL or add SQL or RDL files.':
-      !ddlConsumers&&!sources().length?'No readable files. Retry or remove failed inputs.':'';
+      !ddlConsumers&&empty&&!selected?.reduction?'No consumer SQL supplied. Paste SQL or add SQL or RDL files.':
+      !ddlConsumers&&!empty&&!sources().length?'No readable files. Retry or remove failed inputs.':'';
     run.disabled=!!reason;
-    status.textContent=reason||message||(empty?'No consumer SQL supplied. You can check declarations in the DDL.':'Ready to check the supplied inputs.');
+    status.textContent=reason||message||(empty&&selected?.reduction?'No consumer SQL supplied. Check the declaration alone or add SQL and reports.':
+      empty?'No consumer SQL supplied. You can check declarations in the DDL.':'Ready to check the supplied inputs.');
   }
   async function read(file: ImpactAttachment): Promise<void> {
     file.state='Reading';
@@ -329,7 +331,8 @@ function createImpactView(){
       }
       if(finding.effect==='retained') card.className='impact-use';
       var positional=finding.references.some(function(r){return r.role==='Positional insert';});
-      var reason=finding.effect==='comparison'?'':finding.effect==='retained'?
+      if(narrowing&&finding.references.some(r=>r.role==='Insert'||r.role==='Update')) card.className='impact-warning';
+      var reason=narrowing?narrowingReason(finding):finding.effect==='comparison'?'':finding.effect==='retained'?
         'Retained · The supplied output or object name still resolves.':
         finding.effect==='exposure'?
         finding.kind==='report'?'Contains a dependent dataset. No report field failure is established.':
@@ -350,9 +353,11 @@ function createImpactView(){
       return card;
     }
     var lookup=impactIndex(result);
+    const narrowing=selected&&narrowingAssessment(selected,result);
+    if(narrowing?.consumerCoverage==='unsupplied') status.textContent='Declaration checked · No consumer SQL supplied. Consumer coverage is unknown.';
     if(selected){
       summaryResult={revision:selected.revision,changeId:selected.changeId,operation:selected.operation,
-        impactRevision:revision,counts:lookup.counts};
+        impactRevision:revision,counts:lookup.counts,narrowing};
     }
     var graph=false, listPage=0;
     var route: ImpactLink[]=[];
@@ -362,7 +367,7 @@ function createImpactView(){
     for(const row of rows){
       var f=result.findings[row];
       var gap=result.gaps[-row-1];
-      var label=f?[title(f),sourceInfo(f),f.effect,f.kind,
+      var label=f?[title(f),sourceInfo(f),f.effect,f.kind,narrowing?narrowingReason(f):'',
         f.references.map(function(r){return [r.role,r.column,r.output?.name,r.change?.verdict].join(' ');}).join(' ')]:
         [sourceLabel(byId.get(gap.sourceId)!),gap.reason];
       labels.set(row,label.join(' ').toLowerCase());
@@ -472,7 +477,8 @@ function createImpactView(){
         add(output,'div',result.rename.before+' → '+result.rename.after).className='impact-transition';
         locationButton(output,byId.get(IMPACT_DDL_ID)!,result.rename.declaration,'Original declaration');
       }
-      if(!inputs.some(function(s){return s.id>=0;})) add(output,'p','DDL only. No separate consumer files checked.');
+      if(!inputs.some(function(s){return s.id>=0;})) add(output,'p',narrowing?
+        'Add SQL or reports to investigate writers and readers.':'DDL only. No separate consumer files checked.');
       if(gaps) add(output,'p','Coverage is incomplete. Unchecked SQL may contain other uses.');
       if(graph) graphView();
       else listView();
@@ -485,7 +491,7 @@ function createImpactView(){
     var job=revision;
     function save(markdown: boolean): void {
       if(!target||job!==revision||!reviewed||!dialog.open) return;
-      var assessment=buildImpactAssessment(result,lookup,{operation:operation,dialect:profile(),
+      var assessment=buildImpactAssessment(result,lookup,{operation:operation,dialect:profile(),narrowing,
         table:target.table.name,column:subject.value==='table'?null:target.column,catalogue:!!metadata});
       var text=markdown?impactMarkdown(assessment):JSON.stringify(assessment,null,2);
       var anchor=document.createElement('a');
@@ -654,7 +660,7 @@ function createImpactView(){
   };
   return {
     invalidate:invalidate,
-    investigate:function(schema:SchemaResult,proposal:SelectedImpact,back:(summary?:ComparisonImpactSummary)=>void){
+    investigate:function(schema:SchemaResult,proposal:SelectedImpact,after:string,back:(summary?:ComparisonImpactSummary)=>void){
       previousDialect=dialect.value;
       selected=proposal;
       resume=back;
@@ -667,6 +673,17 @@ function createImpactView(){
       lockSelection(true);
       var note=get('selected');
       note.replaceChildren();
+      const length=proposal.reduction;
+      if(length){
+        const panel=add(note,'div','');
+        panel.className='impact-length';
+        add(panel,'strong','Maximum length reduced · VARCHAR('+length.before.value+') → VARCHAR('+length.after.value+')');
+        add(panel,'div',length.warning);
+        const limits=add(panel,'div','');
+        limits.className='impact-actions';
+        locationButton(limits,{id:IMPACT_DDL_ID,name:'Before',text:schema.text},length.before,'Before · '+length.before.value+' bytes');
+        locationButton(limits,{id:IMPACT_DDL_ID,name:'After',text:after},length.after,'After · '+length.after.value+' bytes');
+      }
       add(note,'strong','Selected change only · '+proposal.changeId+' · Before revision '+proposal.revision);
       add(note,'div','Checks unchanged consumers against this operation on Before. The combined After schema is not assessed.');
       if(proposal.excluded.length){
@@ -678,7 +695,8 @@ function createImpactView(){
       reset();
       dialog.showModal();
       dialog.scrollTop=0;
-      editor.focus({preventScroll:true});
+      if(length) note.querySelector('button')?.focus({preventScroll:true});
+      else editor.focus({preventScroll:true});
     },
     open:function(schema: SchemaResult,table: SchemaEntity,column: string){
       target={schema:schema,table:table,column:column};

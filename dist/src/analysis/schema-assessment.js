@@ -12,6 +12,35 @@ function comparisonChanges(review) {
     }
     return items;
 }
+function lengthReduction(group, column, dialect) {
+    var _a, _b, _c, _d;
+    const a = column.before, b = column.after;
+    if (!((_a = column.changes) === null || _a === void 0 ? void 0 : _a.some(c => c.attribute === 'Length')))
+        return 'Impact is unavailable for these column changes.';
+    if (!a || !b || a.issue || b.issue || group.renamed || a.name !== b.name || ((_b = column.changes) === null || _b === void 0 ? void 0 : _b.length) !== 1 ||
+        ((_c = a.facts.Type) === null || _c === void 0 ? void 0 : _c.value) !== 'VARCHAR' || ((_d = b.facts.Type) === null || _d === void 0 ? void 0 : _d.value) !== 'VARCHAR') {
+        return 'Choose a verified VARCHAR length reduction with no rename or other edits to this column.';
+    }
+    if (dialect === 'sqlite')
+        return 'SQLite does not enforce a VARCHAR length from this declaration.';
+    if (dialect !== 'tsql')
+        return 'Length impact is available for T-SQL VARCHAR only.';
+    const old = a.facts.Length, next = b.facts.Length;
+    const valid = (fact) => /^[1-9]\d{0,3}$/.test(fact.value) && Number(fact.value) <= 8000;
+    if (!old || !next || !valid(old) || !valid(next))
+        return 'Both VARCHAR lengths must be explicit numbers from 1 to 8000.';
+    const before = Number(old.value), after = Number(next.value);
+    if (after >= before)
+        return 'Only a decrease in the declared byte limit can start this check.';
+    const range = before === after + 1 ? String(before) : (after + 1) + '–' + before;
+    return { attribute: 'Length', type: 'VARCHAR', unit: 'bytes', before: Object.assign(Object.assign({}, old.span), { value: before }), after: Object.assign(Object.assign({}, next.span), { value: after }),
+        warning: 'Values requiring ' + range + ' bytes could exceed the new limit. Check stored values and incoming writes. No rows were inspected.' };
+}
+function narrowingAssessment(selected, result) {
+    if (!selected.reduction)
+        return undefined;
+    return Object.assign(Object.assign({ changeId: selected.changeId, revision: selected.revision }, selected.reduction), { excluded: selected.excludedIds, scope: 'Selected length only · Before with unchanged consumers', consumerCoverage: !result.coverage.length ? 'unsupplied' : result.gaps.length ? 'partial' : 'checked' });
+}
 /* Bind to the original parser spans. Display labels and folded comparison
    names need not match the diagram's spelling or its internal IDs. */
 function comparisonProposal(schema, review, items, item, revision) {
@@ -19,8 +48,9 @@ function comparisonProposal(schema, review, items, item, revision) {
     const group = item.group, old = group.before, column = item.column, rename = item.verdict === 'Renamed';
     if (review.blocked || !items.includes(item) || schema.text !== review.before.text)
         return 'Refresh and compare the current Before declaration.';
-    if (!old || group.issue || item.key || (!rename && item.verdict !== 'Removed' && item.verdict !== 'Table removed')) {
-        return 'Impact requires a verified removal or a confirmed table or column rename.';
+    const modified = column && item.verdict === 'Modified';
+    if (!old || group.issue || item.key || (!modified && !rename && item.verdict !== 'Removed' && item.verdict !== 'Table removed')) {
+        return 'Choose a verified removal, confirmed rename or supported T-SQL VARCHAR reduction.';
     }
     var table = schema.entities.find(t => t.kind === 'table' && !t.unresolved && t.span.start === old.span.start);
     if (!table)
@@ -30,8 +60,11 @@ function comparisonProposal(schema, review, items, item, revision) {
     if (column && !field)
         return 'The Before column cannot be resolved in the diagram.';
     var dialect = review.before.dialect || 'tsql';
-    var proposal = { revision, changeId: item.id, operation: rename ? 'rename' : 'drop', dialect, table,
-        column: (_a = field === null || field === void 0 ? void 0 : field.name) !== null && _a !== void 0 ? _a : null, declaration: (original === null || original === void 0 ? void 0 : original.span) || old.span, excluded: [] };
+    const reduction = modified ? lengthReduction(group, column, dialect) : undefined;
+    if (typeof reduction === 'string')
+        return reduction;
+    var proposal = { revision, changeId: item.id, operation: reduction ? 'narrow' : rename ? 'rename' : 'drop', dialect, table,
+        column: (_a = field === null || field === void 0 ? void 0 : field.name) !== null && _a !== void 0 ? _a : null, declaration: (original === null || original === void 0 ? void 0 : original.span) || old.span, excluded: [], excludedIds: [], reduction };
     if (rename) {
         var span = ((_b = column === null || column === void 0 ? void 0 : column.after) === null || _b === void 0 ? void 0 : _b.span) || ((_c = group.after) === null || _c === void 0 ? void 0 : _c.nameSpan);
         if (!span)
@@ -43,10 +76,11 @@ function comparisonProposal(schema, review, items, item, revision) {
     for (const other of items) {
         if (other === item)
             continue;
+        proposal.excludedIds.push(other.id);
         var name = ((_e = (_d = other.column) === null || _d === void 0 ? void 0 : _d.before) === null || _e === void 0 ? void 0 : _e.name) || ((_g = (_f = other.column) === null || _f === void 0 ? void 0 : _f.after) === null || _g === void 0 ? void 0 : _g.name) || ((_h = other.key) === null || _h === void 0 ? void 0 : _h.detail);
         proposal.excluded.push(other.id + ' · ' + other.group.name + (name ? ' · ' + name : '') + ' · ' + other.verdict);
     }
-    if ((_j = column === null || column === void 0 ? void 0 : column.changes) === null || _j === void 0 ? void 0 : _j.length)
+    if (!reduction && ((_j = column === null || column === void 0 ? void 0 : column.changes) === null || _j === void 0 ? void 0 : _j.length))
         proposal.excluded.unshift('Other changes on this column · ' + column.changes.map(c => c.attribute).join(', '));
     if ((original === null || original === void 0 ? void 0 : original.issue) || ((_k = column === null || column === void 0 ? void 0 : column.after) === null || _k === void 0 ? void 0 : _k.issue))
         proposal.excluded.unshift('Unverified column attributes');
@@ -102,11 +136,12 @@ function comparisonAssessment(review, decisions, revision, impact) {
             unverified: !!(group.issue || ((_b = column === null || column === void 0 ? void 0 : column.before) === null || _b === void 0 ? void 0 : _b.issue) || ((_c = column === null || column === void 0 ? void 0 : column.after) === null || _c === void 0 ? void 0 : _c.issue) ||
                 ['Review', 'Case conflict', 'Only in Before', 'Only in After'].includes(verdict)) };
     });
-    return { format: 'sql-cartographer-comparison', version: 1, revision, direction: 'Before → After', scope: 'Full comparison · Same database',
+    const current = (impact === null || impact === void 0 ? void 0 : impact.revision) === revision ? impact : undefined;
+    return { format: 'sql-cartographer-comparison', version: (current === null || current === void 0 ? void 0 : current.narrowing) ? 2 : 1, revision, direction: 'Before → After', scope: 'Full comparison · Same database',
         dialect: review.before.dialect, completion: partialComparison(review) ? 'partial' : 'complete',
         coverage: { before: comparisonCoverage(review.before), after: comparisonCoverage(review.after) }, counts: review.counts,
         decisions: { confirmed: decisions.confirmed.map(decision), rejected: decisions.rejected.map(decision) }, changes,
-        impact: (impact === null || impact === void 0 ? void 0 : impact.revision) === revision ? Object.assign(Object.assign({}, impact), { scope: 'Selected change only · Before with unchanged consumers', excluded: changes.filter(c => c.id !== impact.changeId).map(c => c.id), excludedFacets: ((_b = (_a = changes.find(c => c.id === impact.changeId)) === null || _a === void 0 ? void 0 : _a.facets) === null || _b === void 0 ? void 0 : _b.map(c => c.attribute)) || [] }) : null,
+        impact: current ? Object.assign(Object.assign({}, current), { scope: 'Selected change only · Before with unchanged consumers', excluded: changes.filter(c => c.id !== current.changeId).map(c => c.id), excludedFacets: ((_b = (_a = changes.find(c => c.id === current.changeId)) === null || _a === void 0 ? void 0 : _a.facets) === null || _b === void 0 ? void 0 : _b.map(c => c.attribute).filter(attribute => { var _a; return attribute !== ((_a = current.narrowing) === null || _a === void 0 ? void 0 : _a.attribute); })) || [] }) : null,
         limitations: ['Supplied declarations and confirmed coverage only. No combined After assessment.',
             'Ranges are zero-based UTF-16 offsets with exclusive ends. Missing declarations have no token range.',
             'Names may be sensitive. Unsafe names and default literals are omitted.'] };

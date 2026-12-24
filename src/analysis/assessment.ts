@@ -49,7 +49,8 @@ function impactRoute(index: ImpactIndex,link: ImpactLink): ImpactLink[] {
 }
 
 interface AssessmentContext {
-  operation: 'uses' | 'drop' | 'rename';
+  operation: 'uses' | SelectedImpact['operation'];
+  narrowing?:ReturnType<typeof narrowingAssessment>;
   dialect: ImpactDialect;
   table: string;
   column: string | null;
@@ -75,6 +76,27 @@ function assessmentGap(reason: string): string {
   if(/foreign key|column pairing/i.test(reason)) return 'Unverified constraint';
   if(/declaration|exact source|named column/i.test(reason)) return 'Missing or inexact binding';
   return 'Unsupported syntax or scope';
+}
+
+// A narrower column still binds. Distinguish value paths from dependencies
+// on a definition, including when only an alternate path carries the value.
+function narrowingReason(f: ImpactFinding): string {
+  if(f.constraint) return 'Check the byte limits on both sides of this foreign key.';
+  if(f.kind==='report') return 'Contains a dependent dataset. No report field failure is established.';
+  if(f.effect==='exposure'){
+    return f.parents?.some(p=>p.references.some(r=>r.mapped))?
+      'Uses a mapped output of the narrowed column. Review the expected width.':
+      'Depends on an affected definition. No value mapping to the narrowed column is established.';
+  }
+  const roles=new Set(f.references.map(r=>r.role));
+  const reasons:string[]=[];
+  if(roles.has('Insert')||roles.has('Update')) reasons.push('Write target · Check incoming values for possible truncation or rejection.');
+  if(roles.has('Assignment input')) reasons.push('Assignment input · Check the receiving expression.');
+  if(roles.has('Projection')) reasons.push(f.references.some(r=>r.mapped&&r.output)?
+    'Mapped output · Review consumers of this field.':'Projection · Review the expected output width.');
+  if(roles.has('Join')||roles.has('Filter')||roles.has('Having')) reasons.push('Comparison · Review assumptions about matching values.');
+  if(roles.has('Wildcard')||roles.has('Positional insert')) reasons.push('Review column positions. No individual value mapping is assumed.');
+  return reasons.join(' ')||'Review how this reference uses the narrower column.';
 }
 
 function assessmentReason(f: ImpactFinding): string {
@@ -113,12 +135,13 @@ function buildImpactAssessment(result: ImpactResult,index: ImpactIndex,context: 
     return {id:'F'+(i+1),name:assessmentName(f.name),
       keyPairs:f.keyPairs?.map(function(p){return {local:assessmentName(p.local),referenced:assessmentName(p.referenced)};}),
       kind:f.kind||(f.constraint?'constraint':'statement'),group:f.constraint?'constraint':f.distance===1?'direct':'downstream',
-      distance:f.distance||1,effect:f.effect,reason:assessmentReason(f),...location(f),
+      distance:f.distance||1,effect:f.effect,reason:context.narrowing?narrowingReason(f):assessmentReason(f),...location(f),
       paths:paths,alternatePaths:paths.length-1};
   });
   return {
-    format:'sql-cartographer-impact',version:1,analysisVersion:1,scope:'full',
-    completion:result.gaps.length?'incomplete':'complete',
+    format:'sql-cartographer-impact',version:context.narrowing?2:1,analysisVersion:1,scope:'full',
+    narrowing:context.narrowing,
+    completion:result.gaps.length||context.narrowing?.consumerCoverage==='unsupplied'?'incomplete':'complete',
     operation:context.operation,dialect:context.dialect,database:'Same database as DDL',catalogue:context.catalogue,
     target:{table:assessmentName(context.table),column:assessmentName(context.column),
       proposed:assessmentName(result.rename?.after),declaration:result.rename?range(result.rename.declaration):null},
@@ -145,6 +168,13 @@ function impactMarkdown(a: ReturnType<typeof buildImpactAssessment>): string {
       c.references+' references · '+c.unknown+' unknown','',
     '## Assumptions and coverage','',...a.assumptions.map(function(s){return '- '+s;})];
   for(const source of a.coverage) lines.push('- Source '+source.sourceId+' · '+source.status);
+  if(a.narrowing) {
+    const n=a.narrowing;
+    lines.push('','## Maximum length reduced','',n.type+' · '+n.before.value+' → '+n.after.value+' '+n.unit,
+      '',n.warning,'',n.scope+' · Consumer coverage '+n.consumerCoverage,
+      '',n.changeId+' · Revision '+n.revision+' · '+n.attribute+' · Before '+span(n.before)+' · After '+span(n.after),
+      'Excluded changes · '+(n.excluded.join(', ')||'none'));
+  }
   lines.push('','## Findings','');
   for(const f of a.findings){
     lines.push('### '+f.id+' · `'+(f.name||f.kind)+'`','',

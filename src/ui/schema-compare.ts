@@ -30,7 +30,8 @@ function createSchemaComparison(impact:ReturnType<typeof createImpactView>){
       get('impact-note').textContent=proposal;
       return;
     }
-    get('impact-note').textContent='Selected change only · Check unchanged consumers against Before. '+
+    get('impact-note').textContent=(proposal.reduction?'Check the smaller byte limit and any supplied consumers. ':
+      'Selected change only · Check unchanged consumers against Before. ')+
       (proposal.excluded.length?proposal.excluded.length+' other differences excluded.':'');
     investigate.onclick=function(){
       if(!dialog.open||proposal.revision!==revision||evidence.hidden) return;
@@ -38,13 +39,14 @@ function createSchemaComparison(impact:ReturnType<typeof createImpactView>){
       get('attached').textContent='';
       handoff=true;
       dialog.close();
-      impact.investigate(schema,proposal,function(summary){
+      impact.investigate(schema,proposal,after.value,function(summary){
         if(!handoff||proposal.revision!==revision) return;
         handoff=false;
         attached=summary;
         if(summary){
           var c=summary.counts;
-          get('attached').textContent='Selected change only · '+summary.changeId+' · '+c.direct+' direct · '+
+          get('attached').textContent='Selected change only · '+summary.changeId+' · '+
+            (summary.narrowing?'Length reduced · Consumer coverage '+summary.narrowing.consumerCoverage+' · ':'')+c.direct+' direct · '+
             c.downstream+' downstream · '+c.constraints+' constraints · '+c.unknown+' unknown';
         }
         dialog.showModal();

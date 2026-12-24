@@ -6,10 +6,20 @@ interface ComparisonChange {
   key?:KeyDifference;
   verdict:string;
 }
+interface LengthReduction {
+  attribute:'Length';
+  type:'VARCHAR';
+  unit:'bytes';
+  before:SourceSpan & {value:number};
+  after:SourceSpan & {value:number};
+  warning:string;
+}
 interface SelectedImpact {
   revision:number;
   changeId:string;
-  operation:'drop'|'rename';
+  operation:'drop'|'rename'|'narrow';
+  reduction?:LengthReduction;
+  excludedIds:string[];
   dialect:ImpactDialect;
   table:SchemaEntity;
   column:string|null;
@@ -20,7 +30,8 @@ interface SelectedImpact {
 interface ComparisonImpactSummary {
   revision:number;
   changeId:string;
-  operation:'drop'|'rename';
+  operation:SelectedImpact['operation'];
+  narrowing?:ReturnType<typeof narrowingAssessment>;
   impactRevision:number;
   counts:ImpactIndex['counts'];
 }
@@ -37,14 +48,41 @@ function comparisonChanges(review:SchemaReview):ComparisonChange[]{
   return items;
 }
 
+function lengthReduction(group:TableComparison,column:ColumnDifference,dialect:ImpactDialect):LengthReduction|string {
+  const a=column.before,b=column.after;
+  if(!column.changes?.some(c=>c.attribute==='Length')) return 'Impact is unavailable for these column changes.';
+  if(!a||!b||a.issue||b.issue||group.renamed||a.name!==b.name||column.changes?.length!==1||
+      a.facts.Type?.value!=='VARCHAR'||b.facts.Type?.value!=='VARCHAR'){
+    return 'Choose a verified VARCHAR length reduction with no rename or other edits to this column.';
+  }
+  if(dialect==='sqlite') return 'SQLite does not enforce a VARCHAR length from this declaration.';
+  if(dialect!=='tsql') return 'Length impact is available for T-SQL VARCHAR only.';
+  const old=a.facts.Length,next=b.facts.Length;
+  const valid=(fact:ColumnFact)=>/^[1-9]\d{0,3}$/.test(fact.value)&&Number(fact.value)<=8000;
+  if(!old||!next||!valid(old)||!valid(next)) return 'Both VARCHAR lengths must be explicit numbers from 1 to 8000.';
+  const before=Number(old.value),after=Number(next.value);
+  if(after>=before) return 'Only a decrease in the declared byte limit can start this check.';
+  const range=before===after+1?String(before):(after+1)+'–'+before;
+  return {attribute:'Length',type:'VARCHAR',unit:'bytes',before:{...old.span,value:before},after:{...next.span,value:after},
+    warning:'Values requiring '+range+' bytes could exceed the new limit. Check stored values and incoming writes. No rows were inspected.'};
+}
+
+function narrowingAssessment(selected:SelectedImpact,result:ImpactResult) {
+  if(!selected.reduction) return undefined;
+  return {changeId:selected.changeId,revision:selected.revision,...selected.reduction,
+    excluded:selected.excludedIds,scope:'Selected length only · Before with unchanged consumers',
+    consumerCoverage:!result.coverage.length?'unsupplied':result.gaps.length?'partial':'checked'};
+}
+
 /* Bind to the original parser spans. Display labels and folded comparison
    names need not match the diagram's spelling or its internal IDs. */
 function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:ComparisonChange[],item:ComparisonChange,
                             revision:number):SelectedImpact|string {
   const group=item.group,old=group.before,column=item.column,rename=item.verdict==='Renamed';
   if(review.blocked||!items.includes(item)||schema.text!==review.before.text) return 'Refresh and compare the current Before declaration.';
-  if(!old||group.issue||item.key||(!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
-    return 'Impact requires a verified removal or a confirmed table or column rename.';
+  const modified=column&&item.verdict==='Modified';
+  if(!old||group.issue||item.key||(!modified&&!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
+    return 'Choose a verified removal, confirmed rename or supported T-SQL VARCHAR reduction.';
   }
   var table=schema.entities.find(t=>t.kind==='table'&&!t.unresolved&&t.span.start===old.span.start);
   if(!table) return 'The Before table cannot be resolved in the diagram.';
@@ -52,8 +90,10 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   var field=table.columns.find(c=>c.span.start===original?.span.start);
   if(column&&!field) return 'The Before column cannot be resolved in the diagram.';
   var dialect=review.before.dialect||'tsql';
-  var proposal:SelectedImpact={revision,changeId:item.id,operation:rename?'rename':'drop',dialect,table,
-    column:field?.name??null,declaration:original?.span||old.span,excluded:[]};
+  const reduction=modified?lengthReduction(group,column,dialect):undefined;
+  if(typeof reduction==='string') return reduction;
+  var proposal:SelectedImpact={revision,changeId:item.id,operation:reduction?'narrow':rename?'rename':'drop',dialect,table,
+    column:field?.name??null,declaration:original?.span||old.span,excluded:[],excludedIds:[],reduction};
   if(rename){
     var span=column?.after?.span||group.after?.nameSpan;
     if(!span) return 'Missing replacement name.';
@@ -62,10 +102,11 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   }
   for(const other of items){
     if(other===item) continue;
+    proposal.excludedIds.push(other.id);
     var name=other.column?.before?.name||other.column?.after?.name||other.key?.detail;
     proposal.excluded.push(other.id+' · '+other.group.name+(name?' · '+name:'')+' · '+other.verdict);
   }
-  if(column?.changes?.length) proposal.excluded.unshift('Other changes on this column · '+column.changes.map(c=>c.attribute).join(', '));
+  if(!reduction&&column?.changes?.length) proposal.excluded.unshift('Other changes on this column · '+column.changes.map(c=>c.attribute).join(', '));
   if(original?.issue||column?.after?.issue) proposal.excluded.unshift('Unverified column attributes');
   return proposal;
 }
@@ -113,13 +154,15 @@ function comparisonAssessment(review:SchemaReview,decisions:RenameReview,revisio
       unverified:!!(group.issue||column?.before?.issue||column?.after?.issue||
         ['Review','Case conflict','Only in Before','Only in After'].includes(verdict))};
   });
-  return {format:'sql-cartographer-comparison',version:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
+  const current=impact?.revision===revision?impact:undefined;
+  return {format:'sql-cartographer-comparison',version:current?.narrowing?2:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
     dialect:review.before.dialect,completion:partialComparison(review)?'partial':'complete',
     coverage:{before:comparisonCoverage(review.before),after:comparisonCoverage(review.after)},counts:review.counts,
     decisions:{confirmed:decisions.confirmed.map(decision),rejected:decisions.rejected.map(decision)},changes,
-    impact:impact?.revision===revision?{...impact,scope:'Selected change only · Before with unchanged consumers',
-      excluded:changes.filter(c=>c.id!==impact.changeId).map(c=>c.id),
-      excludedFacets:changes.find(c=>c.id===impact.changeId)?.facets?.map(c=>c.attribute)||[]}:null,
+    impact:current?{...current,scope:'Selected change only · Before with unchanged consumers',
+      excluded:changes.filter(c=>c.id!==current.changeId).map(c=>c.id),
+      excludedFacets:changes.find(c=>c.id===current.changeId)?.facets?.map(c=>c.attribute)
+        .filter(attribute=>attribute!==current.narrowing?.attribute)||[]}:null,
     limitations:['Supplied declarations and confirmed coverage only. No combined After assessment.',
       'Ranges are zero-based UTF-16 offsets with exclusive ends. Missing declarations have no token range.',
       'Names may be sensitive. Unsafe names and default literals are omitted.']};

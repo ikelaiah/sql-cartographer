@@ -472,12 +472,26 @@ The After draft can stay in the tab. No DDL or saved query is rewritten.
 
 #### Investigate a selected change
 
-Open a verified table or column removal, or a rename you confirmed.
+Open a verified table or column removal, a rename you confirmed, or
+a supported T-SQL VARCHAR length reduction.
 Choose **Investigate impact**. For example, after confirming a rename
 from `Fee` to `Tuition`, paste `SELECT Fee FROM dbo.Student` and choose
 **Check impact**. Inspect the original reference to `Fee`. The target,
 operation, name and dialect come from the comparison and stay locked.
 Expand **Excluded differences** to see what this check leaves out.
+
+To review a smaller limit, compare `Email VARCHAR(100) NULL` with
+`Email VARCHAR(50) NULL` on the same T-SQL table. Select the modified
+column and choose **Investigate impact**. Use the **Before** and **After**
+buttons to inspect the original length tokens. Values requiring 51–100
+bytes could exceed the new limit. The tool has no access to stored rows.
+
+Choose **Check impact** with empty inputs to save a declaration-only
+assessment. Consumer coverage remains unknown. Then try
+`UPDATE dbo.Student SET Email = @Email WHERE StudentId = @Id`.
+Check again and open the write target. Verify the sizes of incoming
+values separately. A filter on Email can depend on the column without
+passing its value to the output.
 
 Choose **Back to comparison** to return to the selected row with the
 filter and decisions intact. The latest completed check adds a summary
