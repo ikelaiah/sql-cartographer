@@ -4,85 +4,111 @@
 interface ComparisonInput {
   text: string;
   complete: boolean;
-}
-interface ComparisonColumn {
-  name: string;
-  span: SourceSpan;
+  dialect?: ImpactDialect;
+  inventory?: string;
 }
 interface ComparisonTable {
+  schema: string;
+  kind: 'table'|'view';
   name: string;
   span: SourceSpan;
   columns: Map<string,ComparisonColumn>;
   issue?: string;
 }
 interface ComparisonSnapshot extends ComparisonInput {
+  completeSchemas: Set<string>;
   tables: Map<string,ComparisonTable>;
   blocked?: string;
 }
 
-function comparisonName(token?: Token): string | null {
+function comparisonName(token: Token|undefined,dialect: ImpactDialect): string | null {
   var name=impactIdentifier(token);
   if(!token||!name||name.length>128||name.trim()!==name||/[.]|\s{2}|[^\S ]/.test(name)) return null;
   if(token.v[0]!=='['&&IMPACT_RESERVED.has(token.u)) return null;
+  if(dialect==='postgres'&&name.length>63) return null;
   return name;
 }
 
 /* Only an isolated, balanced CREATE TABLE can be quarantined locally.
    Reject unknown batches, trailing operations and malformed boundaries. */
 function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonSnapshot> {
-  var result: ComparisonSnapshot={...input,tables:new Map()};
-  var tokens=tokenize(input.text);
+  var dialect=input.dialect||'tsql';
+  var result: ComparisonSnapshot={...input,dialect:dialect,tables:new Map(),completeSchemas:new Set()};
   function block(reason: string): ComparisonSnapshot {
     result.blocked=reason;
     return result;
   }
+  if(!['tsql','postgres','db2','sqlite'].includes(dialect)) return block('Unknown dialect profile.');
+  if(input.inventory?.trim()){
+    for(const part of input.inventory.split(',')){
+      var name=impactNewName(part,dialect);
+      if(!name) return block('Enter complete schema names separated by commas. Use the selected dialect’s identifier spelling.');
+      result.completeSchemas.add(name);
+    }
+  }
+  var parsed=impactTokens(input.text,dialect);
+  if(typeof parsed==='string') return block(parsed);
+  var tokens=parsed;
   if(tokens.diagnostics?.length) return block(tokens.diagnostics[0].message);
   function separator(i: number): boolean {
     var t=tokens[i];
-    return t.v===';'||t.u==='GO'&&t.nl&&(!tokens[i+1]||tokens[i+1].nl);
+    return t.v===';'||dialect==='tsql'&&t.u==='GO'&&t.nl&&(!tokens[i+1]||tokens[i+1].nl);
   }
   var i=0;
   while(i<tokens.length){
     if(separator(i)){i++;continue;}
     var start=tokens[i].pos;
-    if(tokens[i].u!=='CREATE'||tokens[i+1]?.u!=='TABLE'){
+    var view=tokens[i+1]?.u==='VIEW';
+    if(tokens[i].u!=='CREATE'||!view&&tokens[i+1]?.u!=='TABLE'){
       return block('Supply CREATE TABLE snapshots only. Migration scripts and other statements cannot be compared.');
     }
-    var schema=comparisonName(tokens[i+2]),name=comparisonName(tokens[i+4]);
-    if(!schema||tokens[i+3]?.v!=='.'||!name||tokens[i+5]?.v!=='('){
+    var schema=comparisonName(tokens[i+2],dialect),object=comparisonName(tokens[i+4],dialect);
+    if(!schema||tokens[i+3]?.v!=='.'||!object||tokens[i+5]?.u!==(view?'AS':'(')){
       return block('Use schema-qualified tables with explicit column lists, such as dbo.Student (Id INT).');
     }
-    var table: ComparisonTable={name:schema+'.'+name,span:{start:start,end:start},columns:new Map()};
+    var table: ComparisonTable={name:schema+'.'+object,schema:schema,kind:view?'view':'table',
+      span:{start:start,end:start},columns:new Map()};
     var key=table.name.toUpperCase();
     i+=6;
+    // Account for views without turning a table-to-view replacement into a drop.
+    if(view){
+      if(tokens[i]?.u!=='SELECT') return block('Only simple CREATE VIEW … AS SELECT declarations can be isolated.');
+      while(i<tokens.length&&!separator(i)){
+        if(/^(CREATE|DROP|ALTER|USE|EXEC|EXECUTE|RENAME|GO|TRUNCATE|INSERT|UPDATE|DELETE|MERGE)$/.test(tokens[i].u)){
+          return block('Unexpected statement in a view. Supply separate snapshots.');
+        }
+        table.span.end=tokens[i++].end;
+      }
+      table.issue='View declaration · table and view comparisons are unsupported.';
+    }
     var primary=false;
-    while(i<tokens.length){
-      var first=tokens[i],column=comparisonName(first);
+    while(!view&&i<tokens.length){
+      var first=tokens[i],column=comparisonName(first,dialect);
       var end=i,depth=0;
       while(end<tokens.length){
         var value=tokens[end].v;
         if(!depth&&(value===','||value===')')) break;
-        if(value===';'||tokens[end].u==='GO') return block('Unexpected statement boundary inside a table.');
+        if(value===';'||/^(GO|CREATE|ALTER|DROP|TRUNCATE|USE|EXEC|EXECUTE|RENAME)$/.test(tokens[end].u)){
+          return block('Unexpected statement boundary inside a table.');
+        }
+        // A second name/type pair can be a column hidden by a missing comma.
+        if(!depth&&end>=i+3&&comparisonType(tokens[end].u)&&comparisonName(tokens[end-1],dialect)){
+          table.issue='Possible missing comma between columns.';
+        }
         if(value==='(') depth++;
         if(value===')') depth--;
         end++;
       }
       if(end===i||end===tokens.length) return block('Incomplete column list. Check commas and parentheses.');
-      var valid=!!column&&/^(INT|INTEGER|BIGINT)$/.test(tokens[i+1].u);
-      var next=i+2;
-      if(tokens[next]?.u==='NOT'&&tokens[next+1]?.u==='NULL') next+=2;
-      else if(tokens[next]?.u==='NULL') next++;
-      if(tokens[next]?.u==='PRIMARY'&&tokens[next+1]?.u==='KEY'){
-        if(primary||tokens[i+2]?.u==='NULL') valid=false;
-        primary=true;
-        next+=2;
-      }
-      if(!column||!valid||next!==end){
-        table.issue='Unsupported column list. Use INT, INTEGER or BIGINT with optional nullability and inline PRIMARY KEY.';
+      if(!column||end===i+1){
+        table.issue='Unsupported column list or table constraint.';
       } else if(table.columns.has(column.toUpperCase())){
         table.issue='Duplicate or case-conflicting column declarations.';
       } else {
-        table.columns.set(column.toUpperCase(),{name:column,span:{start:first.pos,end:first.end}});
+        var declaration=comparisonColumn(column,tokens.slice(i,end),table.columns.size+1,dialect);
+        if(declaration.primary&&primary) table.issue='Multiple primary keys.';
+        if(declaration.primary) primary=true;
+        table.columns.set(column.toUpperCase(),declaration);
       }
       i=end+1;
       if(tokens[end].v===')'){
@@ -104,13 +130,15 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
 interface ColumnDifference {
   before?: ComparisonColumn;
   after?: ComparisonColumn;
-  verdict: 'Added'|'Removed'|'Only in Before'|'Only in After'|'Case conflict';
+  verdict: 'Added'|'Removed'|'Only in Before'|'Only in After'|'Case conflict'|'Modified'|'Review'|'Shifted';
+  changes?: AttributeChange[];
 }
 interface TableComparison {
   name: string;
   before?: ComparisonTable;
   after?: ComparisonTable;
   issue?: string;
+  membership?: 'Table added'|'Table removed'|'Only in Before'|'Only in After';
   differences: ColumnDifference[];
 }
 
@@ -120,30 +148,65 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
   var before=yield* comparisonSnapshot(left);
   var after=yield* comparisonSnapshot(right);
   var groups: TableComparison[]=[];
-  var counts={matched:0,retained:0,added:0,removed:0,gaps:0};
+  var counts={matched:0,retained:0,added:0,removed:0,gaps:0,tablesAdded:0,tablesRemoved:0,
+    modified:0,attributes:0,shifted:0};
   var blocked=!sameScope?'Confirm a shared database scope.':
+    before.dialect!==after.dialect?'Choose the same dialect for both snapshots.':
     before.blocked?'Before · '+before.blocked:after.blocked?'After · '+after.blocked:'';
   if(!blocked){
     var keys=new Set([...before.tables.keys(),...after.tables.keys()]);
-    for(const key of Array.from(keys).sort()){
+    var ordered=Array.from(keys).sort(function(x,y){
+      var sx=x.slice(0,x.indexOf('.')),sy=y.slice(0,y.indexOf('.'));
+      if(sx!==sy) return sx<sy?-1:1;
+      return x===y?0:x<y?-1:1;
+    });
+    for(const key of ordered){
       yield;
       var a=before.tables.get(key),b=after.tables.get(key);
       var group: TableComparison={name:(a||b)!.name,before:a,after:b,differences:[]};
       groups.push(group);
+      if(!a?.issue&&!b?.issue&&(!a||!b)){
+        if(a&&after.completeSchemas.has(a.schema)){
+          group.membership='Table removed';
+          counts.tablesRemoved++;
+        }else if(b&&before.completeSchemas.has(b.schema)){
+          group.membership='Table added';
+          counts.tablesAdded++;
+        }else{
+          group.membership=a?'Only in Before':'Only in After';
+          group.issue='Unpaired table · '+group.membership;
+          counts.gaps++;
+        }
+        continue;
+      }
       if(a?.issue||b?.issue||!a||!b||a.name!==b.name){
         group.issue=a?.issue?'Before · '+a.issue:b?.issue?'After · '+b.issue:
-          !a?'Unpaired table · After only':!b?'Unpaired table · Before only':
           'Table spelling differs by case. Check both declarations.';
         counts.gaps++;
         continue;
       }
       counts.matched++;
+      var oldRanks=comparisonRanks(a,b),newRanks=comparisonRanks(b,a);
       var names=new Set([...a.columns.keys(),...b.columns.keys()]);
       for(const name of Array.from(names).sort()){
         var oldColumn=a.columns.get(name),newColumn=b.columns.get(name);
         var verdict: ColumnDifference['verdict'];
         if(oldColumn&&newColumn){
-          if(oldColumn.name===newColumn.name){counts.retained++;continue;}
+          if(oldColumn.name===newColumn.name){
+            counts.retained++;
+            var changes=attributeChanges(oldColumn,newColumn,oldRanks.get(name)!,newRanks.get(name)!);
+            var unknown=oldColumn.issue||newColumn.issue;
+            var shifted=oldColumn.ordinal!==newColumn.ordinal&&oldRanks.get(name)===newRanks.get(name);
+            if(unknown) counts.gaps++;
+            if(shifted) counts.shifted++;
+            if(changes.length){
+              counts.modified++;
+              counts.attributes+=changes.length;
+            }
+            if(changes.length||unknown||shifted) group.differences.push({before:oldColumn,after:newColumn,
+              changes:changes,verdict:changes.length?'Modified':unknown?'Review':'Shifted'});
+            continue;
+          }
           verdict='Case conflict';
         } else if(oldColumn) verdict=after.complete?'Removed':'Only in Before';
         else verdict=before.complete?'Added':'Only in After';

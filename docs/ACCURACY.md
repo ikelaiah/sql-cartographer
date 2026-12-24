@@ -42,22 +42,50 @@ SQL into a resolved dependency.
 
 ## Schema comparison
 
-The development build compares **column names in matched T-SQL tables**.
-Supply schema-qualified CREATE TABLE statements separated by semicolons
-or GO on its own line. The supported lists use simple ordinary or bracketed
-identifiers, INT, INTEGER or BIGINT, optional NULL or NOT NULL, and a simple
-inline PRIMARY KEY. Use separate snapshots of the same database scope.
-Migration scripts, database switches and unreadable statement boundaries
-block a comparison. Unsupported column lists and duplicate identities
-leave gaps. Exclude case-only distinctions and embedded dots in names.
+In the development build, supply two snapshots of the same database scope
+with schema-qualified CREATE TABLE statements separated by semicolons.
+Select one shared identifier profile. These are conservative subsets.
 
-Matching requires the same spelling after identifier decoding. A removal
-needs a complete After list and an addition needs a complete Before list.
-The tool checks the supplied text and relies on your confirmation for
-completeness. It cannot discover omitted inputs or validate arbitrary SQL.
-An unchanged name says nothing about type, constraints, position or data.
-Unpaired tables carry no table creation or removal verdict. The comparison
-does not infer renames, assess consumers or execute SQL.
+| Profile | Ordinary names | Delimited names | Other supported declarations |
+|---|---|---|---|
+| T-SQL | Exact spelling | Brackets, including doubled closing brackets | Standalone GO, VARCHAR/NVARCHAR/VARBINARY(MAX), IDENTITY |
+| PostgreSQL | Lowercase fold | Double quotes preserve case | GENERATED ALWAYS or BY DEFAULT AS IDENTITY, generated expression flags |
+| DB2 | Uppercase fold | Double quotes preserve case | GENERATED ALWAYS or BY DEFAULT AS IDENTITY, generated expression flags |
+| SQLite | Lowercase fold | Double quotes also fold | Generated expression flags including STORED and VIRTUAL |
+
+Use simple ASCII names and double embedded double quotes in delimited
+names. The profile does not model server collations or validate type
+availability. Embedded dots, conflicting names after folding, duplicate
+declarations, table constraints and unsupported object kinds can block a
+comparison or leave a gap. A view replacing a table is unverified.
+Migration scripts and unreadable statement boundaries block comparison.
+
+A table removal requires a complete After inventory for its schema.
+A column removal requires a matched table and a complete After column
+list. Additions need the corresponding Before confirmation. Completeness
+is supplied by the reviewer. The tool cannot detect missing input files.
+Whole-table changes count once. Matched column names include modified
+columns. An unverified attribute can coexist with verified differences.
+
+- Type compares declared names, including INT, INTEGER, BIGINT, SMALLINT,
+  DATE, TIME, TIMESTAMP, REAL, FLOAT, BIT, BOOLEAN, TEXT, character and
+  binary types, DECIMAL and NUMERIC. Length, precision and scale are
+  compared as written in the declared type's units. No conversion between
+  bytes and characters, alias resolution or implicit sizing is attempted.
+- Explicit NULL, explicit NOT NULL and omission differ. Inline primary
+  keys are shown separately, with the non-null implication identified for
+  T-SQL and PostgreSQL. Key changes themselves are outside this comparison.
+- Defaults compare simple literal spelling, including strings, numbers
+  and NULL. Opaque expressions leave a gap. Identity and generation checks
+  cover flags only. Seeds, sequence state and expression equivalence
+  are outside scope.
+- Order compares ranks among retained names. An insertion can shift the
+  displayed position without changing that rank. Position never identifies
+  a column.
+
+An unchanged result covers only checked declarations. No SQL is run.
+The review cannot establish a rename, conversion safety, actual data loss
+or the effect on consumers.
 
 ## Direct impact
 

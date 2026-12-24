@@ -241,8 +241,16 @@
   <div class="compare-bar">
     <div>
       <h2 id="compare-title">Compare schemas</h2>
-      <span>T-SQL · Column names in matched tables only</span>
+      <span>Tables and column declarations · Local review</span>
     </div>
+    <label class="compare-profile">Dialect
+      <select id="compare-profile">
+        <option value="tsql">T-SQL</option>
+        <option value="postgres">PostgreSQL</option>
+        <option value="db2">DB2</option>
+        <option value="sqlite">SQLite</option>
+      </select>
+    </label>
     <button class="btn" id="compare-close">Back to diagram</button>
   </div>
   <div id="compare-review">
@@ -254,6 +262,9 @@
         </div>
         <textarea id="compare-before" readonly spellcheck="false" placeholder="Load DDL in the diagram first."></textarea>
         <label><input id="compare-left" type="checkbox"> All columns listed for each Before table</label>
+        <label class="compare-inventory">Complete table inventories in Before
+          <input id="compare-left-schemas" type="text" placeholder="Schema names, e.g. dbo, archive" spellcheck="false" aria-describedby="compare-hint">
+        </label>
         <div class="compare-note" id="compare-left-note"></div>
       </section>
       <section>
@@ -265,17 +276,29 @@
         </div>
         <textarea id="compare-after" autofocus spellcheck="false" placeholder="Paste a revised CREATE TABLE snapshot here."></textarea>
         <label><input id="compare-right" type="checkbox"> All columns listed for each After table</label>
+        <label class="compare-inventory">Complete table inventories in After
+          <input id="compare-right-schemas" type="text" placeholder="Schema names, e.g. dbo, archive" spellcheck="false" aria-describedby="compare-hint">
+        </label>
         <div class="compare-note" id="compare-right-note"></div>
       </section>
     </div>
     <div class="compare-bar">
-      <label><input type="checkbox" id="compare-scope"> Both snapshots cover the same database scope</label>
+      <div>
+        <label><input type="checkbox" id="compare-scope"> Both snapshots cover the same database scope</label>
+        <span id="compare-hint">List a schema only if every table is included. Leave blank if unsure.</span>
+      </div>
       <button class="btn primary" id="compare-run">Compare</button>
       <button class="btn" hidden id="compare-cancel">Cancel</button>
     </div>
     <section class="compare-body">
-      <h3>Column differences</h3>
-      <p role="status" id="compare-status"></p>
+      <div class="compare-line">
+        <h3>Differences</h3>
+        <input hidden id="compare-filter" type="search" placeholder="Filter by table or column" aria-label="Filter by table or column">
+      </div>
+      <div role="status">
+        <p id="compare-status"></p>
+        <div id="compare-totals"></div>
+      </div>
       <button class="btn" id="compare-retry" hidden>Retry import</button>
       <div id="compare-results"></div>
     </section>
@@ -284,6 +307,7 @@
     <div class="compare-body">
       <button class="btn" id="compare-return">Back to differences</button>
       <h3 id="compare-object">Column declarations</h3>
+      <div id="compare-facts"></div>
     </div>
     <div class="compare-pair">
       <section><h3>Before</h3><p id="compare-old-note"></p><pre id="compare-old"></pre></section>
@@ -429,6 +453,7 @@
 <script src="dist/src/analysis/impact.js"></script>
 <script src="dist/src/analysis/assessment.js"></script>
 <script src="dist/src/ui/impact-view.js"></script>
+<script src="dist/src/analysis/column-facts.js"></script>
 <script src="dist/src/analysis/schema-diff.js"></script>
 <script src="dist/src/ui/schema-compare.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>

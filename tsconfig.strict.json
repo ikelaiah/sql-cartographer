@@ -15,6 +15,7 @@
     "src/analysis/impact-graph.ts",
     "src/analysis/impact.ts",
     "src/analysis/assessment.ts",
+    "src/analysis/column-facts.ts",
     "src/analysis/schema-diff.ts",
     "src/ui/schema-compare.ts",
     "src/analysis/confidence.ts",
