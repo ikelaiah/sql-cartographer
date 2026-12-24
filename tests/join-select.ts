@@ -99,6 +99,63 @@ function runPastedJoinFixtures(record:(name:string,pass:boolean,detail?:unknown)
   record('Filtered index cannot prove one qualifying match',
     check(hidden,ddl+'CREATE UNIQUE INDEX ix ON dbo.Guardian(StudentId) WHERE ActiveFlag=1;').findings[1]?.state==='unsupported');
 
+  const counts='COUNT(*) AS JoinedRows, COUNT(g.GuardianId) Guardians';
+  const grouped=left.replace('s.Fee, g.GuardianId',counts)+' GROUP BY s.StudentId';
+  for(const invalid of ['COUNT(DISTINCT g.GuardianId)','COUNT(1)','COUNT()','COUNT(g.*)','COUNT(GuardianId)',
+    'COUNT(g.GuardianId + 1)','COUNT(g.GuardianId, g.StudentId)','COUNT(s.StudentId)','COUNT(x.GuardianId)',
+    'COUNT(g.guardianid)','COUNT(g.Missing)','COUNT(*) OVER (PARTITION BY s.StudentId)','SUM(g.GuardianId)',
+    'COUNT(*) AS','COUNT(*), COUNT(*)','COUNT(g.StudentId), COUNT(g.GuardianId)','s.Fee, COUNT(*)',
+    'g.GuardianId, COUNT(*)','COUNT(*) + 1']){
+    blocked(invalid,grouped.replace(counts,invalid));
+  }
+  for(const tail of ['','GROUP BY','GROUP BY StudentId','GROUP BY s.Fee','GROUP BY g.StudentId','GROUP BY s.StudentId + 1',
+    'GROUP BY s.StudentId, g.GuardianId','GROUP BY s.StudentId HAVING COUNT(*) > 1','GROUP BY s.StudentId; SELECT 1']){
+    blocked('grouping '+tail,grouped.replace('GROUP BY s.StudentId',tail));
+  }
+  blocked('unprojected grouping key',grouped.replace('s.StudentId, ',''));
+  const countField=grouped.replace('g.GuardianId','g.ActiveFlag');
+  blocked('unknown count nullability',countField,ddl.replace('ActiveFlag INT NOT NULL','ActiveFlag INT'));
+  blocked('T-SQL text count',countField,ddl.replace('ActiveFlag INT','ActiveFlag TEXT'));
+  const saved=check(grouped,ddl,'');
+  record('Grouped review still requires an explicit expectation',!saved.findings.length&&saved.key==='dbo.Student.StudentId',saved);
+  const review=check(grouped);
+  record('LEFT groups cap output rows independently of input rows',review.findings.length===4&&
+    review.findings.every(f=>!f.warning&&f.state==='proven')&&review.findings[1].reason.includes('Several')&&
+    review.findings[2].title.includes('JoinedRows')&&review.findings[2].reason.includes('counts as 1')&&
+    review.findings[3].title.includes('Guardians')&&review.findings[3].reason.includes('contributes 0'),review);
+  const marked='-- 😀 COUNT(*)\r\n'+grouped.replace('COUNT(g.GuardianId)','count( /* key */ [g].[GuardianId] )')+';';
+  const evidence=check(marked).evidence;
+  for(const part of ['COUNT(*)','count( /* key */ [g].[GuardianId] )','GROUP BY s.StudentId','LEFT JOIN dbo.Guardian AS g']){
+    record('Exact grouped SQL evidence '+part,evidence.some(e=>e.source==='SQL'&&e.span.start===marked.lastIndexOf(part)&&
+      marked.slice(e.span.start,e.span.end)===part),evidence);
+  }
+  record('Count evidence includes the argument declaration',evidence.some(e=>e.source==='DDL'&&
+    ddl.slice(e.span.start,e.span.end)==='GuardianId INT NOT NULL PRIMARY KEY'));
+  for(const expr of ['COUNT(*)','COUNT(g.GuardianId)']){
+    const single=check(grouped.replace('s.StudentId, '+counts,expr+', s.StudentId'));
+    record('Single count before key '+expr,single.findings.length===3&&single.findings[2].title===expr,single);
+  }
+  for(const intent of ['exactly','at-most'] as const){
+    for(const [sql,padded] of [[grouped.replace('LEFT','INNER'),false],
+      [grouped.replace(' GROUP',' AND g.ActiveFlag=1 GROUP'),true],
+      [grouped.replace(' GROUP',' WHERE g.ActiveFlag=1 GROUP'),false]] as const){
+      const r=check(sql,ddl,intent);
+      record('Missing group versus zero '+intent+' '+sql,r.findings.length===4&&
+        r.findings[0].warning===(!padded&&intent==='exactly')&&r.findings[0].reason.includes('no group')===!padded&&
+        r.findings[3].reason.includes('contributes 0')===padded&&!r.findings[1].warning,r);
+    }
+  }
+  const score=check(countField,nullable);
+  record('Nullable values can give zero on real matches',!!score.findings[3]?.reason.includes('real matches can give 0'),score);
+  const onlyNull=check(countField.replace(' GROUP',' WHERE g.ActiveFlag IS NULL GROUP'),nullable);
+  const nonNull=check(countField.replace(' GROUP',' WHERE g.ActiveFlag IS NOT NULL GROUP'),nullable);
+  record('Same-column tests narrow count inputs',onlyNull.bounds?.counts?.[1].kind==='null'&&
+    nonNull.bounds?.counts?.[1].kind==='non-null');
+  const anti=grouped.replace(' GROUP',' WHERE g.GuardianId IS NULL GROUP');
+  const absent=check(anti.replace('LEFT','INNER'));
+  record('Only padded rows count as one and zero',check(anti).findings[3]?.reason.includes('count is 0'));
+  record('Impossible INNER reports no count',absent.findings.filter(f=>f.rule==='count'&&f.reason.includes('no count')).length===2,absent);
+
   for(const outer of [false,true]) for(const unique of [false,true]) for(const intent of ['exactly','at-most'] as const){
     const schema=parseSchema(unique?ddl.replace('StudentId INT NOT NULL,','StudentId INT NOT NULL UNIQUE,'):ddl);
     const r=reviewPastedJoin(schema,outer?left:base,intent);

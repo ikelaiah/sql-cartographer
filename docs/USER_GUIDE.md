@@ -315,6 +315,41 @@ could repeat student 1 even with the active flag filter. The review checks
 the [supported subset](ACCURACY.md#pasted-join-review) against declarations
 without inspecting data.
 
+### Compare counts in a grouped join
+
+Keep the school declarations above and check this query with **Exactly
+one for every key**.
+
+```sql
+SELECT s.StudentId, COUNT(*) AS JoinedRows,
+       COUNT(g.GuardianId) AS Guardians
+FROM dbo.Student AS s
+LEFT JOIN dbo.Guardian AS g
+  ON g.StudentId = s.StudentId
+GROUP BY s.StudentId;
+```
+
+Each student who reaches GROUP BY has one output row. The two counts
+describe the rows that entered that group. Using the same example data
+as above gives these values.
+
+| StudentId | JoinedRows | Guardians |
+|---|---:|---:|
+| 1 | 2 | 2 |
+| 2 | 1 | 0 |
+| 3 | 1 | 1 |
+
+Student 2 has one NULL-filled row. COUNT(*) counts that row and
+COUNT(g.GuardianId) skips its NULL. Switch to INNER JOIN and student 2
+has no group, so there is no count to display. Counting a nullable
+attribute can give zero even when real guardians matched.
+
+Try `AND g.ActiveFlag = 1` in ON. Student 3 now has counts of 1 and 0.
+Move that test to WHERE and the entire group disappears. Use **SQL · Group
+key**, **SQL · COUNT(*)**, **SQL · COUNT(g.GuardianId)** and **DDL · COUNT
+column** to inspect the source. The numbers above are worked examples.
+Join Detective explains the rules without reading records.
+
 ### Compare tables, columns, keys and indexes
 
 In the development build, open ERD and paste this Before snapshot.

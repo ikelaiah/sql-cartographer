@@ -1332,6 +1332,37 @@
       checkSQL.click();
       record('fixed child key caps repetition',resultSQL.textContent.includes('At most one match')&&
         !!resultSQL.querySelector('[data-rule="inclusion"].risk'));
+      const groupedSQL=leftSQL.replace('s.Fee, g.GuardianId','COUNT(*) AS JoinedRows, COUNT(g.GuardianId) AS Guardians')
+        .replace(';',' GROUP BY s.StudentId;');
+      pasteJoin(groupedSQL);
+      checkSQL.click();
+      record('grouped LEFT explains count arguments without a duplicate warning',!resultSQL.querySelector('.risk')&&
+        resultSQL.querySelectorAll('[data-rule="count"]').length===2&&resultSQL.textContent.includes('JoinedRows')&&
+        resultSQL.textContent.includes('Guardians')&&resultSQL.textContent.includes('contributes 0')&&
+        !resultSQL.querySelector('[data-action="example"]')&&draftSQL.value===groupedSQL);
+      for(const [index,source] of [[6,'GROUP BY s.StudentId'],[7,'COUNT(*)'],[8,'COUNT(g.GuardianId)'],
+        [9,'GuardianId INT NOT NULL PRIMARY KEY']] as const){
+        const link=resultSQL.querySelector('[data-evidence="'+index+'"]');
+        link.click();
+        record('group evidence selects '+source,get('join-evidence').querySelector('mark').textContent===source);
+        escapeJoin();
+        record('group evidence restores focus '+source,d.activeElement===link);
+      }
+      const expiredCount=resultSQL.querySelector('[data-evidence="8"]');
+      pasteJoin(groupedSQL.replace('LEFT','INNER').replace('g.GuardianId','g.ActiveFlag'));
+      expiredCount.click();
+      record('count edits expire old evidence',get('join-evidence').hidden&&!resultSQL.textContent);
+      checkSQL.click();
+      record('INNER has a missing group and a refreshed count argument',!!resultSQL.querySelector('[data-rule="inclusion"].risk')&&
+        resultSQL.textContent.includes('no group and no count')&&resultSQL.textContent.includes('COUNT(g.ActiveFlag)')&&
+        !resultSQL.textContent.includes('contributes 0'));
+      pasteJoin(groupedSQL.replace('JoinedRows','[<img src=x>]'));
+      checkSQL.click();
+      record('count labels are inert text',!dialogSQL.querySelector('img')&&resultSQL.textContent.includes('<img src=x>'));
+      pasteJoin(groupedSQL.replace(';',' HAVING COUNT(*) > 1;'));
+      checkSQL.click();
+      record('HAVING clears all count findings',!resultSQL.querySelector('.qb-finding')&&get('join-choice').hidden&&
+        resultSQL.textContent.includes('HAVING'));
       pasteJoin(whereSQL.replace(';',' OR g.ActiveFlag = 2;'));
       checkSQL.click();
       record('unsupported WHERE cannot inherit a preservation claim',!resultSQL.querySelector('.qb-finding')&&

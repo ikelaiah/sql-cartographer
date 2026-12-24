@@ -67,7 +67,10 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     get('key').textContent=lastKey;
     get('choice').hidden=!lastKey;
     const filter=review.bounds?.filter;
-    get('status').textContent=filter?filter.placement+' filter on '+review.bounds?.child+' · '+filter.condition:'';
+    const context=[];
+    if(review.bounds?.counts) context.push('Grouped by '+review.key);
+    if(filter) context.push(filter.placement+' filter on '+review.bounds?.child+' · '+filter.condition);
+    get('status').textContent=context.join(' · ');
     const valid=()=>ticket===revision&&dialog.open&&current()===schema&&input.value===sql;
     // A different expectation changes warnings only. Avoid parsing a large
     // DDL snapshot a second time when the user makes the first choice.

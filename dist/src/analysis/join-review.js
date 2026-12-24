@@ -164,6 +164,48 @@ function filterInclusion(filter, left) {
         ? 'All real matches survive.'
         : 'Parents whose matches all fail the condition disappear too. LEFT JOIN does not add a replacement row.');
 }
+// Grouping changes output multiplicity without changing the rows counted.
+// A missing parent has no group, so neither aggregate has a value for it.
+function groupedJoinFindings(bounds, counts, empty) {
+    const { filter, joinType, unique, limited, key } = bounds;
+    const padded = joinType === 'left' && ((filter === null || filter === void 0 ? void 0 : filter.placement) !== 'WHERE' || filter.acceptsNull);
+    const onlyPadding = (filter === null || filter === void 0 ? void 0 : filter.real) === 'none' && !empty;
+    let inputs = 'Several matching rows can enter the same group.';
+    if (empty)
+        inputs = 'No rows reach GROUP BY. Neither a group nor a count is returned.';
+    else if (onlyPadding)
+        inputs = 'Each surviving group contains one NULL-filled row.';
+    else if ((filter === null || filter === void 0 ? void 0 : filter.fixesKey) || unique && !limited)
+        inputs = 'Each surviving group contains exactly one row.';
+    else if (limited)
+        inputs = 'The number of matching rows in a group is unknown.';
+    const findings = [{
+            rule: 'repetition', state: 'proven', warning: false, title: 'One row per group',
+            reason: 'GROUP BY returns one row for each surviving ' + key + '. ' + inputs
+        }];
+    for (const count of counts) {
+        let reason;
+        if (empty)
+            reason = 'No group exists, so there is no count to display.';
+        else if (onlyPadding)
+            reason = count.kind === 'rows'
+                ? 'The NULL-filled row counts as 1.' : 'The child value is NULL, so the count is 0.';
+        else if (count.kind === 'rows')
+            reason = 'Counts every row in the group.' +
+                (padded ? ' A NULL-filled row counts as 1.' : ' Every surviving group has at least one row.');
+        else if (count.kind === 'null')
+            reason = 'The condition leaves only NULL values for this column. Each surviving group returns 0.';
+        else {
+            reason = count.kind === 'nullable'
+                ? 'Counts only non-NULL values. Even real matches can give 0 if all their values are NULL.'
+                : 'Counts every surviving child match.';
+            if (padded)
+                reason += ' A NULL-filled row contributes 0.';
+        }
+        findings.push({ rule: 'count', state: 'proven', warning: false, title: count.title, reason });
+    }
+    return findings;
+}
 function directJoinFindings(bounds, expectation) {
     if (!expectation)
         return [];
@@ -179,6 +221,11 @@ function directJoinFindings(bounds, expectation) {
             preserved ? 'LEFT JOIN keeps unmatched ' + parent + ' rows with NULL child values.' :
                 'INNER JOIN drops unmatched rows from ' + parent + '. The foreign key does not require a matching row in ' + child + '.'
     });
+    if (bounds.counts) {
+        if (!preserved && !empty)
+            findings[0].reason += ' A missing parent has no group and no count.';
+        return findings.concat(groupedJoinFindings(bounds, bounds.counts, empty));
+    }
     if ((filter === null || filter === void 0 ? void 0 : filter.real) === 'none') {
         findings.push({ rule: 'repetition', state: 'proven', warning: false, title: 'No repetition',
             reason: empty ? 'No rows survive to repeat a key.' : 'Only one NULL-filled row can appear per parent key.' });
