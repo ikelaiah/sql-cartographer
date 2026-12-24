@@ -698,8 +698,15 @@
       compareRows.querySelector('button').click();
       record('mapped evidence highlights both exact names',get('compare-old').querySelector('mark').textContent==='Fee'&&
         get('compare-new').querySelector('mark').textContent==='Tuition');
-      get('compare-return').click();
+      get('compare-impact').click();
+      record('one modal owns the confirmed comparison operation',!comparison.open&&get('impact-dialog').open&&
+        get('impact-name').value==='Tuition'&&get('impact-confirm').checked&&get('impact-subject').disabled&&
+        get('impact-dialect').disabled&&get('impact-selected').textContent.includes('Selected change only'));
+      get('impact-back').click();
+      record('return preserves the confirmed mapping and focus',comparison.open&&!get('impact-dialog').open&&
+        d.activeElement===compareRows.querySelector('button')&&!!decision('undo'));
       await decide('undo');
+      record('undo disconnects the previous impact summary',!get('compare-attached').textContent);
       record('undo restores the original pair and keyboard focus',compareRows.querySelectorAll('button').length===2&&
         compareStatus.textContent.includes('1 added · 1 removed')&&d.activeElement===decision('choose'));
       reviseDraft(baseline.replace('Fee INT','Tuition INT, Charge INT'));
@@ -729,6 +736,10 @@
       await decide('confirm');
       record('manual pairing preserves independent attribute changes',compareRows.textContent.includes('Fee → Tuition · Type')&&
         get('compare-totals').textContent.includes('1 modified'));
+      compareRows.querySelector('button').click();
+      get('compare-impact').click();
+      record('selected rename excludes the simultaneous type edit',get('impact-selected').textContent.includes('Type'));
+      get('impact-back').click();
       compareRun.click();
       reviseDraft(baseline.replace('Fee INT','Tuition SMALLINT'));
       await wait(0);
@@ -1132,6 +1143,65 @@
       get('impact-back').click();
       get('btn-erd-query').click();
       record('impact leaves builder picks and SQL intact',sql()===beforeImpact&&sql().includes('Fee'),sql());
+      get('btn-qb-close').click();
+      compareButton.click();
+      reviseDraft(baseline.replace('Fee','Tuition'));
+      for(const side of ['left','right']) if(!get('compare-'+side).checked) get('compare-'+side).click();
+      await compareDraft();
+      renames.open=true;
+      decision('choose').click();
+      await decide('confirm');
+      filterResults.value='Tuition';
+      filterResults.dispatchEvent(new Event('input'));
+      var selectedChange=compareRows.querySelector('button');
+      selectedChange.click();
+      get('compare-impact').click();
+      pasteConsumer('SELECT Amount FROM dbo.vFees; SELECT Fee FROM archive.Student; EXEC(@sql);');
+      sqlFiles=new body.DataTransfer();
+      reports=new body.DataTransfer();
+      sqlFiles.items.add(new body.File(['CREATE VIEW dbo.vFees AS SELECT Fee AS Amount FROM dbo.Student;'],'fees.sql'));
+      sqlFiles.items.add(new body.File(['CREATE PROC dbo.SetFee AS BEGIN UPDATE dbo.Student SET Fee=1; END;'],'update.sql'));
+      reports.items.add(new body.File([reportText],'fees.rdl'));
+      get('impact-files').files=sqlFiles.files;
+      get('impact-files').dispatchEvent(new Event('change'));
+      get('impact-reports').files=reports.files;
+      get('impact-reports').dispatchEvent(new Event('change'));
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      d.querySelector<HTMLInputElement>('#impact-sources input').click();
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('comparison checks the same school report and dynamic gap',findings.querySelectorAll('.impact-downstream').length===3&&
+        get('impact-status').textContent.includes('3 downstream · 1 unknown')&&findings.textContent.includes('Fees report'),
+        get('impact-status').textContent);
+      get('impact-back').click();
+      record('selected scope attaches to the current full review',get('compare-attached').textContent.includes('2 direct · 3 downstream')&&
+        d.activeElement===selectedChange&&filterResults.value==='Tuition'&&editor.value===baseline,
+        get('compare-attached').textContent);
+      var oldExport=get('compare-json').onclick;
+      await decide('undo');
+      record('decision changes invalidate attached evidence and old exports',!get('compare-attached').textContent&&
+        oldExport!==get('compare-json').onclick);
+      filterResults.value='';
+      filterResults.dispatchEvent(new Event('input'));
+      compareRows.querySelector('button').click();
+      get('compare-impact').click();
+      get('impact-clear').click();
+      get('impact-back').click();
+      reviseDraft(baseline.replace('Fee INT','Fee INT,'+Array.from({length:43},(_,i)=>'Extra'+i+' INT').join(',')));
+      if(!get('compare-right').checked) get('compare-right').click();
+      await compareDraft();
+      var pages=get('compare-pages');
+      filterResults.value='Extra';
+      filterResults.dispatchEvent(new Event('input'));
+      record('wide comparisons bound the first page',!pages.hidden&&compareRows.querySelectorAll('button').length===40,pages.textContent);
+      pages.querySelectorAll('button')[1].click();
+      record('next page retains all remaining additions',compareRows.querySelectorAll('button').length===3,pages.textContent);
+      compareRows.querySelector('button').click();
+      record('added columns cannot start an impact check',get('compare-impact').disabled&&!!get('compare-impact-note').textContent);
+      get('compare-return').click();
+      get('compare-close').click();
+      get('btn-erd-query').click();
+      record('the comparison round trip preserves the original query',sql()===beforeImpact,sql());
       get('btn-qb-close').click();
       if(get('erd-inspector').hidden) d.querySelector<HTMLElement>('.erd-card[data-entity-id="DBO.STUDENT"]').click();
       get('btn-impact').click();

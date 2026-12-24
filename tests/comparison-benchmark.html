@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Schema comparison benchmark</title>
+<h1>Schema comparison benchmark</h1>
+<pre id="samples">Running…</pre>
+<iframe title="Schema comparison" width="1280" height="900" src="../erd.html"></iframe>
+<script src="../dist/tests/impact-scale.js"></script>
+<script>
+const frame=document.querySelector('iframe'), output=document.querySelector('pre');
+const now=()=>performance.now();
+const wait=()=>new Promise(resolve=>setTimeout(resolve,4));
+function finish(job){
+  let step=job.next();
+  while(!step.done) step=job.next();
+  return step.value;
+}
+async function measure(size){
+  const w=frame.contentWindow,d=w.document,get=id=>d.getElementById('compare-'+id);
+  const pair=comparisonWorkload(size),samples=[];
+  const view=w.createSchemaComparison(w.createImpactView());
+  // Reuse the parsed diagram, as the editor does after Refresh.
+  const schema=w.parseSchema(pair.before.text),results=get('results');
+  async function ready(){
+    const start=now();
+    while(get('run').hidden){
+      if(now()-start>30000) throw Error('Comparison timed out');
+      await wait();
+    }
+    if(!results.children.length) throw Error(get('status').textContent);
+    return results.offsetHeight;
+  }
+  function input(id,value){
+    get(id).value=value;
+    get(id).dispatchEvent(new w.Event('input'));
+  }
+  for(let n=0;n<=20;n++){
+    const s={};
+    let t=now();
+    const before=finish(w.comparisonSnapshot(pair.before));
+    s.before=now()-t;
+    t=now();
+    const after=finish(w.comparisonSnapshot(pair.after));
+    s.after=now()-t;
+    t=now();
+    const review=finish(w.compareSchemaSnapshots(before,after,true));
+    s.match=now()-t;
+    view.open(schema);
+    input('after',pair.after.text);
+    for(const id of ['scope','left','right','left-keys','right-keys']) get(id).checked=true;
+    for(const id of ['left-schemas','right-schemas']) input(id,pair.before.inventory);
+    t=now();
+    get('run').click();
+    await ready();
+    s.overview=now()-t;
+    s.nodes=get('dialog').querySelectorAll('*').length;
+    s.rows=results.querySelectorAll('button').length;
+    if(s.rows>40) throw Error('Unbounded results');
+    t=now();
+    input('filter','dbo.Student');
+    results.offsetHeight;
+    s.search=now()-t;
+    t=now();
+    get('renames').open=true;
+    const tuition=[...get('renames').querySelectorAll('[data-action=choose]')].find(b=>b.textContent.includes('Tuition'));
+    tuition.click();
+    get('renames').offsetHeight;
+    s.expand=now()-t;
+    t=now();
+    get('renames').querySelector('[data-action=confirm]').click();
+    await ready();
+    s.map=now()-t;
+    const row=[...results.querySelectorAll('button')].find(b=>b.textContent.includes('Confirmed rename'));
+    row.click();
+    t=now();
+    get('impact').click();
+    const impact=d.getElementById('impact-dialog');
+    if(!impact.open) throw Error('Handoff failed');
+    impact.offsetHeight;
+    s.handoff=now()-t;
+    d.getElementById('impact-back').click();
+    t=now();
+    get('renames').querySelector('[data-action=undo]').click();
+    await ready();
+    s.undo=now()-t;
+    t=now();
+    const full=w.comparisonAssessment(review,{confirmed:[],rejected:[]},1);
+    JSON.stringify(full,null,2);
+    w.comparisonMarkdown(full);
+    s.export=now()-t;
+    get('run').click();
+    t=now();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    get('cancel').click();
+    results.offsetHeight;
+    s.cancel=now()-t;
+    if(results.children.length||get('json').onclick) throw Error('Stale comparison');
+    get('close').click();
+    s.heap=performance.memory?.usedJSHeapSize;
+    samples.push(s);
+    await wait();
+  }
+  return {size,samples};
+}
+window.onload=async()=>{
+  try{
+    const results=[];
+    for(const size of [100,500,1000]){
+      if(results.length) await new Promise(resolve=>{frame.onload=resolve;frame.contentWindow.location.reload();});
+      results.push(await measure(size));
+    }
+    output.textContent=JSON.stringify({browser:navigator.userAgent,results});
+    document.body.className='pass';
+  }catch(error){
+    output.textContent=error.stack;
+    document.body.className='fail';
+  }
+};
+</script>
+</html>

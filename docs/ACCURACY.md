@@ -102,6 +102,18 @@ remain available. Changed attributes or referential actions still count
 independently. A confirmed rename can therefore also be a modified column.
 Decisions are temporary and are never saved to a workspace or query file.
 
+Impact checks bind one verified removal or confirmed rename to the
+original Before declaration. They assume unchanged consumers. Other
+differences, including concurrent type edits on the same column, are
+excluded. Additions, key changes and uncertain identities cannot start
+a check. A successful check says nothing about the combined After state.
+
+Comparison JSON version 1 and Markdown identify the snapshot side and
+revision. Ranges count UTF-16 code units from zero and exclude the end.
+Coverage is partial if an inventory, column list or key list is incomplete
+or a gap remains. Consumer unknowns are reported separately. A complete
+schema comparison cannot establish complete consumer coverage.
+
 ### Declared keys and relationships
 
 Within matched tables the review reads inline and table-level PRIMARY KEY,

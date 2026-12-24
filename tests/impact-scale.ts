@@ -46,8 +46,39 @@ function impactWorkload(size: 100|500|1000){
       references:references,findings:findings}};
 }
 
+function comparisonWorkload(size:100|500|1000){
+  var source=impactWorkload(size).ddl;
+  var revised=source.replace('CREATE TABLE archive.Student(Id INT, Fee INT);','')
+    .replace(/Id INT PRIMARY KEY/g,'Id BIGINT PRIMARY KEY')
+    .replace('Fee INT UNIQUE','Tuition INT UNIQUE, Charge INT')
+    .replace(/dbo\.Student\(Fee\)/g,'dbo.Student(Tuition)');
+  var coverage={complete:true,keysComplete:true,inventory:'dbo,billing'};
+  var decision={from:'dbo.Student',to:'dbo.Student',column:'Fee',replacement:'Tuition'};
+  return {before:{...coverage,text:source},after:{...coverage,text:revised},decision};
+}
+
 function runImpactScaleFixtures(record: (name:string,pass:boolean,detail?:unknown)=>void): void {
   for(const size of [100,500,1000] as const){
+    var pair=comparisonWorkload(size);
+    function runComparison(right:ComparisonInput,decisions:SchemaRename[]=[]){
+      var work=compareSchemaColumns(pair.before,right,true,decisions);
+      var part=work.next();
+      while(!part.done) part=work.next();
+      return part.value;
+    }
+    var unchanged=runComparison(pair.before);
+    record(size+' identical tables produce no differences',unchanged.counts.matched===size&&
+      !unchanged.counts.gaps&&!comparisonChanges(unchanged).length,unchanged.counts);
+    var changed=runComparison(pair.after),totals=changed.counts;
+    record(size+' paired snapshots retain parallel links, ambiguous candidates and missing inventory',
+      totals.matched===size-1&&totals.modified===size-1&&totals.attributes===size-1&&totals.gaps===1&&
+      totals.added===2&&totals.removed===1&&totals.keysModified===2*(size-2)&&
+      totals.keysAdded===1&&totals.keysRemoved===1&&renameSources(changed.groups)[0]?.targets.length===2&&
+      comparisonChanges(changed).length===3*size+1,totals);
+    var aligned=runComparison(pair.after,[pair.decision]);
+    record(size+' matched keys retain independent edits after confirmation',aligned.counts.keysModified===0&&
+      aligned.counts.gaps===1&&aligned.counts.added===1&&!aligned.counts.removed&&aligned.counts.columnsRenamed===1&&
+      aligned.counts.modified===size-1&&comparisonChanges(aligned).length===size+2,aligned.counts);
     var data=impactWorkload(size),schema=parseSchema(data.ddl);
     var job=analyseImpact(schema,'DBO.STUDENT','Fee',data.sources,true);
     var step=job.next();

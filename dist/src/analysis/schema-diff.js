@@ -77,7 +77,7 @@ function* comparisonSnapshot(input) {
             return block('Use schema-qualified tables with explicit column lists, such as dbo.Student (Id INT).');
         }
         var table = { name: schema + '.' + object, schema: schema, kind: view ? 'view' : 'table',
-            span: { start: start, end: start }, columns: new Map(), keys: [] };
+            span: { start: start, end: start }, nameSpan: impactSpan([tokens[i + 4]]), columns: new Map(), keys: [] };
         var key = table.name.toUpperCase();
         i += 6;
         // Account for views without turning a table-to-view replacement into a drop.
@@ -158,9 +158,12 @@ function* comparisonSnapshot(input) {
 /* Fold only for collision detection. A difference requires exact parent
    identity and evidence of absence on the opposite side. */
 function* compareSchemaColumns(left, right, sameScope, decisions = []) {
-    var _a;
     var before = yield* comparisonSnapshot(left);
     var after = yield* comparisonSnapshot(right);
+    return yield* compareSchemaSnapshots(before, after, sameScope, decisions);
+}
+function* compareSchemaSnapshots(before, after, sameScope, decisions = []) {
+    var _a;
     var groups = [];
     var counts = { matched: 0, retained: 0, added: 0, removed: 0, gaps: 0, tablesAdded: 0, tablesRemoved: 0,
         modified: 0, attributes: 0, shifted: 0, keysAdded: 0, keysRemoved: 0, keysModified: 0, keysRenamed: 0,
@@ -213,7 +216,7 @@ function* compareSchemaColumns(left, right, sameScope, decisions = []) {
                 group.name = a.name + ' → ' + b.name;
                 counts.tablesRenamed++;
             }
-            group.keyDifferences = mappedKeyDifferences(a, b, mapping, !!left.keysComplete, !!right.keysComplete);
+            group.keyDifferences = mappedKeyDifferences(a, b, mapping, !!before.keysComplete, !!after.keysComplete);
             for (const change of group.keyDifferences) {
                 if (change.verdict === 'Review')
                     counts.gaps++;

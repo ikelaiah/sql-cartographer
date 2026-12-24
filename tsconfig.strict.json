@@ -21,6 +21,7 @@
     "src/analysis/key-diff.ts",
     "src/analysis/schema-renames.ts",
     "src/analysis/schema-diff.ts",
+    "src/analysis/schema-assessment.ts",
     "src/ui/rename-review.ts",
     "src/ui/schema-compare.ts",
     "src/analysis/confidence.ts",

@@ -49,6 +49,8 @@ and open these pages:
   pages, including impact interactions, in a temporary Firefox profile.
 - `tests/impact-scale.ts` supplies deterministic counts to the golden suite.
   [Impact timings](BENCHMARKS.md#change-impact-analysis) run separately.
+  The [schema comparison benchmark](BENCHMARKS.md#schema-comparison)
+  measures paired snapshots, review actions and impact handoff.
 
 ### Follow one lesson through the code
 

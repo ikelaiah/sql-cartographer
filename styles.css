@@ -761,13 +761,23 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 #compare-dialog textarea{height:clamp(120px,17vh,220px);resize:vertical}
 .compare-profile{margin-left:auto;display:flex;align-items:center;gap:8px}
 .compare-inventory{display:block;margin-top:12px;font-size:12px;color:var(--ink-dim)}
-.compare-inventory input,#compare-filter{
+.compare-inventory input,#compare-filter,.rename-body input[type=search]{
   display:block;width:100%;padding:7px 9px;margin-top:4px;color:var(--ink);background:var(--editor);
   font:13px var(--sans);border-radius:var(--r);border:1px solid var(--rule)
 }
 .compare-inventory input::placeholder,#compare-filter::placeholder{color:var(--ink-faint);opacity:1}
 #compare-filter{width:min(100%,285px);margin:0 0 0 auto}
+.rename-body input[type=search]{max-width:260px;margin:0 0 6px}
+.rename-body input[type=search][hidden]{display:none}
 #compare-totals,#compare-key-totals{font-weight:600}
+#compare-share{margin-top:12px;padding-top:4px;border-top:1px solid var(--rule)}
+#compare-attached:empty{display:none}
+#compare-dialog #compare-attached{color:var(--steel);font-weight:600}
+#compare-pages{margin:10px 0}
+#impact-selected{padding:12px 20px;background:var(--chosen);color:var(--ink);border-bottom:1px solid var(--rule)}
+#impact-selected details{max-height:128px;overflow:auto}
+#impact-selected summary{cursor:pointer;font-weight:600}
+#impact-selected summary:focus-visible,#compare-pages button:focus{outline:2px solid var(--steel);outline-offset:-2px}
 #compare-renames{border:1px solid var(--rule);border-radius:var(--r);margin:10px 0}
 #compare-renames summary{padding:10px 12px;font-weight:600;cursor:pointer;color:var(--steel);background:var(--toolbar)}
 #compare-renames summary:hover{background:var(--hover)}

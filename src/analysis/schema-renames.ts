@@ -6,6 +6,11 @@ interface SchemaRename {
   column?:string;
   replacement?:string;
 }
+interface RenameReview {
+  confirmed:SchemaRename[];
+  rejected:SchemaRename[];
+  previous?:RenameReview;
+}
 interface RenameEndpoint {
   table:ComparisonTable;
   column?:ComparisonColumn;

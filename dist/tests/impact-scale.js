@@ -45,9 +45,39 @@ function impactWorkload(size) {
         expected: { direct: direct, downstream: downstream, constraints: constraints, unknown: size === 1000 ? 2 : 1,
             references: references, findings: findings } };
 }
+function comparisonWorkload(size) {
+    var source = impactWorkload(size).ddl;
+    var revised = source.replace('CREATE TABLE archive.Student(Id INT, Fee INT);', '')
+        .replace(/Id INT PRIMARY KEY/g, 'Id BIGINT PRIMARY KEY')
+        .replace('Fee INT UNIQUE', 'Tuition INT UNIQUE, Charge INT')
+        .replace(/dbo\.Student\(Fee\)/g, 'dbo.Student(Tuition)');
+    var coverage = { complete: true, keysComplete: true, inventory: 'dbo,billing' };
+    var decision = { from: 'dbo.Student', to: 'dbo.Student', column: 'Fee', replacement: 'Tuition' };
+    return { before: Object.assign(Object.assign({}, coverage), { text: source }), after: Object.assign(Object.assign({}, coverage), { text: revised }), decision };
+}
 function runImpactScaleFixtures(record) {
-    var _a;
+    var _a, _b;
     for (const size of [100, 500, 1000]) {
+        var pair = comparisonWorkload(size);
+        function runComparison(right, decisions = []) {
+            var work = compareSchemaColumns(pair.before, right, true, decisions);
+            var part = work.next();
+            while (!part.done)
+                part = work.next();
+            return part.value;
+        }
+        var unchanged = runComparison(pair.before);
+        record(size + ' identical tables produce no differences', unchanged.counts.matched === size &&
+            !unchanged.counts.gaps && !comparisonChanges(unchanged).length, unchanged.counts);
+        var changed = runComparison(pair.after), totals = changed.counts;
+        record(size + ' paired snapshots retain parallel links, ambiguous candidates and missing inventory', totals.matched === size - 1 && totals.modified === size - 1 && totals.attributes === size - 1 && totals.gaps === 1 &&
+            totals.added === 2 && totals.removed === 1 && totals.keysModified === 2 * (size - 2) &&
+            totals.keysAdded === 1 && totals.keysRemoved === 1 && ((_a = renameSources(changed.groups)[0]) === null || _a === void 0 ? void 0 : _a.targets.length) === 2 &&
+            comparisonChanges(changed).length === 3 * size + 1, totals);
+        var aligned = runComparison(pair.after, [pair.decision]);
+        record(size + ' matched keys retain independent edits after confirmation', aligned.counts.keysModified === 0 &&
+            aligned.counts.gaps === 1 && aligned.counts.added === 1 && !aligned.counts.removed && aligned.counts.columnsRenamed === 1 &&
+            aligned.counts.modified === size - 1 && comparisonChanges(aligned).length === size + 2, aligned.counts);
         var data = impactWorkload(size), schema = parseSchema(data.ddl);
         var job = analyseImpact(schema, 'DBO.STUDENT', 'Fee', data.sources, true);
         var step = job.next();
@@ -58,7 +88,7 @@ function runImpactScaleFixtures(record) {
             JSON.stringify(data.expected) === JSON.stringify(index.counts), { relationships: schema.relationships.length, counts: index.counts, expected: data.expected, blocked: result.blocked });
         var first = result.findings[index.order[0]], last = result.findings[index.order[index.counts.direct - 1]];
         record(size + ' tables retain deterministic reader order and all target links', (first === null || first === void 0 ? void 0 : first.name) === 'dbo.Reader0' && (last === null || last === void 0 ? void 0 : last.name) === 'dbo.vFees' &&
-            ((_a = index.children.get(IMPACT_ROOT)) === null || _a === void 0 ? void 0 : _a.length) === data.expected.direct + data.expected.constraints, [first === null || first === void 0 ? void 0 : first.name, last === null || last === void 0 ? void 0 : last.name]);
+            ((_b = index.children.get(IMPACT_ROOT)) === null || _b === void 0 ? void 0 : _b.length) === data.expected.direct + data.expected.constraints, [first === null || first === void 0 ? void 0 : first.name, last === null || last === void 0 ? void 0 : last.name]);
     }
 }
 //# sourceMappingURL=impact-scale.js.map

@@ -321,6 +321,28 @@ Decisions apply only to this comparison. Editing either snapshot, changing
 scope, coverage or dialect, or closing the dialog clears the decisions.
 The After draft can stay in the tab. No DDL or saved query is rewritten.
 
+#### Investigate a selected change
+
+Open a verified table or column removal, or a rename you confirmed.
+Choose **Investigate impact**. For example, after confirming a rename
+from `Fee` to `Tuition`, paste `SELECT Fee FROM dbo.Student` and choose
+**Check impact**. Inspect the original reference to `Fee`. The target,
+operation, name and dialect come from the comparison and stay locked.
+Expand **Excluded differences** to see what this check leaves out.
+
+Choose **Back to comparison** to return to the selected row with the
+filter and decisions intact. The latest completed check adds a summary
+for that change only. Starting another check replaces it. A cancelled
+or edited check leaves no summary. Save detailed impact evidence from
+the impact window before returning.
+
+Use **Download JSON** or **Download Markdown** for the full comparison.
+The filter and 40-item pages only affect what you see on screen. Check
+the coverage warning and review object names before sharing. Both
+downloads omit the original DDL, consumer SQL, report XML and default
+literals. Files include the comparison revision and the selected impact
+summary when available.
+
 #### Review a composite foreign key
 
 Try this Before snapshot in **Compare schemas** with T-SQL selected.

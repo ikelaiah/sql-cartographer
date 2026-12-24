@@ -14,10 +14,10 @@
     var relCounts = {};
     var selectedId = null;
     var impact = createImpactView();
-    var comparison = createSchemaComparison();
+    var comparison = createSchemaComparison(impact);
     $('btn-compare').onclick = function () {
         if (result && sql.value === result.text)
-            comparison.open(result.text);
+            comparison.open(result);
     };
     var renderSeq = 0;
     var compactMode = false, compactTouched = false;
@@ -886,7 +886,7 @@
             return;
         impact.invalidate();
         var text = sql.value;
-        if ((result === null || result === void 0 ? void 0 : result.text) !== text)
+        if ((result === null || result === void 0 ? void 0 : result.text) !== text || comparison.inImpact())
             comparison.invalidate();
         $('btn-compare').disabled = false;
         $('btn-compare').textContent = 'Compare schemas';

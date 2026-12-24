@@ -1,11 +1,3 @@
-/* Each action creates a new state for this dialog revision. Undo restores
-   its predecessor, including any child decisions removed with a parent. */
-interface RenameReview {
-  confirmed:SchemaRename[];
-  rejected:SchemaRename[];
-  previous?:RenameReview;
-}
-
 function renderRenameReview(host:HTMLDetailsElement,groups:TableComparison[],before:ComparisonSnapshot,
                             after:ComparisonSnapshot,state:RenameReview,sourceId:string,
                             change:(next:RenameReview,source:string)=>void):void {
@@ -35,6 +27,15 @@ function renderRenameReview(host:HTMLDetailsElement,groups:TableComparison[],bef
   tools.className='compare-line';
   var picker=document.createElement('select');
   picker.id='compare-source';
+  const limit=40;
+  function search(label:string,refresh:()=>void):HTMLInputElement {
+    var field=document.createElement('input');
+    field.type='search';
+    field.placeholder=label;
+    field.setAttribute('aria-label',label);
+    field.oninput=refresh;
+    return field;
+  }
   function commit(confirmed:SchemaRename[],rejected:SchemaRename[]):void {
     change({confirmed:confirmed,rejected:rejected,previous:state},picker.value);
   }
@@ -59,6 +60,8 @@ function renderRenameReview(host:HTMLDetailsElement,groups:TableComparison[],bef
     body.append(row);
   }
   var choices=document.createElement('div'),preview=document.createElement('div');
+  var targetFilter=search('Filter After names',showChoices);
+  var sourceFilter=search('Filter Before names',listSources);
   choices.className='rename-choices';
   preview.className='rename-preview';
   function declaration(item:RenameEndpoint,snapshot:ComparisonSnapshot,label:string):HTMLElement {
@@ -72,12 +75,19 @@ function renderRenameReview(host:HTMLDetailsElement,groups:TableComparison[],bef
     if(!picker.isConnected) return;
     choices.replaceChildren();
     preview.replaceChildren();
-    var source=sources[picker.selectedIndex];
+    const source=sources.find(s=>identity(s)===picker.value);
+    targetFilter.hidden=!source||source.targets.length<=limit;
     if(!source) return;
     var rejected=new Set(state.rejected.filter(d=>d.from===source.table.name&&d.column===source.column?.name)
       .map(d=>JSON.stringify([d.to,d.replacement])));
+    var query=targetFilter.value.trim().toLowerCase();
     for(const target of source.targets){
       if(rejected.has(identity(target))) continue;
+      if(query&&!title(target).toLowerCase().includes(query)) continue;
+      if(choices.childElementCount===limit){
+        choices.append('Showing the first 40 matches. Filter After names for more.');
+        break;
+      }
       const reasons=renameReasons(source,target);
       const pair:SchemaRename={from:source.table.name,to:target.table.name,
         column:source.column?.name,replacement:target.column?.name};
@@ -99,21 +109,39 @@ function renderRenameReview(host:HTMLDetailsElement,groups:TableComparison[],bef
       option.setAttribute('aria-pressed','false');
       choices.append(option);
     }
-    if(!choices.childElementCount) choices.textContent='All pairs for this name were rejected. Undo to review again.';
+    if(!choices.childElementCount) choices.textContent=query?'No matching names.':'All pairs for this name were rejected. Undo to review again.';
+  }
+  function listSources():void {
+    picker.replaceChildren();
+    var query=sourceFilter.value.trim().toLowerCase();
+    for(const source of sources){
+      if(query&&!title(source).toLowerCase().includes(query)) continue;
+      picker.add(new Option(title(source),identity(source)));
+      if(picker.length===limit) break;
+    }
+    targetFilter.value='';
+    showChoices();
   }
   if(sources.length){
     var sourceLabel=document.createElement('label');
     sourceLabel.htmlFor=picker.id;
     sourceLabel.textContent='Before';
-    for(const source of sources) picker.add(new Option(title(source),identity(source)));
-    if(sourceId&&sources.some(s=>identity(s)===sourceId)) picker.value=sourceId;
-    picker.onchange=showChoices;
+    picker.onchange=function(){targetFilter.value='';showChoices();};
     tools.prepend(sourceLabel,picker);
     var help=document.createElement('p');
     help.textContent='Choose an After name to inspect both declarations. Only confirmation changes the comparison.';
-    body.append(help,choices,preview);
+    if(sources.length>limit){
+      tools.prepend(sourceFilter);
+      help.textContent+=' Showing up to 40 Before names. Filter to find others.';
+    }
+    body.append(help,targetFilter,choices,preview);
   }
   host.replaceChildren(heading,body);
   host.hidden=false;
-  if(sources.length) showChoices();
+  if(sources.length){
+    var preferred=sources.find(s=>identity(s)===sourceId);
+    if(preferred&&sources.indexOf(preferred)>=limit) sourceFilter.value=title(preferred);
+    listSources();
+    if(preferred){picker.value=sourceId;showChoices();}
+  }
 }

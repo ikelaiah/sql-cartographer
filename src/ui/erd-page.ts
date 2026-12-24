@@ -18,9 +18,9 @@
   var relCounts: Record<string, number>={};
   var selectedId: string | null=null;
   var impact=createImpactView();
-  var comparison=createSchemaComparison();
+  var comparison=createSchemaComparison(impact);
   $('btn-compare').onclick=function(){
-    if(result&&sql.value===result.text) comparison.open(result.text);
+    if(result&&sql.value===result.text) comparison.open(result);
   };
   var renderSeq=0;
   var compactMode=false, compactTouched=false;
@@ -872,7 +872,7 @@
     if(!sql) return;
     impact.invalidate();
     var text=sql.value;
-    if(result?.text!==text) comparison.invalidate();
+    if(result?.text!==text||comparison.inImpact()) comparison.invalidate();
     $('btn-compare').disabled=false;
     $('btn-compare').textContent='Compare schemas';
     result=parseSchema(text);

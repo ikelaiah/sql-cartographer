@@ -34,6 +34,28 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
     confirmed.groups[1].differences[0].after.name==='Tuition'&&confirmed.before.text===before&&confirmed.after.text===after);
   var bigger=after.replace('Tuition INT','Tuition BIGINT');
   var renamedAndEdited=mapped(before,bigger,[fee]);
+  var changedItems=comparisonChanges(renamedAndEdited);
+  var proposal=comparisonProposal(parseSchema(before),renamedAndEdited,changedItems,changedItems[0],7);
+  record('impact proposes only the confirmed rename on the original Before declaration',
+    typeof proposal!=='string'&&proposal.operation==='rename'&&proposal.column==='Fee'&&proposal.proposed==='Tuition'&&
+    proposal.excluded.join().includes('Type')&&proposal.revision===7&&before.slice(proposal.declaration.start,proposal.declaration.end)==='Fee');
+  var originalItems=comparisonChanges(review);
+  record('a removed name is a drop until confirmed and additions stay disabled',
+    originalItems.every(item=>{
+      var check=comparisonProposal(parseSchema(before),review,originalItems,item,1);
+      return item.verdict==='Added'?typeof check==='string':typeof check!=='string'&&check.operation==='drop';
+    })&&typeof comparisonProposal(parseSchema(after),review,originalItems,originalItems[0],2)==='string');
+  var sensitive=mapped("CREATE TABLE dbo.T ([=cmd] INT DEFAULT 'password-123', [<img>] INT, [C:\\private] INT);",
+    "CREATE TABLE dbo.T ([=cmd] INT DEFAULT 'secret-value', [(link)] INT);",[]);
+  var safe=comparisonAssessment(sensitive,{confirmed:[],rejected:[]},9);
+  var formats=[JSON.stringify(safe),comparisonMarkdown(safe)];
+  record('both exports redact literal defaults, unsafe labels and raw DDL',safe.changes.length===4&&formats.every(text=>
+    !/password-123|secret-value|=cmd|<img>|private|CREATE TABLE|\(link\)/.test(text)&&text.includes('redacted')&&
+    safe.changes.every(change=>text.includes(change.id))));
+  var summary=comparisonAssessment(renamedAndEdited,{confirmed:[fee],rejected:[]},7);
+  record('comparison export separates before and after ranges and retains decision evidence',
+    summary.version===1&&summary.decisions.confirmed[0].replacement==='Tuition'&&summary.changes[0].before.columnRange.side==='Before'&&
+    summary.changes[0].after.columnRange.side==='After'&&summary.changes[0].facets[0].after==='BIGINT');
   record('a manual rename keeps type changes',renamedAndEdited.counts.modified===1&&
     renamedAndEdited.counts.columnsRenamed===1&&renamedAndEdited.groups[1].differences[0].changes[0].attribute==='Type');
   var competing=after.replace('Tuition INT','Tuition INT, Charge INT');
@@ -48,6 +70,10 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
   var tuition={...fee,to:students.to};
   var pupil=bigger.replace('dbo.Student','dbo.Pupil');
   var parentOnly=mapped(before,pupil,[students]),nested=mapped(before,pupil,[students,tuition]);
+  var tableItems=comparisonChanges(parentOnly);
+  var tableProposal=comparisonProposal(parseSchema(before),parentOnly,tableItems,tableItems.find(i=>!i.column),5);
+  record('a table decision hands off the unqualified replacement and excludes children',
+    typeof tableProposal!=='string'&&tableProposal.column===null&&tableProposal.proposed==='Pupil'&&tableProposal.excluded.length===2);
   record('parent pairing opens child review and rejects orphan decisions',parentOnly.counts.tablesRenamed===1&&
     parentOnly.counts.removed===1&&parentOnly.counts.added===1&&nested.counts.columnsRenamed===1&&
     nested.counts.modified===1&&!nested.counts.tablesAdded&&!nested.counts.tablesRemoved&&!!mapped(before,pupil,[tuition]).blocked);
