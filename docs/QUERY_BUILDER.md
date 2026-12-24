@@ -134,8 +134,9 @@ select the supporting DDL. Press Escape in the editor to return. DDL edits
 invalidate old evidence immediately. For large inputs, press Refresh.
 The expectation stays out of saved queries, exports and generated SQL.
 
-The check covers one direct, exactly resolved parent-to-child LEFT or INNER
-join between declared tables. Project the parent's single-column primary key.
+The check covers one or two independent child tables joined directly to
+the same parent by exactly resolved LEFT or INNER joins. Project the
+parent's single-column primary key.
 Both join columns must explicitly declare `INT` or `INTEGER` and `NOT NULL`.
 Sorting and comments are fine. Remove DISTINCT, aggregates and row limits to
 check detail rows. Bridges, self joins, taught predicates, CROSS joins,
@@ -148,6 +149,23 @@ execute SQL. See [the accuracy limits](ACCURACY.md#join-detective).
 At narrow widths and high zoom, the builder docks below the diagram so that
 the column checkboxes remain reachable. Dragging and resizing are available
 when the builder floats.
+
+### Try a synthetic example
+
+In ERD, load **Guided lessons → When matching totals hide missing students**.
+Open **Query builder** and pick `Student.id`, `Student.name`, `Student.fee`
+and `Guardian.id`, in that order. Set the join to INNER. In **Join Detective**,
+choose **Exactly one for every key** and **Show example**.
+
+Select Alice to trace both matches. Select Bob to see why he is missing.
+The three result rows still add up to 15,000. Only two students are
+represented. Close the dialog and switch to LEFT. Bob now has a row with
+a NULL guardian and the four fees add up to 20,000.
+
+Use Tab and Enter to trace rows, **Smallest case** to inspect a smaller
+failure when available, and Escape to close or cancel. The dialog uses
+synthetic values and shows illustrative totals for selected integer
+columns on the parent. It leaves your DDL, selections and SQL unchanged.
 
 ## Unjoinable picks
 

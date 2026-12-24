@@ -128,6 +128,9 @@ jobs:
       - name: Run browser suites (golden, fuzz, ui, erd-ui, security)
         run: npm test
 
+      - name: Verify synthetic join results in isolated SQLite
+        run: node scripts/verify-join-examples.mjs
+
       - name: Verify fixture-corpus metric snapshot is current
         shell: bash
         run: |

@@ -548,6 +548,46 @@
       get('btn-qb-clear').click();
       record('clearing the builder resets review state',!expectation.value&&review.hidden);
 
+      get('guided-lesson-menu').querySelector('[data-guided-lesson="student-fees"]').click();
+      get('lesson-confirm-apply').click();
+      pick('STUDENT','id');
+      pick('STUDENT','name');
+      pick('STUDENT','fee');
+      pick('GUARDIAN','id');
+      review.open=true;
+      joinSelector=get('qb-plan-body').querySelector('[data-role="join-type"]');
+      joinSelector.value='inner';
+      joinSelector.dispatchEvent(new Event('change',{bubbles:true}));
+      expectRows('exactly');
+      var originalQuery=sql();
+      review.querySelector('[data-action="example"]').click();
+      var example=get('join-example');
+      record('synthetic lesson keeps equal totals and links both repeated records',
+        example.open&&example.textContent.includes('15,000 → 15,000')&&example.querySelectorAll('tr.linked').length===5);
+      example.querySelectorAll('.example-sources button')[1].click();
+      record('a missing key has an annotation and no output row',
+        example.querySelector('.example-detail').textContent.includes('0 result rows (missing)')&&
+        example.querySelectorAll('tr.linked').length===1&&example.querySelectorAll('tbody tr').length===9);
+      example.querySelectorAll('.example-summary button')[1].click();
+      record('smaller fixture retains the failure without changing SQL',
+        example.textContent.includes('10,000 → 10,000')&&originalQuery===sql());
+      example.close();
+      editor.value+='\nCREATE TABLE Payment(id INT NOT NULL PRIMARY KEY,student_id INT NOT NULL REFERENCES Student(id));';
+      get('btn-erd-draw').click();
+      pick('PAYMENT','id');
+      expectRows('exactly');
+      var startExample=review.querySelector('[data-action="example"]');
+      startExample.click();
+      record('sibling search yields to allow cancellation',example.open&&example.textContent.includes('Close to cancel'));
+      example.close();
+      startExample.click();
+      await until(function(){return !!example.querySelector('.example-metrics');},POLL_TIMEOUT_MS);
+      record('new search after cancellation shows only the current six-row case',
+        example.querySelectorAll('.example-metrics').length===1&&example.textContent.includes('1 → 6')&&
+        example.querySelectorAll('tr.linked').length===12,example.textContent);
+      example.close();
+      get('btn-qb-clear').click();
+
       var longEntityName='dbo.BillingAdjustmentAwaitingFinanceApproval';
       get('erd-sql').value='CREATE TABLE '+longEntityName+' (Id INT PRIMARY KEY);';
       get('btn-erd-draw').click();

@@ -44,6 +44,7 @@
       <summary class="btn">Guided lessons</summary>
       <div class="guided-lesson-list" role="group" aria-label="Choose a schema lesson">
         <button type="button" data-guided-lesson="schema-join">Understand a schema join</button>
+        <button type="button" data-guided-lesson="student-fees">When matching totals hide missing students</button>
       </div>
     </details>
   </div>
@@ -235,6 +236,14 @@
   <p id="guided-lesson-goal"></p><ol id="guided-lesson-steps"></ol>
 </section>
 
+<dialog id="join-example" aria-labelledby="example-title">
+  <form method="dialog">
+    <h2 id="example-title">Join Detective</h2>
+    <button class="btn" autofocus>Close</button>
+  </form>
+  <div id="example-content"></div>
+</dialog>
+
 <dialog class="lesson-confirm" id="lesson-confirm" aria-labelledby="lesson-confirm-title">
   <h2 id="lesson-confirm-title">Replace the current DDL?</h2>
   <p>Your editor contents will be replaced by the selected lesson.</p>
@@ -249,6 +258,8 @@
 <script src="dist/src/erd.js"></script>
 <script src="dist/src/query.js"></script>
 <script src="dist/src/analysis/join-review.js"></script>
+<script src="dist/src/analysis/join-example.js"></script>
+<script src="dist/src/ui/join-example-view.js"></script>
 <script src="dist/src/query-store.js"></script>
 <script src="dist/src/token-utils.js"></script>
 <script src="dist/src/workspace.js"></script>

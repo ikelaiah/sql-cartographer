@@ -13,6 +13,7 @@ npm ci
 npm run typecheck
 npm run build
 npm test
+node scripts/verify-join-examples.mjs
 npm run test:file
 npm run benchmark
 npm run metrics
@@ -22,6 +23,11 @@ npm run metrics
 (golden, fuzz, ui, erd-ui, security) through a headless Chromium, so a
 contributor can gate a change with one command. It honours `CHROME_PATH`; if
 no browser is found it exits with a clear message.
+
+The separate Join Detective check uses Node's built-in SQLite on current
+Node 22 or newer. It compares synthetic results against fixed queries in
+disposable in-memory databases with foreign keys enabled. The browser
+runtime includes neither the verifier nor a database engine.
 
 The generated `dist/` tree is the browser runtime. Serve the repository root
 and open these pages:

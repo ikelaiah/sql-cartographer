@@ -20,7 +20,8 @@ function qbViewReview(review) {
         line('Choose whether each base key must appear or may be missing.');
     }
     else {
-        line(String(review.joinType).toUpperCase() + ' JOIN · Assuming declared keys hold · No records inspected');
+        var types = review.siblingType ? [review.joinType, review.siblingType] : [review.joinType];
+        line(types.join(' + ').toUpperCase() + ' JOIN · Assuming declared keys hold · No records inspected');
         review.findings.forEach(function (finding) {
             var row = line(finding.reason);
             row.className = 'qb-finding' + (finding.warning ? ' risk' : '');
@@ -29,6 +30,15 @@ function qbViewReview(review) {
             title.textContent = finding.title + ' · ' + finding.state;
             row.insertBefore(title, row.firstChild);
         });
+    }
+    if (review.findings.length) {
+        var example = document.createElement('button');
+        example.type = 'button';
+        example.className = 'btn primary';
+        example.textContent = 'Show example';
+        example.setAttribute('data-action', 'example');
+        example.setAttribute('aria-haspopup', 'dialog');
+        fragment.appendChild(example);
     }
     review.evidence.forEach(function (item, index) {
         var button = document.createElement('button');

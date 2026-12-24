@@ -381,6 +381,27 @@ var SQL_CARTOGRAPHER_LESSONS: Record<string, GuidedLesson>={
       'Trace CustomerTotals to the final SELECT, then copy the Mermaid view to share the pipeline.'
     ]
   },
+  'student-fees':{
+    id:'student-fees', title:'When matching totals hide missing students',
+    goal:'Find the duplicated student and the missing student even when the total fee looks right.',
+    dialect:'tsql', view:'erd',
+    source:[
+      'CREATE TABLE Student (',
+      '  id INT NOT NULL PRIMARY KEY,',
+      '  name VARCHAR(40) NOT NULL,',
+      '  fee INT NOT NULL',
+      ');',
+      'CREATE TABLE Guardian (',
+      '  id INT NOT NULL PRIMARY KEY,',
+      '  student_id INT NOT NULL REFERENCES Student(id)',
+      ');'
+    ].join('\n'),
+    steps:[
+      'In Query builder, pick Student.id first, then Student.name, Student.fee and Guardian.id.',
+      'Set INNER JOIN. In Join Detective choose Exactly one for every key, then Show example.',
+      'Select Alice and Bob. Close the example, switch to LEFT JOIN and compare the fee totals.'
+    ]
+  },
   'schema-join':{
     id:'schema-join', title:'Understand a schema join',
     goal:'Build a declared join and see why one customer can produce several result rows.',
