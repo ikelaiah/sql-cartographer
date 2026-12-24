@@ -1257,6 +1257,8 @@
 
       const schoolDDL='CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);\n'+
         'CREATE TABLE dbo.Guardian (GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, ActiveFlag INT NOT NULL, '+
+        'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId));\n'+
+        'CREATE TABLE dbo.Payment (PaymentId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, Amount INT NOT NULL, '+
         'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId));';
       const pastedSQL='SELECT s.StudentId, s.Fee, g.GuardianId FROM dbo.Student s INNER JOIN dbo.Guardian g '+
         'ON g.StudentId = s.StudentId;';
@@ -1359,6 +1361,35 @@
       pasteJoin(groupedSQL.replace('JoinedRows','[<img src=x>]'));
       checkSQL.click();
       record('count labels are inert text',!dialogSQL.querySelector('img')&&resultSQL.textContent.includes('<img src=x>'));
+      const sumSQL=leftSQL.replace('s.Fee, g.GuardianId','SUM(p.Amount) AS Paid')
+        .replace(';',' LEFT JOIN dbo.Payment p ON p.StudentId=s.StudentId GROUP BY s.StudentId;');
+      pasteJoin(sumSQL);
+      checkSQL.click();
+      const once=get('join-once');
+      record('SUM offers a separate source key expectation',!once.checked&&!get('join-contributor').hidden&&
+        get('join-source-key').textContent==='dbo.Payment.PaymentId'&&!resultSQL.querySelector('.risk')&&
+        resultSQL.textContent.includes('2 contributions')&&resultSQL.textContent.includes('SUM returns NULL'));
+      once.click();
+      record('contribution warning is independent of group cardinality',!!resultSQL.querySelector('[data-rule="contribution"].risk')&&
+        !resultSQL.querySelector('[data-rule="repetition"].risk')&&draftSQL.value===sumSQL);
+      for(const [label,source] of [['First Join','LEFT JOIN dbo.Guardian g'],['Second Join','LEFT JOIN dbo.Payment p'],
+        ['Group key','GROUP BY s.StudentId'],['SUM(p.Amount)','SUM(p.Amount)'],['Amount','Amount INT NOT NULL'],
+        ['Contribution key','PRIMARY KEY']] as const){
+        const link=Array.from(resultSQL.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+          .find(button=>button.textContent?.endsWith(' · '+label));
+        if(!link){record('Missing evidence button '+label,false);continue;}
+        link.click();
+        record('Contribution evidence selects '+source,get('join-evidence').querySelector('mark').textContent===source);
+        escapeJoin();
+        record('Contribution evidence restores focus '+source,d.activeElement===link);
+      }
+      pasteJoin(sumSQL.replace('p.Amount','s.Fee'));
+      checkSQL.click();
+      record('Switching amount resets source intent and traces both branches',!once.checked&&
+        get('join-source-key').textContent==='dbo.Student.StudentId'&&resultSQL.textContent.includes('6 contributions'));
+      pasteJoin(sumSQL.replace('p.Amount','DISTINCT p.Amount'));
+      checkSQL.click();
+      record('Unsupported SUM clears the previous proof',get('join-contributor').hidden&&!resultSQL.querySelector('.qb-finding'));
       pasteJoin(groupedSQL.replace(';',' HAVING COUNT(*) > 1;'));
       checkSQL.click();
       record('HAVING clears all count findings',!resultSQL.querySelector('.qb-finding')&&get('join-choice').hidden&&

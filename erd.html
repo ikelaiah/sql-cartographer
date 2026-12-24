@@ -436,7 +436,7 @@
   <div class="join-grid">
     <section>
       <label for="join-sql">Pasted SQL</label>
-      <p id="join-help">Use one INNER or LEFT JOIN with schema-qualified tables and aliases. Select the parent key. You can filter one child column in ON or WHERE. For COUNT, group by the parent key.</p>
+      <p id="join-help">Select the full parent key. Use schema-qualified tables and aliases. Join one or two children directly with INNER or LEFT JOIN. For COUNT or SUM, group by the parent key.</p>
       <div class="editor">
         <textarea id="join-sql" spellcheck="false" aria-describedby="join-help"
           placeholder="SELECT s.StudentId, g.GuardianId&#10;FROM dbo.Student AS s&#10;LEFT JOIN dbo.Guardian AS g&#10;  ON g.StudentId = s.StudentId;"></textarea>
@@ -457,6 +457,10 @@
           <option value="exactly">Exactly one for every key</option>
           <option value="at-most">At most one per key</option>
         </select>
+        <label id="join-contributor" hidden>
+          <input type="checkbox" id="join-once">
+          <span>Check for one contribution per <strong id="join-source-key"></strong></span>
+        </label>
       </div>
       <div id="join-result" aria-live="polite"></div>
     </section>

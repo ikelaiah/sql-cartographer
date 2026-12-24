@@ -1,6 +1,6 @@
 "use strict";
 function runPastedJoinFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13;
     const ddl = 'CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);' +
         'CREATE TABLE dbo.Guardian (GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, ActiveFlag INT NOT NULL, ' +
         'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId));';
@@ -25,6 +25,31 @@ function runPastedJoinFixtures(record) {
     blocked('nullable join column', base, ddl.replace('StudentId INT NOT NULL,', 'StudentId INT,'));
     blocked('composite key', base, ddl.replace('StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL', 'StudentId INT NOT NULL, Fee INT NOT NULL, PRIMARY KEY(StudentId, Fee)'));
     blocked('invalid projection', base.replace('s.Fee', '*'));
+    const schools = 'CREATE TABLE dbo.Student(SchoolId INT NOT NULL, StudentId INT NOT NULL, PRIMARY KEY(SchoolId, StudentId));' +
+        'CREATE TABLE dbo.Guardian(GuardianId INT NOT NULL PRIMARY KEY, School INT NOT NULL, Pupil INT NOT NULL, ' +
+        'FOREIGN KEY(School, Pupil) REFERENCES dbo.Student(SchoolId, StudentId));';
+    const schoolJoin = 'SELECT s.StudentId, s.SchoolId FROM dbo.Student s LEFT JOIN dbo.Guardian g ON g.Pupil=s.StudentId';
+    const complete = schoolJoin + ' AND s.SchoolId=g.School';
+    const full = check(complete, schools);
+    record('Composite pairs bind in either order and direction', full.key === 'dbo.Student (SchoolId, StudentId)' &&
+        ((_a = full.findings[0]) === null || _a === void 0 ? void 0 : _a.state) === 'proven' && ((_b = full.findings[1]) === null || _b === void 0 ? void 0 : _b.warning) && full.evidence.filter(e => e.label.startsWith('ON equality')).length === 2, full);
+    const partial = check(schoolJoin, schools);
+    record('Partial equality identifies the missing pair without a proof', !partial.findings.length &&
+        !!((_c = partial.message) === null || _c === void 0 ? void 0 : _c.includes('s.SchoolId = g.School')) && partial.evidence.some(e => e.source === 'DDL'), partial);
+    const swapped = check(complete.replace('g.School', 'g.Pupil').replace('g.Pupil', 'g.School'), schools);
+    record('Swapped pair is diagnosed', !swapped.findings.length && !!((_d = swapped.message) === null || _d === void 0 ? void 0 : _d.includes('Mismatched pair')), swapped);
+    blocked('duplicate term', complete + ' AND g.Pupil=s.StudentId', schools);
+    blocked('conflicting term', complete.replace('g.School', 'g.Pupil'), schools);
+    blocked('partial projection', complete.replace(', s.SchoolId', ''), schools);
+    blocked('filtered composite', complete + ' WHERE g.Pupil=7', schools);
+    const parallelSchools = schools.replace('FOREIGN KEY', 'OtherSchool INT NOT NULL, OtherPupil INT NOT NULL, ' +
+        'FOREIGN KEY(OtherSchool, OtherPupil) REFERENCES dbo.Student(SchoolId, StudentId), FOREIGN KEY');
+    blocked('mixed pairs from competing foreign keys', complete.replace('g.Pupil', 'g.OtherPupil'), parallelSchools);
+    record('A full pair selects one of two relationships', check(complete, parallelSchools).findings.length === 2);
+    for (const tuple of ['School', 'Pupil, School', 'School, Pupil, GuardianId']) {
+        const r = check(complete, schools.replace('FOREIGN KEY', 'UNIQUE(' + tuple + '), FOREIGN KEY'));
+        record('Child unique coverage ' + tuple, ((_e = r.findings[1]) === null || _e === void 0 ? void 0 : _e.state) === (tuple.includes('GuardianId') ? 'possible' : 'proven'), r);
+    }
     blocked('unterminated identifier', base + ' [bad');
     blocked('missing operand', left.slice(0, -11));
     blocked('extra statement', left + '; DELETE FROM dbo.Student;');
@@ -72,32 +97,32 @@ function runPastedJoinFixtures(record) {
                     inclusion.reason.includes(outer ? (on ? 'one row' : 'only unmatched') : 'empty'), absent);
             }
     const nullTest = check(left + ' WHERE g.ActiveFlag IS NULL', nullable);
-    record('Nullable IS NULL can keep real matches', !!((_a = nullTest.findings[0]) === null || _a === void 0 ? void 0 : _a.reason.includes('and real matches')), nullTest);
+    record('Nullable IS NULL can keep real matches', !!((_f = nullTest.findings[0]) === null || _f === void 0 ? void 0 : _f.reason.includes('and real matches')), nullTest);
     const first = left.replace('ON ', 'ON [g].[ActiveFlag] = +1 AND ');
     const reordered = check(first);
-    record('Filter can precede FK equality', ((_b = reordered.findings[0]) === null || _b === void 0 ? void 0 : _b.state) === 'proven' &&
+    record('Filter can precede FK equality', ((_g = reordered.findings[0]) === null || _g === void 0 ? void 0 : _g.state) === 'proven' &&
         reordered.evidence.some(e => first.slice(e.span.start, e.span.end) === 'ON [g].[ActiveFlag] = +1'), reordered);
     for (const op of ['=', '<>', '!=', '<', '>', '<=', '>=']) {
         const r = check(left + ' WHERE g.ActiveFlag ' + op + ' -1;');
         record('Signed integer ' + op, r.findings.length === 2 && r.findings.every(f => f.warning), r);
     }
     const uniqueFlag = ddl.replace('FOREIGN KEY', 'UNIQUE(StudentId, ActiveFlag), FOREIGN KEY');
-    record('Equality fixes a child key or completes a unique pair', ((_c = check(left + ' WHERE g.GuardianId=7').findings[1]) === null || _c === void 0 ? void 0 : _c.state) === 'proven' &&
-        ((_d = check(hidden, uniqueFlag).findings[1]) === null || _d === void 0 ? void 0 : _d.state) === 'proven' &&
-        ((_e = check(hidden.replace('=1', '<>1'), uniqueFlag).findings[1]) === null || _e === void 0 ? void 0 : _e.state) === 'possible');
+    record('Equality fixes a child key or completes a unique pair', ((_h = check(left + ' WHERE g.GuardianId=7').findings[1]) === null || _h === void 0 ? void 0 : _h.state) === 'proven' &&
+        ((_j = check(hidden, uniqueFlag).findings[1]) === null || _j === void 0 ? void 0 : _j.state) === 'proven' &&
+        ((_k = check(hidden.replace('=1', '<>1'), uniqueFlag).findings[1]) === null || _k === void 0 ? void 0 : _k.state) === 'possible');
     record('Impossible comparison pads only with LEFT ON', check(left + ' AND g.ActiveFlag > 2147483647').findings.filter(f => f.state === 'proven' && !f.warning).length === 2 &&
-        ((_f = check(left + ' WHERE g.ActiveFlag < -2147483648').findings[0]) === null || _f === void 0 ? void 0 : _f.title) === 'No result rows');
-    record('Singleton ranges fix keys but broad ranges do not', ((_g = check(left + ' WHERE g.GuardianId > 2147483646').findings[1]) === null || _g === void 0 ? void 0 : _g.state) === 'proven' &&
-        ((_h = check(left + ' WHERE g.GuardianId < -2147483647').findings[1]) === null || _h === void 0 ? void 0 : _h.state) === 'proven' &&
-        ((_j = check(left + ' WHERE g.GuardianId >= -2147483648').findings[1]) === null || _j === void 0 ? void 0 : _j.state) === 'possible');
+        ((_l = check(left + ' WHERE g.ActiveFlag < -2147483648').findings[0]) === null || _l === void 0 ? void 0 : _l.title) === 'No result rows');
+    record('Singleton ranges fix keys but broad ranges do not', ((_m = check(left + ' WHERE g.GuardianId > 2147483646').findings[1]) === null || _m === void 0 ? void 0 : _m.state) === 'proven' &&
+        ((_o = check(left + ' WHERE g.GuardianId < -2147483647').findings[1]) === null || _o === void 0 ? void 0 : _o.state) === 'proven' &&
+        ((_p = check(left + ' WHERE g.GuardianId >= -2147483648').findings[1]) === null || _p === void 0 ? void 0 : _p.state) === 'possible');
     const uniqueNull = check(left + ' WHERE g.ActiveFlag IS NULL', nullable.replace('FOREIGN KEY', 'UNIQUE(StudentId, ActiveFlag), FOREIGN KEY'));
-    record('T-SQL unique pair limits NULL combinations without implying absence', ((_k = uniqueNull.findings[0]) === null || _k === void 0 ? void 0 : _k.reason.includes('and real matches')) && ((_l = uniqueNull.findings[1]) === null || _l === void 0 ? void 0 : _l.state) === 'proven', uniqueNull);
-    record('Filtered index cannot prove one qualifying match', ((_m = check(hidden, ddl + 'CREATE UNIQUE INDEX ix ON dbo.Guardian(StudentId) WHERE ActiveFlag=1;').findings[1]) === null || _m === void 0 ? void 0 : _m.state) === 'unsupported');
+    record('T-SQL unique pair limits NULL combinations without implying absence', ((_q = uniqueNull.findings[0]) === null || _q === void 0 ? void 0 : _q.reason.includes('and real matches')) && ((_r = uniqueNull.findings[1]) === null || _r === void 0 ? void 0 : _r.state) === 'proven', uniqueNull);
+    record('Filtered index cannot prove one qualifying match', ((_s = check(hidden, ddl + 'CREATE UNIQUE INDEX ix ON dbo.Guardian(StudentId) WHERE ActiveFlag=1;').findings[1]) === null || _s === void 0 ? void 0 : _s.state) === 'unsupported');
     const counts = 'COUNT(*) AS JoinedRows, COUNT(g.GuardianId) Guardians';
     const grouped = left.replace('s.Fee, g.GuardianId', counts) + ' GROUP BY s.StudentId';
     for (const invalid of ['COUNT(DISTINCT g.GuardianId)', 'COUNT(1)', 'COUNT()', 'COUNT(g.*)', 'COUNT(GuardianId)',
         'COUNT(g.GuardianId + 1)', 'COUNT(g.GuardianId, g.StudentId)', 'COUNT(s.StudentId)', 'COUNT(x.GuardianId)',
-        'COUNT(g.guardianid)', 'COUNT(g.Missing)', 'COUNT(*) OVER (PARTITION BY s.StudentId)', 'SUM(g.GuardianId)',
+        'COUNT(g.guardianid)', 'COUNT(g.Missing)', 'COUNT(*) OVER (PARTITION BY s.StudentId)', 'SUM(g.GuardianId + 1)',
         'COUNT(*) AS', 'COUNT(*), COUNT(*)', 'COUNT(g.StudentId), COUNT(g.GuardianId)', 's.Fee, COUNT(*)',
         'g.GuardianId, COUNT(*)', 'COUNT(*) + 1']) {
         blocked(invalid, grouped.replace(counts, invalid));
@@ -140,14 +165,14 @@ function runPastedJoinFixtures(record) {
         }
     }
     const score = check(countField, nullable);
-    record('Nullable values can give zero on real matches', !!((_o = score.findings[3]) === null || _o === void 0 ? void 0 : _o.reason.includes('real matches can give 0')), score);
+    record('Nullable values can give zero on real matches', !!((_t = score.findings[3]) === null || _t === void 0 ? void 0 : _t.reason.includes('real matches can give 0')), score);
     const onlyNull = check(countField.replace(' GROUP', ' WHERE g.ActiveFlag IS NULL GROUP'), nullable);
     const nonNull = check(countField.replace(' GROUP', ' WHERE g.ActiveFlag IS NOT NULL GROUP'), nullable);
-    record('Same-column tests narrow count inputs', ((_q = (_p = onlyNull.bounds) === null || _p === void 0 ? void 0 : _p.counts) === null || _q === void 0 ? void 0 : _q[1].kind) === 'null' &&
-        ((_s = (_r = nonNull.bounds) === null || _r === void 0 ? void 0 : _r.counts) === null || _s === void 0 ? void 0 : _s[1].kind) === 'non-null');
+    record('Same-column tests narrow count inputs', ((_v = (_u = onlyNull.bounds) === null || _u === void 0 ? void 0 : _u.counts) === null || _v === void 0 ? void 0 : _v[1].kind) === 'null' &&
+        ((_x = (_w = nonNull.bounds) === null || _w === void 0 ? void 0 : _w.counts) === null || _x === void 0 ? void 0 : _x[1].kind) === 'non-null');
     const anti = grouped.replace(' GROUP', ' WHERE g.GuardianId IS NULL GROUP');
     const absent = check(anti.replace('LEFT', 'INNER'));
-    record('Only padded rows count as one and zero', (_t = check(anti).findings[3]) === null || _t === void 0 ? void 0 : _t.reason.includes('count is 0'));
+    record('Only padded rows count as one and zero', (_y = check(anti).findings[3]) === null || _y === void 0 ? void 0 : _y.reason.includes('count is 0'));
     record('Impossible INNER reports no count', absent.findings.filter(f => f.rule === 'count' && f.reason.includes('no count')).length === 2, absent);
     for (const outer of [false, true])
         for (const unique of [false, true])
@@ -172,11 +197,69 @@ function runPastedJoinFixtures(record) {
     const none = check(base.replace('INNER ', ''), ddl, '');
     record('No implicit expectation or warning', none.key === 'dbo.Student.StudentId' && !none.findings.length && none.joinType === 'inner', none);
     const parallel = ddl.replace('ActiveFlag INT NOT NULL,', 'ActiveFlag INT NOT NULL, OtherId INT NOT NULL REFERENCES dbo.Student(StudentId),');
+    const payments = ddl + 'CREATE TABLE dbo.Payment (PaymentId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, ' +
+        'Amount INT NOT NULL, FOREIGN KEY(StudentId) REFERENCES dbo.Student(StudentId));';
+    const siblings = left.replace('g.GuardianId', 'g.GuardianId, p.PaymentId') + ' LEFT JOIN dbo.Payment p ON s.StudentId=p.StudentId';
+    const totals = siblings.replace('s.Fee, g.GuardianId, p.PaymentId', 'SUM(p.Amount) AS Paid') + ' GROUP BY s.StudentId';
+    const paid = check(totals, payments);
+    const fee = check(totals.replace('p.Amount', 's.Fee'), payments);
+    record('SUM binds the amount owner separately from its group', ((_0 = (_z = paid.bounds) === null || _z === void 0 ? void 0 : _z.sum) === null || _0 === void 0 ? void 0 : _0.key) === 'dbo.Payment.PaymentId' &&
+        paid.key === 'dbo.Student.StudentId' && ((_1 = paid.findings[1]) === null || _1 === void 0 ? void 0 : _1.state) === 'proven' && !paid.findings[1].warning &&
+        ((_2 = paid.findings[2]) === null || _2 === void 0 ? void 0 : _2.reason.includes('2 contributions')) && !paid.findings[2].warning &&
+        paid.findings[2].reason.includes('SUM returns NULL') && paid.findings[2].reason.includes('dbo.Guardian'), paid);
+    record('Explicit contribution intent warns independently', !!paid.bounds &&
+        pastedJoinFindings(paid.bounds, 'at-most', true)[2].warning && !pastedJoinFindings(paid.bounds, '', true).length, paid);
+    record('Parent amount repeats across both children', ((_4 = (_3 = fee.bounds) === null || _3 === void 0 ? void 0 : _3.sum) === null || _4 === void 0 ? void 0 : _4.key) === fee.key &&
+        !!((_5 = fee.findings[2]) === null || _5 === void 0 ? void 0 : _5.reason.includes('6 contributions')) && !fee.findings[2].reason.includes('returns NULL'), fee);
+    const single = check(grouped.replace(counts, 'SUM(g.ActiveFlag)'));
+    record('One child cannot multiply its own source key', ((_6 = single.findings[2]) === null || _6 === void 0 ? void 0 : _6.state) === 'proven' &&
+        single.findings[2].reason.includes('NULL'), single);
+    const uniqueGuardian = payments.replace('ActiveFlag INT NOT NULL', 'ActiveFlag INT NOT NULL UNIQUE, UNIQUE(StudentId)');
+    record('Unique sibling caps repetitions', ((_7 = check(totals, uniqueGuardian).findings[2]) === null || _7 === void 0 ? void 0 : _7.state) === 'proven');
+    record('A later branch can be the first multiplier', (_8 = check(totals.replace('p.Amount', 's.Fee'), uniqueGuardian).findings[2]) === null || _8 === void 0 ? void 0 : _8.reason.startsWith('dbo.Payment'));
+    const reversedSum = check(totals.replace('p.Amount', 'g.ActiveFlag'), payments);
+    record('Second child can multiply the first', (_9 = reversedSum.findings[2]) === null || _9 === void 0 ? void 0 : _9.reason.includes('3 contributions'), reversedSum);
+    const filteredSum = check(totals, payments + 'CREATE UNIQUE INDEX ix ON dbo.Guardian(StudentId) WHERE ActiveFlag=1;');
+    record('Uncertain sibling key prevents SUM proof', ((_10 = filteredSum.findings[2]) === null || _10 === void 0 ? void 0 : _10.state) === 'unsupported', filteredSum);
+    for (const expr of ['SUM(DISTINCT p.Amount)', 'AVG(p.Amount)', 'SUM(p.Amount), SUM(s.Fee)', 'SUM(p.Amount), COUNT(*)',
+        'COUNT(*), SUM(p.Amount)', 'SUM(x.Amount)', 'SUM(p.Missing)', 'SUM(*)', 'SUM(p.Amount*2)']) {
+        blocked(expr, totals.replace('SUM(p.Amount)', expr), payments);
+    }
+    blocked('SUM with filter', totals.replace('GROUP', 'WHERE p.Amount>0 GROUP'), payments);
+    blocked('SUM without source PK', totals, payments.replace('PaymentId INT NOT NULL PRIMARY KEY', 'PaymentId INT NOT NULL'));
+    blocked('nullable SUM', totals, payments.replace('Amount INT NOT NULL', 'Amount INT NULL'));
+    blocked('SUM over decimal', totals, payments.replace('Amount INT', 'Amount DECIMAL(10,2)'));
+    blocked('child chain', siblings.replace('s.StudentId=p.StudentId', 'g.StudentId=p.StudentId'), payments);
+    blocked('cross-branch condition', siblings + ' AND p.PaymentId=g.GuardianId', payments);
+    blocked('second branch filter', siblings + ' WHERE p.Amount=20', payments);
+    blocked('first branch filter', siblings.replace(' LEFT JOIN dbo.Payment', ' AND g.ActiveFlag=1 LEFT JOIN dbo.Payment'), payments);
+    blocked('repeated child', left + ' JOIN dbo.Guardian h ON h.StudentId=s.StudentId', payments);
+    blocked('a third join', siblings + ' JOIN dbo.Student t ON t.StudentId=p.StudentId', payments);
+    blocked('sibling COUNT', siblings.replace('s.Fee, g.GuardianId, p.PaymentId', 'COUNT(*)') + ' GROUP BY s.StudentId', payments);
+    blocked('linked declarations', siblings, payments.replace('Amount INT NOT NULL', 'Amount INT NOT NULL, G INT NOT NULL REFERENCES dbo.Guardian(GuardianId)'));
+    for (const a of ['left', 'inner'])
+        for (const b of ['left', 'inner']) {
+            for (const u of [false, true])
+                for (const v of [false, true]) {
+                    const text = payments.replace('ActiveFlag INT', (u ? 'UNIQUE(StudentId), ' : '') + 'ActiveFlag INT')
+                        .replace('Amount INT', (v ? 'UNIQUE(StudentId), ' : '') + 'Amount INT');
+                    const schema = parseSchema(text);
+                    const plan = queryBuildPlan({ result: schema, selections: [{ entityId: 'DBO.STUDENT', column: 'StudentId' },
+                            { entityId: 'DBO.GUARDIAN', column: 'GuardianId' }, { entityId: 'DBO.PAYMENT', column: 'PaymentId' }] });
+                    plan.joins[0].joinType = a;
+                    plan.joins[1].joinType = b;
+                    const builder = reviewJoin(schema, plan, 'exactly', { grouped: false, distinct: false, rowLimit: 0 });
+                    const sql = siblings.replace('LEFT JOIN dbo.Guardian', a + ' JOIN dbo.Guardian').replace('LEFT JOIN dbo.Payment', b + ' JOIN dbo.Payment');
+                    const review = check(sql, text);
+                    record('Sibling builder parity ' + [a, b, u, v].join('/'), review.findings.length === 2 && review.findings.every((f, i) => { var _a; return f.state === ((_a = builder.findings[i]) === null || _a === void 0 ? void 0 : _a.state) && f.warning === builder.findings[i].warning; }) &&
+                        review.findings[0].warning === (a === 'inner' || b === 'inner') && review.findings[1].warning === !(u && v), review);
+                }
+        }
     const alt = check(base.replace('g.StudentId =', 'g.OtherId ='), parallel);
     record('Written pair selects the matching parallel FK', alt.findings.length === 2 && alt.findings[1].reason.includes('OtherId'), alt);
     const filtered = check(left, ddl + 'CREATE UNIQUE INDEX ix ON dbo.Guardian(StudentId) WHERE ActiveFlag=1;');
-    record('Filtered index keeps preservation but withholds repetition bound', ((_u = filtered.findings[0]) === null || _u === void 0 ? void 0 : _u.state) === 'proven' && ((_v = filtered.findings[1]) === null || _v === void 0 ? void 0 : _v.state) === 'unsupported', filtered);
+    record('Filtered index keeps preservation but withholds repetition bound', ((_11 = filtered.findings[0]) === null || _11 === void 0 ? void 0 : _11.state) === 'proven' && ((_12 = filtered.findings[1]) === null || _12 === void 0 ? void 0 : _12.state) === 'unsupported', filtered);
     const superset = check(left, ddl.replace('FOREIGN KEY', 'UNIQUE (StudentId, ActiveFlag), FOREIGN KEY'));
-    record('Unique superset cannot prove a single match', ((_w = superset.findings[1]) === null || _w === void 0 ? void 0 : _w.state) === 'possible', superset);
+    record('Unique superset cannot prove a single match', ((_13 = superset.findings[1]) === null || _13 === void 0 ? void 0 : _13.state) === 'possible', superset);
 }
 //# sourceMappingURL=join-select.js.map

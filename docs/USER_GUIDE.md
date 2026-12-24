@@ -350,6 +350,48 @@ key**, **SQL · COUNT(*)**, **SQL · COUNT(g.GuardianId)** and **DDL · COUNT
 column** to inspect the source. The numbers above are worked examples.
 Join Detective explains the rules without reading records.
 
+### Trace repeated payments
+
+Add this table to the student and guardian declarations above and refresh
+the ERD.
+
+```sql
+CREATE TABLE dbo.Payment (
+  PaymentId INT NOT NULL PRIMARY KEY,
+  StudentId INT NOT NULL,
+  Amount INT NOT NULL,
+  FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId)
+);
+```
+
+In **Review pasted SQL**, check this query.
+
+```sql
+SELECT s.StudentId, SUM(p.Amount) AS Paid
+FROM dbo.Student s
+LEFT JOIN dbo.Guardian g ON g.StudentId = s.StudentId
+LEFT JOIN dbo.Payment p ON p.StudentId = s.StudentId
+GROUP BY s.StudentId;
+```
+
+Choose **Exactly one for every key**. GROUP BY returns one row per
+student. Now check **Check for one contribution per dbo.Payment.PaymentId**.
+For a student with two guardians and three payments, the joins produce six
+input rows. Each payment appears twice. Payments of 20, 30 and 50 sum to
+200 instead of 100. Inspect both JOIN links, the SUM and the contribution
+key. Two equal payments can be separate transactions, so deduplicating
+amounts could discard a real payment.
+
+Replace `p.Amount` with `s.Fee` and recheck. The source key changes to
+`dbo.Student.StudentId`. A fee of 5,000 appears six times and sums to
+30,000. For a student with no payments, the original LEFT query returns
+NULL for Paid. An INNER JOIN to Payment removes that student's group.
+
+If two schools both have student 7 and the declared student key is
+`(SchoolId, StudentId)`, try a single ungrouped join with both columns
+selected. Joining on StudentId alone could cross school boundaries. The
+review shows the missing school pair and links to the declared foreign key.
+
 ### Compare tables, columns, keys and indexes
 
 In the development build, open ERD and paste this Before snapshot.

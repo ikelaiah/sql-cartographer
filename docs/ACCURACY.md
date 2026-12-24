@@ -290,15 +290,21 @@ excluded from automatic join planning. Explicit CROSS JOIN remains opt-in.
 ### Pasted join review
 
 The pasted review accepts one T-SQL SELECT with explicit alias-qualified
-columns and a projected parent primary key. Use two different schema-qualified
-tables with distinct aliases and one JOIN, INNER JOIN, LEFT JOIN or LEFT
-OUTER JOIN. A single equality must match the exact declared parent PK and
-child FK, in either operand order. Both join columns must explicitly declare
+columns and a fully projected parent primary key. Use different schema-qualified
+tables with distinct aliases and one or two direct JOIN, INNER JOIN, LEFT JOIN
+or LEFT OUTER JOIN clauses. Every equality must match a pair of columns in
+one declared foreign key to that parent key. All join columns must explicitly declare
 INT or INTEGER and NOT NULL. Supply schema-qualified CREATE TABLE statements
 separated by semicolons or standalone GO. Use exact identifier spelling,
 ordinary names or simple bracketed components.
 
-One child condition may accompany the equality with AND in ON, in either
+For a composite key, use a single unfiltered, ungrouped join. Pair order
+and operand direction can change. Mixed foreign keys, missing components,
+swapped columns and duplicate terms cannot establish a bound. A child key
+contained in the joined columns caps matches. A key requiring an extra
+column does not.
+
+On one single-column join, one child condition may accompany the equality with AND in ON, in either
 order, or appear alone in WHERE. Compare a non-null INT or INTEGER column
 with a signed decimal integer in the INT range using `=`, `<>`, `!=`, `<`,
 `<=`, `>` or `>=`. IS NULL and IS NOT NULL also accept ordinary nullable
@@ -312,8 +318,9 @@ can complete a declared unique key together with the join equality.
 This uses T-SQL uniqueness for NULL combinations. SQLite fixture checks
 cover shared join semantics, not that dialect-specific uniqueness rule.
 
-Grouped review requires the selected parent primary key as the only GROUP
-BY column and the only unaggregated projection. Include COUNT(*), COUNT of
+Grouped review requires the selected single-column parent primary key as the
+only GROUP BY column and the only unaggregated projection. For one child,
+the count review accepts COUNT(*), COUNT of
 one declared child column, or both. Simple aggregate labels with or without
 AS are supported. Child arguments require known nullability. The review
 describes the rows entering each group and the contribution of NULL values.
@@ -321,6 +328,20 @@ An absent group has no count. The one-row bound applies to the grouped
 output even if several rows enter a group. These are structural statements
 assuming successful execution. Runtime errors such as COUNT overflow are
 outside the review.
+
+Two independent child joins require a single-column parent key, distinct
+tables, no filters and no child-to-child conditions. Each unmatched LEFT
+branch supplies one row before multiplication. An unmatched INNER branch
+removes the group. Examples illustrate possible counts assuming declared
+keys hold. They do not estimate the number of stored rows.
+
+One SUM may use a parent or child column with one or two unfiltered joins.
+The amount and its source table's single-column primary key must explicitly
+declare INT or INTEGER and NOT NULL. The contribution check follows the
+source key even when different source rows have equal amounts. A surviving
+group with only padded amounts yields NULL. A missing group has no result.
+SUM with COUNT, computed measures, DISTINCT, AVG and runtime overflow checks
+are outside this review.
 
 This check does not search for an alternative join path. An ambiguous name,
 missing key or name-only diagram match cannot establish the written pair.

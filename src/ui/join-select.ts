@@ -9,6 +9,7 @@ function createPastedJoinView(current:()=>SchemaResult|null,
   const highlight=sqlHighlight(input);
   const check=get('check') as HTMLButtonElement;
   const choice=get('expectation') as HTMLSelectElement;
+  const once=get('once') as HTMLInputElement;
   const result=get('result'),evidence=get('evidence'),excerpt=evidence.querySelector('pre')!;
   let trigger:HTMLElement|undefined;
   let lastKey='',revision=0,ddlRevision=0;
@@ -26,6 +27,10 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     hideEvidence();
     result.replaceChildren();
     choice.onchange=null;
+    once.onchange=null;
+    once.checked=false;
+    get('contributor').hidden=true;
+    get('source-key').textContent='';
     get('choice').hidden=true;
     get('key').textContent='';
     const schema=current();
@@ -68,7 +73,9 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     get('choice').hidden=!lastKey;
     const filter=review.bounds?.filter;
     const context=[];
-    if(review.bounds?.counts) context.push('Grouped by '+review.key);
+    const sum=review.bounds?.sum;
+    get('source-key').textContent=sum?.key||'';
+    if(review.bounds?.counts||sum) context.push('Grouped by '+review.key);
     if(filter) context.push(filter.placement+' filter on '+review.bounds?.child+' · '+filter.condition);
     get('status').textContent=context.join(' · ');
     const valid=()=>ticket===revision&&dialog.open&&current()===schema&&input.value===sql;
@@ -78,7 +85,8 @@ function createPastedJoinView(current:()=>SchemaResult|null,
       if(!valid()) return;
       hideEvidence();
       const expectation=choice.value as RowExpectation;
-      const findings=review.bounds?directJoinFindings(review.bounds,expectation):[];
+      get('contributor').hidden=!sum||!expectation;
+      const findings=review.bounds?pastedJoinFindings(review.bounds,expectation,once.checked):[];
       result.replaceChildren(render({...review,expectation,findings},true));
       for(const button of Array.from(result.querySelectorAll<HTMLButtonElement>('button[data-evidence]'))){
         const item=review.evidence[Number(button.getAttribute('data-evidence'))];
@@ -88,6 +96,7 @@ function createPastedJoinView(current:()=>SchemaResult|null,
       }
     }
     choice.onchange=show;
+    once.onchange=show;
     show();
     if(document.activeElement!==choice){
       if(lastKey) choice.focus();
