@@ -473,7 +473,8 @@ The After draft can stay in the tab. No DDL or saved query is rewritten.
 #### Investigate a selected change
 
 Open a verified table or column removal, a rename you confirmed, or
-a supported T-SQL length, nullability, numeric or key change.
+a supported T-SQL length, nullability, numeric or key change. PostgreSQL
+also supports a reduction in an explicit `VARCHAR(n)` limit.
 Choose **Investigate impact**. For example, after confirming a rename
 from `Fee` to `Tuition`, paste `SELECT Fee FROM dbo.Student` and choose
 **Check impact**. Inspect the original reference to `Fee`. The target,
@@ -492,6 +493,17 @@ assessment. Consumer coverage remains unknown. Then try
 Check again and open the write target. Verify the sizes of incoming
 values separately. A filter on Email can depend on the column without
 passing its value to the output.
+
+For PostgreSQL, choose **PostgreSQL** and compare
+`CREATE TABLE shipping."Parcel" (id INT, "Label" VARCHAR(80));`
+with the same declaration using `VARCHAR(32)`. The warning covers 33–80
+characters. Paste `SELECT "Label" FROM shipping."Parcel";` to see the
+matching reader. Omitting the quotes changes which name is requested.
+The evidence buttons and exports include the unit for the selected profile.
+
+Db2 needs more information about string units. Ordinary SQLite tables
+do not enforce the declared width. Both profiles keep the difference
+visible and explain why a width investigation is unavailable.
 
 To review a required field, change only `Email VARCHAR(100) NULL` to
 `Email VARCHAR(100) NOT NULL`. Select **Investigate impact** and try

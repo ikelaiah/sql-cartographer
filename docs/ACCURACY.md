@@ -109,13 +109,36 @@ Other differences, including type edits concurrent
 with a rename, are excluded. Table or column additions and uncertain identities
 cannot start a check. The combined After state is outside the assessment.
 
-For [T-SQL VARCHAR](https://learn.microsoft.com/en-us/sql/t-sql/data-types/char-and-varchar-transact-sql),
-both lengths must be explicit integers from 1 through 8000, measured in
-bytes. Only a decrease on a verified, unrenamed column of an unrenamed
-table with no other changed column attributes qualifies. MAX, omitted
-lengths and other types or profiles are excluded. In particular,
-[ordinary SQLite tables](https://www.sqlite.org/datatype3.html#affinity_name_examples)
-ignore a declared VARCHAR length.
+### Extended impact by dialect
+
+The matrix covers a single selected edit in **Compare schemas**.
+Each cell has a positive or refusal fixture. A refusal preserves the
+comparison and withholds the extended impact assessment. Existing
+drop and rename checks have their own scope below.
+
+| Profile | VARCHAR reduction | Explicit NULL change | DECIMAL precision and scale | Signed integer range | Key guarantees |
+|---|---|---|---|---|---|
+| T-SQL | 1–8,000 bytes | Both directions | Explicit dimensions | SMALLINT, INT, INTEGER, BIGINT | One isolated key edit |
+| PostgreSQL | 1–10,485,760 characters | Unassessed | Unassessed | Unassessed | Unassessed |
+| Db2 | Units unresolved | Unassessed | Unassessed | Unassessed | Unassessed |
+| SQLite | No enforced width inferred | Unassessed | Unassessed | Unassessed | Unassessed |
+
+Both lengths must be explicit on the same unrenamed column and table.
+The supported form is `VARCHAR(n)` with no other column edits, generated
+values or identity. MAX, omitted lengths, type conversions and increases
+are outside this check.
+
+- [SQL Server](https://learn.microsoft.com/en-us/sql/t-sql/data-types/char-and-varchar-transact-sql) measures the limit in bytes. A character can require multiple bytes.
+- [PostgreSQL](https://www.postgresql.org/docs/current/datatype-character.html) measures characters. Excess spaces and explicit casts can affect truncation. The check compares declarations and does not count characters in supplied values. Quoted case must match. Procedure, catalogue and RDL assumptions remain specific to T-SQL.
+- [Db2 string units](https://www.ibm.com/docs/en/db2/11.5.x?topic=parameters-string-units-default-string-units) can depend on database settings. This profile has no confirmed edition or units. Explicit unit clauses are outside the declaration reader.
+- [Ordinary SQLite tables](https://www.sqlite.org/datatype3.html#affinity_name_examples) ignore the parenthesized size. A smaller declaration alone gives no evidence of an enforced limit. Independent CHECK constraints and STRICT tables are outside this rule.
+
+The parcel fixtures check exact bindings, mapped outputs, predicate-only
+dependencies, embedded report paths, unrelated tables and redacted exports.
+These are static browser tests. `node scripts/verify-impact.mjs` separately
+checks two over-length synthetic labels in an in-memory SQLite database.
+The join verifier covers separate synthetic joins. Neither script executes
+user SQL or verifies SQL Server, PostgreSQL or Db2 behavior on a live server.
 
 The declaration warning is independent of consumer counts. A writer
 may supply an oversized value. The analysis cannot predict actual
@@ -318,7 +341,7 @@ use version 2 for assessments that include `narrow`, `nullability`, `numeric` or
 Key assessments include declaration and supporting ranges on each side.
 Eligible impact findings include the equality ranges and both directions of evidence.
 Uses, drops and renames retain version 1. The narrowing record includes the
-checked Length, Before and After token ranges, byte limits, revision,
+checked Length, Before and After token ranges, limits and units, revision,
 excluded change IDs, warning and consumer coverage. The nullability
 record provides the two explicit clauses and a default category. Numeric
 assessments identify all checked attributes, the complete type ranges in

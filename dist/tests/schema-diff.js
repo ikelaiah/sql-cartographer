@@ -1,6 +1,99 @@
 "use strict";
+// Independent parcel workflow. Name each expected path and the same-name
+// objects that must stay out of the assessment.
+function runExtendedImpactFixtures(record) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
+    function select(before, after, dialect) {
+        const side = (text) => ({ text, dialect, complete: true, keysComplete: true });
+        const job = compareSchemaColumns(side(before), side(after), true);
+        let step = job.next();
+        while (!step.done)
+            step = job.next();
+        const review = step.value, items = comparisonChanges(review), schema = parseSchema(before);
+        if (review.blocked || items.length !== 1)
+            throw new Error('Expected one parcel change for ' + dialect);
+        return { schema, review, proposal: comparisonProposal(schema, review, items, items[0], 7) };
+    }
+    const parcel = (type) => 'CREATE TABLE shipping.Parcel (Id INT NOT NULL, Label ' + type + ');';
+    const cases = [
+        ['VARCHAR(28)', 'VARCHAR(12)', 'narrow'], ['INT NULL', 'INT NOT NULL', 'nullability'],
+        ['DECIMAL(9,2)', 'DECIMAL(9,4)', 'numeric'], ['INT', 'SMALLINT', 'numeric'], ['INT UNIQUE', 'INT', 'key']
+    ];
+    for (const dialect of ['tsql', 'postgres', 'db2', 'sqlite']) {
+        for (const [a, b, operation] of cases) {
+            const { proposal } = select(parcel(a), parcel(b), dialect);
+            const supported = dialect === 'tsql' || dialect === 'postgres' && operation === 'narrow';
+            record(dialect + ' parcel ' + a + ' → ' + b, supported ?
+                typeof proposal !== 'string' && proposal.operation === operation && proposal.dialect === dialect :
+                typeof proposal === 'string' && proposal.includes(operation === 'narrow' ? dialect === 'sqlite' ? 'does not enforce' : 'string units' : 'T-SQL'), proposal);
+        }
+    }
+    const pg = (n) => 'CREATE TABLE shipping."Parcel" (id INT, "Label" VARCHAR(' + n + ') NULL);';
+    const before = pg('10485760'), after = pg('8001');
+    const { proposal: target, schema, review } = select(before, after, 'postgres');
+    if (typeof target === 'string' || !target.reduction)
+        throw new Error('Missing PostgreSQL character reduction');
+    const { reduction } = target;
+    record('PostgreSQL length boundaries and evidence use characters independently of T-SQL byte limits', reduction.unit === 'characters' && reduction.warning.includes('8002–10485760 characters') &&
+        before.slice(reduction.before.start, reduction.before.end) === '10485760' &&
+        after.slice(reduction.after.start, reduction.after.end) === '8001' &&
+        typeof select(pg('10485761'), after, 'postgres').proposal === 'string' &&
+        typeof select(after, before, 'postgres').proposal === 'string' &&
+        typeof select(parcel('VARCHAR'), parcel('VARCHAR(1)'), 'postgres').proposal === 'string');
+    function investigate(data, change, inputs) {
+        const work = analyseImpact(data, change.table.id, change.column, inputs, false, undefined, { dialect: change.dialect });
+        let step = work.next();
+        while (!step.done)
+            step = work.next();
+        const result = step.value, index = impactIndex(result), narrowing = narrowingAssessment(change, result);
+        const report = buildImpactAssessment(result, index, { operation: change.operation, dialect: change.dialect,
+            table: change.table.name, column: change.column, catalogue: false, narrowing });
+        return { report, index, narrowing };
+    }
+    const source = (id, text) => ({ id, text, name: 'private-' + id + '.sql' });
+    const reportInput = { id: 9, name: 'private.rdl', reportScope: 'same', text: '<Report Name="Shipping"><DataSources><DataSource Name="Dispatch"><ConnectionProperties>' +
+            '<DataProvider>SQL</DataProvider></ConnectionProperties></DataSource></DataSources>' +
+            '<DataSets><DataSet Name="Labels"><Query><DataSourceName>Dispatch</DataSourceName>' +
+            '<CommandText>SELECT Printed FROM shipping.vLabel</CommandText></Query></DataSet></DataSets></Report>' };
+    const update = 'UPDATE SHIPPING."Parcel" SET "Label"=\'parcel-private\' WHERE id=1;';
+    const pgResult = investigate(schema, target, [source(0, update), source(1, 'SELECT label FROM shipping."Parcel";'),
+        source(2, 'SELECT "Label" FROM shipping.parcel;'), source(3, 'SELECT id FROM shipping."Parcel";'), reportInput]);
+    const pgReport = pgResult.report, ref = (_a = pgReport.findings[0]) === null || _a === void 0 ? void 0 : _a.paths[0].references[0];
+    record('quoted PostgreSQL spelling binds only the exact writer and withholds SQL Server report assumptions', pgReport.findings.length === 1 && pgReport.findings[0].sourceId === 0 && (ref === null || ref === void 0 ? void 0 : ref.role) === 'Update' &&
+        update.slice(ref.span.start, ref.span.end) === '"Label"' && pgReport.gaps.map(g => g.sourceId).sort().join() === '1,2,9' &&
+        ((_b = pgReport.narrowing) === null || _b === void 0 ? void 0 : _b.consumerCoverage) === 'partial', pgReport);
+    const comparison = comparisonAssessment(review, { confirmed: [], rejected: [] }, 7, { revision: 7, impactRevision: 1,
+        changeId: target.changeId, operation: target.operation, narrowing: pgResult.narrowing, counts: pgResult.index.counts });
+    record('PostgreSQL character units survive both export formats without literals or byte warnings', [JSON.stringify(pgReport), impactMarkdown(pgReport), JSON.stringify(comparison), comparisonMarkdown(comparison)]
+        .every(t => t.includes('characters') && !/bytes|parcel-private|private.rdl|UPDATE SHIPPING/.test(t)));
+    const archive = 'CREATE TABLE archive.Parcel (Id INT, Label VARCHAR(28));';
+    const shipping = select(parcel('VARCHAR(28)') + archive, parcel('VARCHAR(12)') + archive, 'tsql');
+    if (typeof shipping.proposal === 'string')
+        throw new Error(shipping.proposal);
+    const writer = 'CREATE PROCEDURE shipping.PrintLabel AS BEGIN UPDATE shipping.Parcel SET Label=@private WHERE Id=1; END;';
+    const projected = 'CREATE VIEW shipping.vLabel AS SELECT Label AS Printed FROM shipping.Parcel;';
+    const filtered = 'CREATE VIEW shipping.vStock AS SELECT Id FROM shipping.Parcel WHERE Label IS NOT NULL;';
+    const data = investigate(shipping.schema, shipping.proposal, [
+        source(0, writer), source(1, projected), source(2, filtered), source(3, 'SELECT Id FROM shipping.vStock;'),
+        source(4, 'SELECT Label FROM archive.Parcel;'), source(5, 'SELECT Id FROM shipping.Parcel;'),
+        source(6, 'EXEC(@private);'), reportInput
+    ]).report;
+    const item = (id) => data.findings.find(f => f.sourceId === id);
+    const dataset = data.findings.find(f => f.kind === 'dataset'), wrapper = data.findings.find(f => f.kind === 'report');
+    const write = (_c = item(0)) === null || _c === void 0 ? void 0 : _c.paths[0].references[0], mapping = (_d = item(1)) === null || _d === void 0 ? void 0 : _d.paths[0].references[0];
+    record('parcel writer, mapped view and predicate have independent roles and exact evidence', data.counts.direct === 3 && (write === null || write === void 0 ? void 0 : write.role) === 'Update' && writer.slice(write.span.start, write.span.end) === 'Label' &&
+        (mapping === null || mapping === void 0 ? void 0 : mapping.role) === 'Projection' && ((_e = mapping.output) === null || _e === void 0 ? void 0 : _e.name) === 'Printed' &&
+        projected.slice(mapping.output.span.start, mapping.output.span.end) === 'Printed' &&
+        ((_f = item(2)) === null || _f === void 0 ? void 0 : _f.paths[0].references[0].role) === 'Filter', data);
+    record('only the mapped view reaches the embedded dataset and report with value evidence', data.counts.downstream === 3 && (dataset === null || dataset === void 0 ? void 0 : dataset.paths[0].from) === ((_g = item(1)) === null || _g === void 0 ? void 0 : _g.id) && (dataset === null || dataset === void 0 ? void 0 : dataset.distance) === 2 &&
+        dataset.reason.includes('mapped output') && (wrapper === null || wrapper === void 0 ? void 0 : wrapper.paths[0].from) === dataset.id && wrapper.distance === 3 &&
+        ((_h = item(3)) === null || _h === void 0 ? void 0 : _h.paths[0].from) === ((_j = item(2)) === null || _j === void 0 ? void 0 : _j.id) && ((_k = item(3)) === null || _k === void 0 ? void 0 : _k.reason.includes('No value mapping')) &&
+        !item(4) && !item(5) && !item(6) && data.gaps.length === 1 && data.gaps[0].sourceId === 6 &&
+        [JSON.stringify(data), impactMarkdown(data)].every(t => !/@private|private\.rdl|CommandText|CREATE VIEW|SELECT Printed/.test(t)), data);
+}
 function runSchemaComparisonFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10;
+    runExtendedImpactFixtures(record);
     var school = 'CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);';
     var archive = school.replace('dbo', 'archive');
     var before = school + archive, after = before.replace('Fee', 'Tuition');
@@ -91,17 +184,16 @@ function runSchemaComparisonFixtures(record) {
         typeof lengthCheck(email, small.replace('50) NULL', '50) NOT NULL')) === 'string' &&
         typeof lengthCheck(email.replace('VARCHAR', 'NVARCHAR'), small.replace('VARCHAR', 'NVARCHAR')) === 'string' &&
         typeof lengthCheck(email + email, small) === 'string');
+    const pgLength = lengthCheck(email, small, 'postgres'), db2Length = lengthCheck(email, small, 'db2');
     const sqliteLength = lengthCheck(email, small, 'sqlite');
     const sqliteNull = lengthCheck(email, email.replace('100) NULL', '100) NOT NULL'), 'sqlite');
     record('other dialects cannot inherit SQL Server byte limits', typeof sqliteLength === 'string' && sqliteLength.includes('SQLite does not enforce') &&
         typeof sqliteNull === 'string' && !sqliteNull.includes('VARCHAR') &&
-        ['postgres', 'db2'].every(profile => {
-            const refusal = lengthCheck(email, small, profile);
-            return typeof refusal === 'string' && refusal.includes('T-SQL');
-        }));
+        typeof db2Length === 'string' && db2Length.includes('string units') &&
+        typeof pgLength !== 'string' && ((_d = pgLength.reduction) === null || _d === void 0 ? void 0 : _d.unit) === 'characters' && !pgLength.reduction.warning.includes('bytes'));
     const adjacent = lengthCheck(email, email.replace('100', '99'));
     record('one-byte decrease describes a single boundary', typeof adjacent !== 'string' &&
-        ((_d = adjacent.reduction) === null || _d === void 0 ? void 0 : _d.warning.includes('requiring 100 bytes')));
+        ((_e = adjacent.reduction) === null || _e === void 0 ? void 0 : _e.warning.includes('requiring 100 bytes')));
     const emailReview = compare(email + archive, small + archive.replace('Fee', 'OtherFee'));
     const rows = comparisonChanges(emailReview);
     const selected = comparisonProposal(parseSchema(email + archive), emailReview, rows, rows.find(i => i.group.name === 'dbo.Student'), 9);
@@ -126,10 +218,10 @@ function runSchemaComparisonFixtures(record) {
         operation: numericTarget.operation, changeId: numericTarget.changeId, counts: impactIndex(empty).counts, numeric });
     const numericExport = buildImpactAssessment(empty, impactIndex(empty), { operation: 'numeric', dialect: 'tsql',
         table: 'dbo.Invoice', column: 'Amount', catalogue: false, numeric });
-    record('numeric review keeps both checked facets, separate unrelated changes and declaration-only coverage', numericSummary.version === 2 && ((_e = numericSummary.impact) === null || _e === void 0 ? void 0 : _e.excludedFacets.length) === 0 &&
+    record('numeric review keeps both checked facets, separate unrelated changes and declaration-only coverage', numericSummary.version === 2 && ((_f = numericSummary.impact) === null || _f === void 0 ? void 0 : _f.excludedFacets.length) === 0 &&
         numericSummary.impact.excluded.length === 1 && numericSummary.impact.excluded[0] === (numeric === null || numeric === void 0 ? void 0 : numeric.excluded[0]) &&
         (numeric === null || numeric === void 0 ? void 0 : numeric.attributes.join()) === 'Precision,Scale' && numericExport.version === 2 && numericExport.completion === 'incomplete' &&
-        ((_f = numericExport.numeric) === null || _f === void 0 ? void 0 : _f.consumerCoverage) === 'unsupplied' && numericExport.counts.findings === 0 &&
+        ((_g = numericExport.numeric) === null || _g === void 0 ? void 0 : _g.consumerCoverage) === 'unsupplied' && numericExport.counts.findings === 0 &&
         [impactMarkdown(numericExport), comparisonMarkdown(numericSummary)].every(t => t.includes('Whole digits · 8 → 8') &&
             t.includes('Fractional digits · 2 → 1') && t.includes('Rounding') && !t.includes('CREATE TABLE')), numericSummary);
     const numericSQL = 'UPDATE dbo.Invoice SET Amount=@privateValue WHERE Amount>0; SELECT Amount FROM dbo.Invoice;';
@@ -140,7 +232,7 @@ function runSchemaComparisonFixtures(record) {
     const bound = step.value;
     const exported = buildImpactAssessment(bound, impactIndex(bound), { operation: 'numeric', dialect: 'tsql',
         table: 'dbo.Invoice', column: 'Amount', catalogue: false, numeric: numericAssessment(numericTarget, bound) });
-    record('numeric exports keep multiple roles and evidence without raw statements', ((_g = exported.numeric) === null || _g === void 0 ? void 0 : _g.consumerCoverage) === 'checked' && exported.counts.direct === 2 && exported.findings[0].paths[0].references.length === 2 &&
+    record('numeric exports keep multiple roles and evidence without raw statements', ((_h = exported.numeric) === null || _h === void 0 ? void 0 : _h.consumerCoverage) === 'checked' && exported.counts.direct === 2 && exported.findings[0].paths[0].references.length === 2 &&
         exported.findings[0].reason.includes('rounding') && exported.findings[0].reason.includes('Comparison') &&
         exported.findings[1].reason.includes('receiving numeric type') &&
         [impactMarkdown(exported), JSON.stringify(exported)].every(t => !t.includes('private') && !t.includes('UPDATE dbo')), exported);
@@ -163,14 +255,14 @@ function runSchemaComparisonFixtures(record) {
         operation: 'nullability', impactRevision: 3, changeId: safeProposal.changeId, counts: impactIndex(empty).counts, nullability });
     const nullExport = buildImpactAssessment(empty, impactIndex(empty), { operation: 'nullability', dialect: 'tsql',
         table: 'dbo.Student', column: 'Email', catalogue: false, nullability });
-    record('both nullability exports identify the checked change, withhold defaults and keep missing coverage explicit', nullSummary.version === 2 && ((_h = nullSummary.impact) === null || _h === void 0 ? void 0 : _h.excludedFacets.length) === 0 && nullExport.completion === 'incomplete' &&
-        ((_j = nullExport.nullability) === null || _j === void 0 ? void 0 : _j.defaultKind) === 'non-null literal' && nullExport.version === 2 &&
+    record('both nullability exports identify the checked change, withhold defaults and keep missing coverage explicit', nullSummary.version === 2 && ((_j = nullSummary.impact) === null || _j === void 0 ? void 0 : _j.excludedFacets.length) === 0 && nullExport.completion === 'incomplete' &&
+        ((_k = nullExport.nullability) === null || _k === void 0 ? void 0 : _k.defaultKind) === 'non-null literal' && nullExport.version === 2 &&
         [JSON.stringify(nullSummary), comparisonMarkdown(nullSummary), JSON.stringify(nullExport), impactMarkdown(nullExport)]
             .every(t => t.includes('unsupplied') && t.includes('NOT NULL') && !t.includes('private-value') && !t.includes('CREATE TABLE')));
     const attached = comparisonAssessment(emailReview, decisions, 9, impact);
     const standalone = buildImpactAssessment(empty, impactIndex(empty), { operation: 'narrow', dialect: 'tsql',
         table: 'dbo.Student', column: 'Email', catalogue: false, narrowing });
-    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_l = (_k = attached.impact) === null || _k === void 0 ? void 0 : _k.narrowing) === null || _l === void 0 ? void 0 : _l.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
+    record('narrowing checks Length even without consumers and excludes only the other changes', attached.version === 2 && ((_m = (_l = attached.impact) === null || _l === void 0 ? void 0 : _l.narrowing) === null || _m === void 0 ? void 0 : _m.attribute) === 'Length' && !attached.impact.excludedFacets.length &&
         attached.impact.excluded.length === 2 && narrowing.excluded.join() === attached.impact.excluded.join() &&
         !comparisonAssessment(emailReview, decisions, 10, impact).impact && standalone.version === 2 &&
         standalone.completion === 'incomplete' && standalone.counts.findings === 0 && narrowing.consumerCoverage === 'unsupplied' &&
@@ -308,11 +400,11 @@ function runSchemaComparisonFixtures(record) {
     var swapped = schoolKeys.replace('REFERENCES dbo.Student (SchoolId, Id)', 'REFERENCES dbo.Student (Id, SchoolId)');
     var paired = compare(schoolKeys, swapped);
     record('compare a composite reference in declaration order', paired.counts.matched === 2 &&
-        !paired.counts.gaps && ((_o = (_m = paired.groups[0].keyDifferences) === null || _m === void 0 ? void 0 : _m[0]) === null || _o === void 0 ? void 0 : _o.verdict) === 'Modified', paired.counts);
+        !paired.counts.gaps && ((_p = (_o = paired.groups[0].keyDifferences) === null || _o === void 0 ? void 0 : _o[0]) === null || _p === void 0 ? void 0 : _p.verdict) === 'Modified', paired.counts);
     var ix = 'CREATE UNIQUE INDEX IX_Fee ON dbo.Fee (SchoolId, StudentId DESC);';
     var indexed = compare(schoolKeys + ix, schoolKeys + ix.replace('DESC', 'ASC'));
     record('index direction preserves unique index origin', !indexed.blocked &&
-        ((_q = (_p = indexed.groups[0].keyDifferences) === null || _p === void 0 ? void 0 : _p[0]) === null || _q === void 0 ? void 0 : _q.before[0].kind) === 'Index', indexed.blocked);
+        ((_r = (_q = indexed.groups[0].keyDifferences) === null || _q === void 0 ? void 0 : _q[0]) === null || _r === void 0 ? void 0 : _r.before[0].kind) === 'Index', indexed.blocked);
     function keys(a, b, profile = 'tsql', left = true, right = true) {
         var job = compareSchemaColumns({ text: a, complete: true, dialect: profile, keysComplete: left }, { text: b, complete: true, dialect: profile, keysComplete: right }, true);
         var step = job.next();
@@ -368,23 +460,23 @@ function runSchemaComparisonFixtures(record) {
         originalFile === queryStateToJSON(saved) && saved.fingerprint === schemaFingerprint(immutableSchema));
     const lostKey = investigateKey(keyDDL, noUnique);
     record('lost upper bound is independent of the surviving relationship', lostKey.key.state === 'lost' &&
-        ((_r = lostKey.join) === null || _r === void 0 ? void 0 : _r.bound) === 'lost' && lostKey.join.relationship === 'preserved' && lostKey.report.counts.constraints === 1 &&
+        ((_s = lostKey.join) === null || _s === void 0 ? void 0 : _s.bound) === 'lost' && lostKey.join.relationship === 'preserved' && lostKey.report.counts.constraints === 1 &&
         lostKey.report.version === 2 && !!lostKey.join.before.unique && !lostKey.join.after.unique &&
         lostKey.join.boundOn === 'dbo.Child' && lostKey.join.requiredOn === 'dbo.Parent' &&
         exactSQL.slice(lostKey.join.equalities[0].start, lostKey.join.equalities[0].end) === 'ON c.Pid=p.Id', lostKey.report);
     const alt = 'CREATE UNIQUE INDEX IX_Backup ON dbo.Child (Pid);';
     const protectedKey = investigateKey(keyDDL + alt, noUnique + alt);
     record('surviving unique index preserves evidence and has an exact After range', protectedKey.key.state === 'preserved' &&
-        ((_s = protectedKey.join) === null || _s === void 0 ? void 0 : _s.bound) === 'preserved' && ((_t = protectedKey.key.support.after) === null || _t === void 0 ? void 0 : _t.name) === 'IX_Backup' &&
+        ((_t = protectedKey.join) === null || _t === void 0 ? void 0 : _t.bound) === 'preserved' && ((_u = protectedKey.key.support.after) === null || _u === void 0 ? void 0 : _u.name) === 'IX_Backup' &&
         (noUnique + alt).slice(protectedKey.join.after.unique.start, protectedKey.join.after.unique.end).startsWith('CREATE UNIQUE INDEX'));
     const noFK = keyDDL.replace(fkDDL, '');
     const fkLoss = investigateKey(keyDDL, noFK);
     const fkAction = investigateKey(keyDDL, keyDDL.replace(fkDDL, fkDDL + ' ON DELETE CASCADE ON UPDATE NO ACTION'));
-    record('relationship loss, explicit actions and FK addition keep independent match evidence', ((_u = fkLoss.join) === null || _u === void 0 ? void 0 : _u.bound) === 'preserved' && fkLoss.join.relationship === 'lost' &&
-        ((_v = fkAction.join) === null || _v === void 0 ? void 0 : _v.relationship) === 'preserved' && ((_w = fkAction.key.after) === null || _w === void 0 ? void 0 : _w.onDelete) === 'CASCADE' && fkAction.key.after.onUpdate === 'NO ACTION' &&
-        ((_x = investigateKey(noFK, keyDDL).join) === null || _x === void 0 ? void 0 : _x.relationship) === 'gained' && ((_y = investigateKey(noUnique, keyDDL).join) === null || _y === void 0 ? void 0 : _y.bound) === 'gained');
+    record('relationship loss, explicit actions and FK addition keep independent match evidence', ((_v = fkLoss.join) === null || _v === void 0 ? void 0 : _v.bound) === 'preserved' && fkLoss.join.relationship === 'lost' &&
+        ((_w = fkAction.join) === null || _w === void 0 ? void 0 : _w.relationship) === 'preserved' && ((_x = fkAction.key.after) === null || _x === void 0 ? void 0 : _x.onDelete) === 'CASCADE' && fkAction.key.after.onUpdate === 'NO ACTION' &&
+        ((_y = investigateKey(noFK, keyDDL).join) === null || _y === void 0 ? void 0 : _y.relationship) === 'gained' && ((_z = investigateKey(noUnique, keyDDL).join) === null || _z === void 0 ? void 0 : _z.bound) === 'gained');
     const impliedKey = keyDDL.replace('dbo.Parent(Id)', 'dbo.Parent');
-    record('implicit reference resolves only through the declared primary key', ((_z = investigateKey(impliedKey, noFK).key.before) === null || _z === void 0 ? void 0 : _z.implicit) && ((_0 = investigateKey(impliedKey, noFK).join) === null || _0 === void 0 ? void 0 : _0.relationship) === 'lost' &&
+    record('implicit reference resolves only through the declared primary key', ((_0 = investigateKey(impliedKey, noFK).key.before) === null || _0 === void 0 ? void 0 : _0.implicit) && ((_1 = investigateKey(impliedKey, noFK).join) === null || _1 === void 0 ? void 0 : _1.relationship) === 'lost' &&
         typeof selectedKey(keys(impliedKey.replace('PRIMARY KEY', ''), noFK.replace('PRIMARY KEY', ''))) === 'string');
     const nullableKey = investigateKey(keyDDL.replace('Pid INT NOT NULL', 'Pid INT NULL'), noFK.replace('Pid INT NOT NULL', 'Pid INT NULL'));
     record('nullable join columns and unrelated table reads cannot establish join guarantees', !nullableKey.join && nullableKey.key.lines.join().includes('nullable') && nullableKey.report.completion === 'incomplete' &&
@@ -398,11 +490,11 @@ function runSchemaComparisonFixtures(record) {
     const tupleNext = tupleKey.replace('UNIQUE (Pid,Code)', 'UNIQUE (Code,Pid)');
     const tupleSQL = exactSQL.replace('p.Id FROM', 'p.Id,p.Region FROM').replace('c.Pid=p.Id', 'p.Region=c.Code AND c.Pid=p.Id');
     const permuted = investigateKey(tupleKey, tupleNext, tupleSQL);
-    record('key permutation and reversed predicate order preserve both proofs while a partial equality cannot', ((_1 = permuted.join) === null || _1 === void 0 ? void 0 : _1.bound) === 'preserved' && permuted.join.relationship === 'preserved' &&
+    record('key permutation and reversed predicate order preserve both proofs while a partial equality cannot', ((_2 = permuted.join) === null || _2 === void 0 ? void 0 : _2.bound) === 'preserved' && permuted.join.relationship === 'preserved' &&
         !investigateKey(tupleKey, tupleNext, exactSQL).join &&
         permuted.report.findings.some(f => { var _a; return ((_a = f.keyPairs) === null || _a === void 0 ? void 0 : _a[1].local) === 'dbo.Child.Code' && f.keyPairs[1].referenced === 'dbo.Parent.Region'; }));
     const swappedKey = tupleKey.replace('FOREIGN KEY (Pid,Code)', 'FOREIGN KEY (Code,Pid)');
-    record('changed composite FK pairs lose original relationship evidence without losing uniqueness', ((_2 = investigateKey(tupleKey, swappedKey, tupleSQL).join) === null || _2 === void 0 ? void 0 : _2.relationship) === 'lost' &&
+    record('changed composite FK pairs lose original relationship evidence without losing uniqueness', ((_3 = investigateKey(tupleKey, swappedKey, tupleSQL).join) === null || _3 === void 0 ? void 0 : _3.relationship) === 'lost' &&
         !investigateKey(tupleKey, swappedKey, exactSQL).join);
     const self = 'CREATE TABLE dbo.Tree (Id INT NOT NULL PRIMARY KEY, Pid INT NOT NULL, FOREIGN KEY(Pid) REFERENCES dbo.Tree(Id));';
     const selfReview = investigateKey(self, self.replace('Tree(Id)', 'Tree(Id) ON UPDATE NO ACTION'), '');
@@ -414,7 +506,7 @@ function runSchemaComparisonFixtures(record) {
     const altConstraint = ', CONSTRAINT Smaller UNIQUE (Pid)';
     const compositeUnique = ', CONSTRAINT UQ_Pid UNIQUE (Pid,Code)';
     const protectedTuple = investigateKey(tupleKey.replace(compositeUnique, compositeUnique + altConstraint), tupleKey.replace(compositeUnique, altConstraint), tupleSQL);
-    record('an unchanged unique subset still caps the complete composite join', ((_3 = protectedTuple.join) === null || _3 === void 0 ? void 0 : _3.bound) === 'preserved' && ((_4 = protectedTuple.key.support.after) === null || _4 === void 0 ? void 0 : _4.name) === 'Smaller' &&
+    record('an unchanged unique subset still caps the complete composite join', ((_4 = protectedTuple.join) === null || _4 === void 0 ? void 0 : _4.bound) === 'preserved' && ((_5 = protectedTuple.key.support.after) === null || _5 === void 0 ? void 0 : _5.name) === 'Smaller' &&
         protectedTuple.key.support.after.kind === 'Unique constraint');
     const missingTarget = investigateKey(keyDDL, keyDDL.replace(' PRIMARY KEY', ''), '', 'dbo.Parent');
     record('an inbound foreign key without its target key remains unresolved', missingTarget.report.counts.constraints === 1 && missingTarget.report.counts.unknown === 1 &&
@@ -424,13 +516,13 @@ function runSchemaComparisonFixtures(record) {
     const sensitiveKey = investigateKey(keyDDL.replace('UQ_Pid', 'Secret'), noUnique);
     record('key reports omit sensitive names and raw source text', [JSON.stringify(sensitiveKey.report), impactMarkdown(sensitiveKey.report)].every(t => !t.includes('Secret') && !t.includes('CREATE TABLE')));
     const changedAction = investigateKey(keyDDL, keyDDL.replace('dbo.Parent(Id)', 'dbo.Parent(Id) ON UPDATE CASCADE'));
-    record('action evidence keeps the original and replacement ranges separately', ((_5 = changedAction.key.before) === null || _5 === void 0 ? void 0 : _5.onUpdate) === undefined && ((_6 = changedAction.key.after) === null || _6 === void 0 ? void 0 : _6.onUpdate) === 'CASCADE' &&
+    record('action evidence keeps the original and replacement ranges separately', ((_6 = changedAction.key.before) === null || _6 === void 0 ? void 0 : _6.onUpdate) === undefined && ((_7 = changedAction.key.after) === null || _7 === void 0 ? void 0 : _7.onUpdate) === 'CASCADE' &&
         changedAction.key.state === 'preserved' && impactMarkdown(changedAction.report).includes('ON UPDATE CASCADE'));
     const keySummary = { revision: 9, changeId: lostKey.proposal.changeId, operation: lostKey.proposal.operation,
         impactRevision: 1, counts: lostKey.report.counts, key: lostKey.key };
     const checkedKeys = comparisonAssessment(lostKey.review, decisions, 9, keySummary);
     record('key evidence exports exclude SQL and expire with the comparison revision', checkedKeys.version === 2 &&
-        ((_8 = (_7 = checkedKeys.impact) === null || _7 === void 0 ? void 0 : _7.key) === null || _8 === void 0 ? void 0 : _8.state) === 'lost' && !comparisonAssessment(lostKey.review, decisions, 10, keySummary).impact &&
+        ((_9 = (_8 = checkedKeys.impact) === null || _8 === void 0 ? void 0 : _8.key) === null || _9 === void 0 ? void 0 : _9.state) === 'lost' && !comparisonAssessment(lostKey.review, decisions, 10, keySummary).impact &&
         [impactMarkdown(lostKey.report), comparisonMarkdown(checkedKeys), JSON.stringify(lostKey.report)].every(text => text.includes('Uniqueness evidence lost') && !text.includes('SELECT p.') && !text.includes('private.sql') && !text.includes('CREATE TABLE')));
     var renamed = keys(schoolKeys, schoolKeys.replace('FK_Student', 'FK_Enrolled'));
     record('one name-only edit with no added or removed keys', renamed.counts.keysRenamed === 1 &&
@@ -444,7 +536,7 @@ function runSchemaComparisonFixtures(record) {
         !keys(implied, anonymous).counts.gaps && keys(implied, swapped.replace('CONSTRAINT FK_Student ', '')).counts.keysModified === 1);
     var duplicate = anonymous.replace('Student (SchoolId, Id));', 'Student (SchoolId, Id), ' + link.replace('CONSTRAINT FK_Student ', '') + ');');
     var repeated = keys(duplicate, anonymous);
-    var repeatedKeys = (_9 = repeated.groups[0].keyDifferences[0]) === null || _9 === void 0 ? void 0 : _9.before;
+    var repeatedKeys = (_10 = repeated.groups[0].keyDifferences[0]) === null || _10 === void 0 ? void 0 : _10.before;
     record('grouped duplicate FKs retain both spans and one change in count', repeated.counts.keysRemoved === 1 &&
         (repeatedKeys === null || repeatedKeys === void 0 ? void 0 : repeatedKeys.length) === 2 && repeatedKeys[0].span.start !== repeatedKeys[1].span.start &&
         !keys(duplicate, duplicate).groups[0].keyDifferences.length, repeated.counts);

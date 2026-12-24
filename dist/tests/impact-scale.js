@@ -45,6 +45,26 @@ function impactWorkload(size) {
         expected: { direct: direct, downstream: downstream, constraints: constraints, unknown: size === 1000 ? 2 : 1,
             references: references, findings: findings } };
 }
+// Use the existing workload unchanged. The selected numeric change is
+// separate from the supplied consumer SQL and diagram layout.
+function numericWorkload(schema, api = { compareSchemaColumns, comparisonChanges, comparisonProposal }) {
+    var _a;
+    const before = { text: schema.text, complete: true, keysComplete: true, dialect: 'tsql' };
+    const after = Object.assign(Object.assign({}, before), { text: schema.text.replace('Fee INT UNIQUE', 'Fee SMALLINT UNIQUE') });
+    const work = api.compareSchemaColumns(before, after, true);
+    let step = work.next();
+    while (!step.done)
+        step = work.next();
+    const review = step.value, items = api.comparisonChanges(review);
+    if (items.length !== 1)
+        throw new Error('Expected one numeric difference');
+    const proposal = api.comparisonProposal(schema, review, items, items[0], 1);
+    if (typeof proposal === 'string')
+        throw new Error(proposal);
+    if (!((_a = proposal.numeric) === null || _a === void 0 ? void 0 : _a.rangeReduced) || proposal.column !== 'Fee')
+        throw new Error('Expected a smaller integer range');
+    return { proposal, after: after.text };
+}
 function comparisonWorkload(size) {
     var source = impactWorkload(size).ddl;
     var revised = source.replace('CREATE TABLE archive.Student(Id INT, Fee INT);', '')
@@ -56,7 +76,7 @@ function comparisonWorkload(size) {
     return { before: Object.assign(Object.assign({}, coverage), { text: source }), after: Object.assign(Object.assign({}, coverage), { text: revised }), decision };
 }
 function runImpactScaleFixtures(record) {
-    var _a, _b;
+    var _a, _b, _c;
     for (const size of [100, 500, 1000]) {
         var pair = comparisonWorkload(size);
         function runComparison(right, decisions = []) {
@@ -86,9 +106,19 @@ function runImpactScaleFixtures(record) {
         var result = step.value, index = impactIndex(result);
         record(size + ' tables match independent FK, consumer and reference counts', schema.entities.length === size && schema.relationships.length === data.edges && !result.blocked &&
             JSON.stringify(data.expected) === JSON.stringify(index.counts), { relationships: schema.relationships.length, counts: index.counts, expected: data.expected, blocked: result.blocked });
+        const { proposal } = numericWorkload(schema);
+        const numeric = analyseImpact(schema, proposal.table.id, proposal.column, data.sources, false, undefined, { dialect: proposal.dialect });
+        let scan = numeric.next();
+        while (!scan.done)
+            scan = numeric.next();
+        const report = buildImpactAssessment(scan.value, impactIndex(scan.value), { operation: proposal.operation, dialect: proposal.dialect,
+            table: proposal.table.name, column: proposal.column, catalogue: false, numeric: numericAssessment(proposal, scan.value) });
+        record(size + ' tables preserve expected counts for numeric impact and identify the procedure writer', JSON.stringify(report.counts) === JSON.stringify(data.expected) && ((_b = report.numeric) === null || _b === void 0 ? void 0 : _b.family) === 'integer' &&
+            report.numeric.after.minimum === '-32768' && report.findings.some(f => f.kind === 'procedure' && f.reason.includes('overflow')) &&
+            !report.findings.some(f => f.reason.includes('loses a binding')), report.counts);
         var first = result.findings[index.order[0]], last = result.findings[index.order[index.counts.direct - 1]];
         record(size + ' tables retain deterministic reader order and all target links', (first === null || first === void 0 ? void 0 : first.name) === 'dbo.Reader0' && (last === null || last === void 0 ? void 0 : last.name) === 'dbo.vFees' &&
-            ((_b = index.children.get(IMPACT_ROOT)) === null || _b === void 0 ? void 0 : _b.length) === data.expected.direct + data.expected.constraints, [first === null || first === void 0 ? void 0 : first.name, last === null || last === void 0 ? void 0 : last.name]);
+            ((_c = index.children.get(IMPACT_ROOT)) === null || _c === void 0 ? void 0 : _c.length) === data.expected.direct + data.expected.constraints, [first === null || first === void 0 ? void 0 : first.name, last === null || last === void 0 ? void 0 : last.name]);
     }
 }
 //# sourceMappingURL=impact-scale.js.map

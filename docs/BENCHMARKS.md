@@ -79,6 +79,40 @@ was 376 ms. Individual SQL tokenization passes and exports can
 still block the main thread. The measurements are specific to these
 fixtures and hardware.
 
+### Extended change impact
+
+Use the same loopback server and open `tests/impact-benchmark.html?numeric`
+for a selected T-SQL change from `Fee INT` to `Fee SMALLINT`. Open
+`tests/impact-benchmark.html` for the column drop control. Both modes
+use the same Before schema, seed, FK edges, SQL and reports. The golden
+suite requires the same 294, 1,744 and 3,994 findings respectively and
+checks the writer warning for the numeric operation.
+
+Measured on 25 December 2026 in headless Chrome 159.0.8154.113 and
+Firefox 157.0 on Windows x64 build 26300, Core i7-11800H, 16 GB RAM.
+Each size used a fresh frame. Values are first run / nearest-rank p95
+of 20 subsequent runs, in milliseconds. The drop control was rerun on
+the same build. Timing is indicative and does not gate CI.
+
+| Browser | Tables | Numeric comparison | Numeric overview | Drop overview | Numeric search | Numeric cancellation | Both numeric exports |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Chrome | 100 | 21.9 / 9.4 | 25.9 / 13.0 | 27.2 / 12.7 | 2.0 / 1.0 | 11.8 / 13.3 | 4.7 / 2.7 |
+| Chrome | 500 | 68.6 / 55.6 | 62.3 / 48.8 | 68.6 / 51.1 | 2.0 / 1.2 | 16.6 / 27.1 | 14.8 / 12.4 |
+| Chrome | 1,000 | 160.1 / 151.3 | 139.7 / 143.0 | 141.8 / 137.6 | 1.9 / 1.8 | 45.9 / 50.7 | 30.5 / 28.4 |
+| Firefox | 100 | 57 / 18 | 30 / 26 | 50 / 37 | 1 / 2 | 14 / 17 | 7 / 5 |
+| Firefox | 500 | 243 / 110 | 110 / 111 | 113 / 99 | 3 / 2 | 28 / 36 | 22 / 24 |
+| Firefox | 1,000 | 237 / 209 | 202 / 226 | 197 / 201 | 2 / 3 | 56 / 67 | 65 / 53 |
+
+Comparison measures reading both snapshots and selecting the difference
+after parsing the Before diagram. Overview starts at **Check impact** with
+files already loaded, after the separate engine pass described above.
+These are separate first-use measurements, not a page-load total.
+Cancellation includes the first scheduled analysis slice and checks
+that results and downloads are cleared. At 1,000 tables a warm p95
+cancellation took 50.7 ms in Chrome and 67 ms in Firefox. Synchronous
+tokenization and export can still delay input. The workload exercises
+one numeric change and does not measure every key or profile combination.
+
 ## v1.14.0 scalability evidence
 
 > **Historical baseline.** These figures were recorded at v1.14.0. The
