@@ -374,6 +374,28 @@ CDATA. **Contains dataset** shows the owning dataset declaration.
 Escape returns to the expanded path. Removing a definition clears the
 results so you can check the remaining inputs again.
 
+### Review and export the assessment
+
+In **List**, search for `Fees report` and select **Show in graph**.
+Follow the path from `dbo.Student.Fee` through `dbo.vFees` and the
+FeeList dataset to the report. Select an earlier step to explore another
+consumer. **Previous** and **Next** page through groups of 12. A cycle
+links back to a step already on the path. The graph shows dependencies
+in the direction of use. It cannot establish a safe deployment order.
+
+Use Tab and Enter to follow links or open source evidence. **List**
+restores the search. Clear it to see all groups, including unknowns.
+The status counts direct references separately from downstream consumers.
+The export counts references across every link, including alternate
+predecessors and foreign key endpoints.
+
+Open **Export assessment** and choose **Save JSON** or **Save Markdown**.
+Both save the whole check, including results outside the search or page.
+The school example with the report has five findings and one unknown,
+so the assessment is marked incomplete. Editing an input, changing the
+proposal or cancelling a run clears the assessment until you check again.
+Review names and locations before sharing a file.
+
 ### ERD query builder
 
 Drag empty ERD canvas to pan freely, including right and down from the default

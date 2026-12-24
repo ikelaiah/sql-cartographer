@@ -933,6 +933,7 @@
     }
     try {
         runImpactFixtures(record);
+        runImpactScaleFixtures(record);
     }
     catch (err) {
         record('Change impact fixtures', false, String(err && err.stack || err));

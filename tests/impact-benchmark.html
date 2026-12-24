@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Change impact benchmark</title>
+<h1>Change impact benchmark</h1>
+<pre id="samples">Running…</pre>
+<iframe title="Impact investigation" width="1280" height="900" src="../erd.html"></iframe>
+<script src="../dist/tests/impact-scale.js"></script>
+<script>
+/* Non-gating timings. Run from a loopback web server. One fresh page per
+   size, one cold run followed by 20 warm runs. Both builds use the same
+   inputs and dialog, with the diagram layout deliberately excluded. */
+const frame=document.querySelector('iframe'),output=document.querySelector('pre');
+const wait=()=>new Promise(resolve=>setTimeout(resolve,4));
+async function until(test){
+  const start=performance.now();
+  while(!test()){
+    if(performance.now()-start>30000) throw Error('Timed out waiting for impact results');
+    await wait();
+  }
+}
+async function measure(size){
+  const w=frame.contentWindow,d=w.document,get=id=>d.getElementById('impact-'+id);
+  const data=impactWorkload(size),samples=[],longTasks=[];
+  const observer=PerformanceObserver.supportedEntryTypes.includes('longtask')?
+    new PerformanceObserver(entries=>longTasks.push(...entries.getEntries().map(entry=>entry.duration))):null;
+  observer?.observe({type:'longtask'});
+  const view=w.createImpactView(),run=get('run'),editor=get('sql'),results=get('results');
+  function input(field,value){
+    field.value=value;
+    field.dispatchEvent(new w.Event('input'));
+    return results.offsetHeight;
+  }
+  function attach(source){
+    const files=new w.DataTransfer();
+    files.items.add(new w.File([source.text],source.name));
+    const field=get(source.reportScope?'reports':'files');
+    field.files=files.files;
+    field.dispatchEvent(new w.Event('change'));
+  }
+  for(let i=0;i<=20;i++){
+    output.textContent=size+' tables, run '+i;
+    const sample={run:i},now=()=>performance.now();
+    let start=now();
+    const schema=w.parseSchema(data.ddl);
+    sample.parse=now()-start;
+    start=now();
+    const job=w.analyseImpact(schema,'DBO.STUDENT','Fee',data.sources,true);
+    let step=job.next();
+    while(!step.done) step=job.next();
+    sample.bindAndWalk=now()-start;
+    const result=step.value;
+    if(result.findings.length!==data.expected.findings) throw Error('Unexpected findings');
+    if(w.impactIndex){
+      start=now();
+      const index=w.impactIndex(result);
+      sample.index=now()-start;
+      start=now();
+      const seen=new Set([-1]);
+      for(const id of seen) for(const edge of index.children.get(id)||[]) seen.add(edge.to);
+      sample.traversal=now()-start;
+      if(seen.size!==data.expected.findings+1) throw Error('Unreachable finding');
+      start=now();
+      const assessment=w.buildImpactAssessment(result,index,{operation:'drop',dialect:'tsql',
+        table:'dbo.Student',column:'Fee',catalogue:false});
+      JSON.stringify(assessment,null,2);
+      w.impactMarkdown(assessment);
+      sample.export=now()-start;
+    }
+    if(!i){
+      view.open(schema,schema.entities.find(e=>e.id==='DBO.STUDENT'),'Fee');
+      get('drop').click();
+      input(editor,data.sources[0].text);
+      data.sources.slice(1).forEach(attach);
+      await until(()=>!get('sources').textContent.includes('Reading'));
+      d.querySelector('#impact-sources input')?.click();
+    }
+    await wait();
+    start=now();
+    run.click();
+    await until(()=>!run.disabled);
+    sample.dom=results.getElementsByTagName('*').length;
+    if(!results.offsetHeight||!sample.dom) throw Error(get('status').textContent);
+    sample.overview=now()-start;
+    if(w.impactIndex){
+      start=now();
+      input(get('search'),'dbo.vFees');
+      sample.search=now()-start;
+      start=now();
+      results.querySelector('.impact-jump').click();
+      results.offsetHeight;
+      sample.expand=now()-start;
+      sample.nodes=results.querySelectorAll('.impact-node').length;
+      sample.edges=results.querySelectorAll('.impact-edge').length;
+    }
+    start=now();
+    input(editor,editor.value);
+    sample.invalidate=now()-start;
+    run.click();
+    // Queue a cancellation behind the first scheduled analysis slice.
+    start=now();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    get('cancel').click();
+    get('status').offsetHeight;
+    sample.cancel=now()-start;
+    if(results.children.length||!get('cancel').hidden) throw Error('Stale result');
+    sample.heap=performance.memory?.usedJSHeapSize;
+    samples.push(sample);
+  }
+  await wait();
+  observer?.disconnect();
+  return {size,seed:data.seed,edges:data.edges,consumers:data.consumers,samples,longTasks:observer?longTasks:null};
+}
+window.onload=async()=>{
+  try{
+    const results=[];
+    for(const size of [100,500,1000]){
+      if(results.length) await new Promise(resolve=>{frame.onload=resolve;frame.contentWindow.location.reload();});
+      results.push(await measure(size));
+    }
+    output.textContent=JSON.stringify({browser:navigator.userAgent,results},null,2);
+    document.body.className='pass';
+  }catch(error){
+    output.textContent=error.stack;
+    document.body.className='fail';
+  }
+};
+</script>
+</html>

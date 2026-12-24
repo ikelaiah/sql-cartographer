@@ -693,6 +693,56 @@
             }
             get('impact-discard').click();
             get('impact-clear').click();
+            var hub = ['CREATE VIEW dbo.Hub AS SELECT Fee FROM dbo.Student;'];
+            for (var n = 0; n < 200; n++)
+                hub.push('CREATE VIEW dbo.Branch' + n + ' AS SELECT Fee FROM dbo.Hub;');
+            pasteConsumer(hub.join('\n'));
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            var pager = get('impact-page'), search = get('impact-search');
+            record('list pages a 200-reader hub without losing totals', findings.querySelectorAll('article').length === 12 &&
+                pager.textContent.includes('of 201') && get('impact-status').textContent.includes('200 downstream'));
+            get('impact-graph').click();
+            findings.querySelector('.impact-tree li button').click();
+            record('graph expands one hop, shows overflow and stays below the node and edge budgets', pager.textContent.includes('188 more') && findings.querySelectorAll('.impact-node').length <= 60 &&
+                findings.querySelectorAll('.impact-edge').length <= 120 && findings.querySelectorAll('li').length === 12);
+            pager.querySelectorAll('button')[1].click();
+            record('paging keeps the selected producer', pager.textContent.includes('13–24') &&
+                findings.querySelector('[aria-current]').textContent.includes('dbo.Hub'));
+            get('impact-list').click();
+            search.value = 'Branch199';
+            search.dispatchEvent(new Event('input'));
+            record('search spans all pages while counts stay complete', findings.querySelectorAll('article').length === 1 && findings.textContent.includes('Branch199') &&
+                get('impact-status').textContent.includes('200 downstream') && !!get('impact-json').onclick);
+            findings.querySelector('.impact-jump').click();
+            record('a filtered reader can be pinned past the first graph page', findings.querySelector('[aria-current]').textContent.includes('Branch199') && findings.textContent.includes('dbo.Hub'));
+            pasteConsumer(projection);
+            record('edits remove the graph and disconnect both downloads', get('impact-tools').hidden && !get('impact-json').onclick && !get('impact-markdown').onclick && !findings.children.length);
+            pasteConsumer('CREATE PROC dbo.A AS BEGIN UPDATE dbo.Student SET Fee=1; EXEC dbo.B; END;\nGO\n' +
+                'CREATE PROC dbo.B AS BEGIN EXEC dbo.A; END;');
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            get('impact-graph').click();
+            for (var hop = 0; hop < 2; hop++)
+                findings.querySelector('li button').click();
+            record('cycle links return to a previous step', findings.textContent.includes('Return to step 1'));
+            findings.querySelector('li button').click();
+            record('following a cycle shortens the pinned path', findings.querySelector('[aria-current]').textContent.includes('dbo.A'));
+            var chain = ['CREATE VIEW dbo.Step0 AS SELECT Fee FROM dbo.Student;'];
+            for (var level = 1; level <= 25; level++)
+                chain.push('CREATE VIEW dbo.Step' + level + ' AS SELECT Fee FROM dbo.Step' + (level - 1) + ';');
+            pasteConsumer(chain.join('\n'));
+            check.click();
+            await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+            search.value = 'Step25';
+            search.dispatchEvent(new Event('input'));
+            findings.querySelector('.impact-jump').click();
+            record('deep paths pin the selected step and page earlier ancestors', findings.querySelector('[aria-current]').textContent.includes('Step25') &&
+                findings.querySelectorAll('.impact-node').length === 13 && findings.textContent.includes('14 earlier'));
+            findings.querySelector('.impact-tree > button:nth-of-type(2)').click();
+            record('moving back one trail page keeps direction and focus', findings.querySelector('[aria-current]').textContent.includes('Step13') &&
+                d.activeElement === findings.querySelector('[aria-current]'));
+            get('impact-clear').click();
             get('impact-back').click();
             get('btn-erd-query').click();
             record('impact leaves builder picks and SQL intact', sql() === beforeImpact && sql().includes('Fee'), sql());

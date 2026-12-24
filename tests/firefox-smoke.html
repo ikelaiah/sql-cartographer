@@ -64,6 +64,12 @@ iframe{position:absolute;width:1280px;height:800px;left:-10000px}
     if(box) box.click();
     checks.push(panel&&!!d.querySelector('#erd-cards input.qb-pick')&&
       (d.getElementById('qb-sql-out').textContent||'').indexOf('SELECT')>=0);
+    var schema=w.parseSchema('CREATE TABLE dbo.Student (Id INT, Fee INT);');
+    var job=w.analyseImpact(schema,'DBO.STUDENT','Fee',
+      [{id:1,name:'fees.sql',text:'SELECT Fee FROM dbo.Student;'}],true);
+    var step=job.next();
+    while(!step.done) step=job.next();
+    checks.push(w.impactIndex(step.value).counts.direct===1&&step.value.findings[0].effect==='lost');
     pending.erd=true;
     maybeFinish();
   });

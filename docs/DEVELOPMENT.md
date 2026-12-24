@@ -42,8 +42,13 @@ and open these pages:
   highlighting, resize, Find, and the only-used filter.
 - `tests/security.html` — hostile-input and strict-rendering checks.
 - `tests/metrics.html` — the current metrics snapshot.
-- `tests/firefox-smoke.html` — critical-path smoke used by the Firefox job; it
-  loads both `index.html` and `erd.html`.
+- `tests/firefox-smoke.html` loads both `index.html` and `erd.html`.
+  Run `node scripts/firefox-smoke.mjs` with Node 22 or newer and Firefox
+  on PATH, or set `FIREFOX_PATH` to the executable. CI retains the screenshot
+  check and requires explicit passing results from the smoke and ERD UI
+  pages, including impact interactions, in a temporary Firefox profile.
+- `tests/impact-scale.ts` supplies deterministic counts to the golden suite.
+  [Impact timings](BENCHMARKS.md#change-impact-analysis) run separately.
 
 ### Follow one lesson through the code
 

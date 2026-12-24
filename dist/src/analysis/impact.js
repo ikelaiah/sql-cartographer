@@ -46,9 +46,10 @@ function impactConstraints(schema, target, column, drop, result) {
                 references.push(Object.assign(Object.assign({}, span), { role: 'Local FK' }));
             if (referenced)
                 references.push(Object.assign(Object.assign({}, span), { role: 'Referenced FK' }));
-            var pairs = key.columns.map(function (c, j) { return owner.name + '.' + c + ' → ' + parent.name + '.' + remote[j]; });
+            var pairs = key.columns.map(function (c, j) { return { local: owner.name + '.' + c, referenced: parent.name + '.' + remote[j] }; });
             result.findings.push({ sourceId: IMPACT_DDL_ID, statement: span, references: references,
-                effect: drop ? 'constraint' : 'use', constraint: name + ' · ' + pairs.join(', ') });
+                effect: drop ? 'constraint' : 'use', keyPairs: pairs, name: name,
+                constraint: name + ' · ' + pairs.map(function (p) { return p.local + ' → ' + p.referenced; }).join(', ') });
         }
     }
 }
@@ -70,19 +71,12 @@ function* analyseImpact(schema, entityId, columnName, sources, drop, cat, option
         result.blocked = 'Resolve the DDL issue before reviewing uses. ' + issue.message;
         return result;
     }
-    // The diagram parser collects declarations and can skip later removals
-    // or database switches. These cannot establish a single baseline.
-    if (tokenize(schema.text).some(function (t) {
-        return /^(USE|DROP|RENAME|EXEC|EXECUTE|SP_RENAME)$/.test(t.u);
-    })) {
-        result.blocked = 'Supply a DDL snapshot for one database without drops, renames or execution statements.';
-        return result;
-    }
-    var scope = impactScope(schema, target, columnName, options, cat);
+    var scope = yield* impactScope(schema, target, columnName, options, cat);
     if (typeof scope === 'string') {
         result.blocked = scope;
         return result;
     }
+    yield 0;
     result.rename = scope.rename;
     if (scope.dialect === 'tsql')
         impactConstraints(schema, target, columnName, drop || !!scope.rename, result);
@@ -97,6 +91,7 @@ function* analyseImpact(schema, entityId, columnName, sources, drop, cat, option
     if (schema.entities.some(function (e) { return e.kind === 'view'; })) {
         sources = sources.concat({ id: IMPACT_DDL_ID, name: 'Schema DDL', text: schema.text });
     }
+    yield 0;
     yield* impactConsumers(sources, scope, drop, result, cat);
     return result;
 }

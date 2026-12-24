@@ -61,7 +61,7 @@ function impactNewName(raw, dialect) {
         return null;
     return name;
 }
-function impactScope(schema, selected, column, options, cat) {
+function* impactScope(schema, selected, column, options, cat) {
     var _a, _b;
     var dialect = options.dialect || 'tsql';
     if (!['tsql', 'postgres', 'db2', 'sqlite'].includes(dialect))
@@ -71,11 +71,23 @@ function impactScope(schema, selected, column, options, cat) {
     var tokens = impactTokens(schema.text, dialect);
     if (typeof tokens === 'string')
         return tokens;
-    var positions = new Map(tokens.map(function (t, i) { return [t.pos, i]; }));
+    yield 0;
+    // The diagram parser collects declarations and can skip later removals
+    // or database switches. Check the same tokens used for binding.
+    var positions = new Map();
+    for (let index = 0; index < tokens.length; index++) {
+        var token = tokens[index];
+        if (/^(USE|DROP|RENAME|EXEC|EXECUTE|SP_RENAME)$/.test(token.u)) {
+            return 'Supply a DDL snapshot for one database without drops, renames or execution statements.';
+        }
+        positions.set(token.pos, index);
+    }
     var tables = new Map();
     var target, declaration;
     var selectedName = null;
-    for (const entity of schema.entities) {
+    for (const [n, entity] of schema.entities.entries()) {
+        if (n % IMPACT_BATCH_SIZE === 0)
+            yield n;
         if (entity.kind !== 'table' || entity.unresolved || !entity.schema)
             continue;
         var start = positions.get(entity.span.start);

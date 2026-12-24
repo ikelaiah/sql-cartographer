@@ -104,7 +104,7 @@ function* impactDatasets(source: ImpactSource,result: ImpactResult): Generator<I
     return;
   }
   var owner: ImpactUnit={source:source,span:report.xmlSpan,kind:'report',statements:[],
-    name:(report.name==='Report'?source.name:report.name)+' report'};
+    name:report.name==='Report'?'Unnamed report':report.name+' report'};
   var names=new Map<string,number>();
   for(const ds of report.datasets) names.set(ds.name,(names.get(ds.name)||0)+1);
   for(const ds of report.datasets){
@@ -231,6 +231,7 @@ function* impactConsumers(sources: ImpactSource[],scope: ImpactScope,
       continue;
     }
     var tokens=impactTokens(source.text,dialect);
+    yield count;
     if(typeof tokens==='string'){
       result.gaps.push({sourceId:source.id,span:{start:0,end:source.text.length},reason:tokens});
       continue;

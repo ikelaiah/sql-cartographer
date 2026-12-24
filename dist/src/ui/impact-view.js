@@ -14,6 +14,8 @@ function createImpactView() {
     var catalogueRevision = 0, readingCatalogue = false;
     var catalogueError = '';
     var run = get('run');
+    var filter = get('search');
+    var pager = get('page');
     var status = get('status'), output = get('results'), list = get('sources');
     var evidence = get('evidence'), review = get('review');
     var code = evidence.querySelector('pre');
@@ -147,6 +149,13 @@ function createImpactView() {
         finish();
         trigger = null;
         backToResults();
+        get('tools').hidden = true;
+        get('json').onclick = get('markdown').onclick = null;
+        get('export').open = false;
+        get('export-status').textContent = '';
+        get('list').onclick = get('graph').onclick = filter.oninput = null;
+        filter.value = '';
+        pager.replaceChildren();
         output.replaceChildren();
         output.parentElement.scrollTop = 0;
         lineStarts.clear();
@@ -196,14 +205,22 @@ function createImpactView() {
             return;
         }
         reviewed = true;
-        var byId = new Map(inputs.map(function (s) { return [s.id, s]; }));
         var failed = attachments.filter(function (f) { return f.state === 'Failed'; });
+        if (failed.length) {
+            inputs = inputs.concat(failed);
+            result = Object.assign(Object.assign({}, result), { coverage: result.coverage.concat(failed.map(function (f) {
+                    return { sourceId: f.id, status: 'Unresolved' };
+                })), gaps: result.gaps.concat(failed.map(function (f) {
+                    return { sourceId: f.id, span: { start: 0, end: 0 }, reason: sourceLabel(f) + ' could not be read.' };
+                })) });
+        }
+        var byId = new Map(inputs.map(function (s) { return [s.id, s]; }));
         var statements = result.findings.filter(function (f) { return f.distance === 1; });
         var downstream = result.findings.filter(function (f) { return (f.distance || 0) > 1; });
         var constraints = result.findings.filter(function (f) { return !!f.constraint; }).length;
         var total = statements.reduce(function (n, f) { return n + f.references.length; }, 0);
         var count = statements.length;
-        var gaps = result.gaps.length + failed.length;
+        var gaps = result.gaps.length;
         var named = statements.some(function (f) { return !!f.name; });
         var summary = count || constraints ? count + (named ? ' direct consumer' : ' direct statement') + (count === 1 ? '' : 's') + ' · ' + total + ' reference' + (total === 1 ? '' : 's') :
             'No established consumers in the supplied inputs';
@@ -217,15 +234,9 @@ function createImpactView() {
                         added++;
                 }
             summary = total + ' compared · ' + lost + ' lost · ' + added + ' newly bound';
-            add(output, 'div', result.rename.before + ' → ' + result.rename.after).className = 'impact-transition';
-            locationButton(output, byId.get(IMPACT_DDL_ID), result.rename.declaration, 'Original declaration');
         }
         status.textContent = summary + (constraints ? ' · ' + constraints + ' foreign key' + (constraints === 1 ? '' : 's') : '') +
             (downstream.length ? ' · ' + downstream.length + ' downstream' : '') + ' · ' + gaps + ' unknown' + (gaps === 1 ? '' : 's');
-        if (!inputs.some(function (s) { return s.id >= 0; }))
-            add(output, 'p', 'DDL only. No separate consumer files checked.');
-        if (gaps)
-            add(output, 'p', 'Coverage is incomplete. Unchecked SQL may contain other uses.');
         var commands = new Map();
         function locations(parent, item, refs) {
             var raw = byId.get(item.sourceId);
@@ -237,17 +248,19 @@ function createImpactView() {
                         name: raw.name + ' · ' + command.name + ' · decoded SQL', text: command.text });
                 source = commands.get(command);
             }
-            for (const ref of refs) {
-                if (ref.change) {
-                    var detail = add(parent, 'div', '');
-                    detail.className = 'impact-comparison';
-                    add(detail, 'strong', ref.change.verdict);
-                    detail.append(' · ' + ref.change.before + ' → ' + ref.change.after);
+            chunks(parent, refs, 'References', function (parent, refs) {
+                for (const ref of refs) {
+                    if (ref.change) {
+                        var detail = add(parent, 'div', '');
+                        detail.className = 'impact-comparison';
+                        add(detail, 'strong', ref.change.verdict);
+                        detail.append(' · ' + ref.change.before + ' → ' + ref.change.after);
+                    }
+                    locationButton(parent, source, ref, ref.role + (ref.mapped && ref.column ? ' · ' + ref.column : ''));
+                    if (ref.output && ref.mapped)
+                        locationButton(parent, source, ref.output, 'Output · ' + ref.output.name);
                 }
-                locationButton(parent, source, ref, ref.role + (ref.mapped && ref.column ? ' · ' + ref.column : ''));
-                if (ref.output && ref.mapped)
-                    locationButton(parent, source, ref.output, 'Output · ' + ref.output.name);
-            }
+            });
             if (item.command)
                 locationButton(parent, raw, item.command.xml, 'Command XML');
         }
@@ -258,38 +271,59 @@ function createImpactView() {
             var kind = f.kind === 'procedure' ? 'Procedure · ' : f.kind === 'view' ? 'View · ' : '';
             return kind + sourceLabel(byId.get(f.sourceId));
         }
-        function paths(card, finding) {
-            for (const [i, link] of (finding.parents || []).entries()) {
-                const path = add(card, 'details', '');
-                path.className = 'impact-path';
-                var parent = result.findings[link.index];
-                var label = parent.distance >= finding.distance ? 'Also reached' : i ? 'Alternate path' : 'Trace path';
-                add(path, 'summary', label + ' via ' + title(parent));
-                // Materialize only the requested path. Follow the first (shortest)
-                // predecessor until a direct consumer, even for a cycle back edge.
-                path.ontoggle = function () {
-                    if (!path.open || path.querySelector('ol'))
-                        return;
-                    var hops = [{ item: finding, refs: link.references }];
-                    var cursor = result.findings[link.index];
-                    while (true) {
-                        hops.push({ item: cursor, refs: cursor.references });
-                        if (cursor.distance === 1)
-                            break;
-                        cursor = result.findings[cursor.parents[0].index];
-                    }
-                    var steps = add(path, 'ol', '');
-                    for (const hop of hops.reverse()) {
-                        var row = add(steps, 'li', '');
-                        add(row, 'strong', title(hop.item));
-                        if (hop.item.name)
-                            add(row, 'div', sourceInfo(hop.item)).className = 'impact-source';
-                        locations(row, hop.item, hop.refs);
-                    }
-                };
+        // Limit every expandable collection, including an individual very long
+        // statement or a path with hundreds of alternate predecessors.
+        function chunks(parent, items, label, renderPage) {
+            if (items.length <= IMPACT_PAGE_SIZE) {
+                renderPage(parent, items, 0);
+                return;
             }
+            var controls = add(parent, 'div', '');
+            controls.className = 'impact-actions';
+            var part = add(parent, 'div', '');
+            function show(start) {
+                part.replaceChildren();
+                controls.replaceChildren();
+                var end = Math.min(start + IMPACT_PAGE_SIZE, items.length);
+                var info = add(controls, 'span', label + ' ' + (start + 1) + '–' + end + ' of ' + items.length);
+                info.tabIndex = -1;
+                action(controls, 'Previous', function () { show(start - IMPACT_PAGE_SIZE); }).disabled = start === 0;
+                action(controls, 'Next', function () { show(end); }).disabled = end === items.length;
+                renderPage(part, items.slice(start, end), start);
+                if (controls.isConnected)
+                    info.focus();
+            }
+            show(0);
         }
-        function findingCard(finding) {
+        function paths(card, finding, index) {
+            var links = lookup.incoming[index].filter(function (edge) { return edge.from !== IMPACT_ROOT; });
+            chunks(card, links, 'Paths', function (box, part, start) {
+                for (const [i, link] of part.entries()) {
+                    const path = add(box, 'details', '');
+                    path.className = 'impact-path';
+                    var parent = result.findings[link.from];
+                    var label = parent.distance >= finding.distance ? 'Also reached' : start + i ? 'Alternate path' : 'Trace path';
+                    add(path, 'summary', label + ' via ' + title(parent));
+                    path.ontoggle = function () {
+                        if (!path.open || path.querySelector('ol'))
+                            return;
+                        chunks(path, impactRoute(lookup, link), 'Steps', function (container, hops, offset) {
+                            var steps = add(container, 'ol', '');
+                            steps.start = offset + 1;
+                            for (const hop of hops) {
+                                var item = result.findings[hop.to];
+                                var row = add(steps, 'li', '');
+                                add(row, 'strong', title(item));
+                                if (item.name)
+                                    add(row, 'div', sourceInfo(item)).className = 'impact-source';
+                                locations(row, item, hop.references);
+                            }
+                        });
+                    };
+                }
+            });
+        }
+        function findingCard(finding, index) {
             var card = add(output, 'article', '');
             add(card, 'strong', title(finding));
             if (finding.name)
@@ -324,23 +358,24 @@ function createImpactView() {
                 evidence.add(r.evidence); });
             evidence.forEach(function (text) { add(card, 'p', text).className = 'impact-proof'; });
             locations(card, finding, finding.references);
-            paths(card, finding);
+            paths(card, finding, index);
+            return card;
         }
-        if (statements.length)
-            add(output, 'h3', (result.rename ? 'Name comparisons · ' : 'Direct · ') + statements.length);
-        statements.forEach(findingCard);
-        if (downstream.length) {
-            add(output, 'h3', 'Downstream · ' + downstream.length);
-            downstream.forEach(findingCard);
+        var lookup = impactIndex(result);
+        var graph = false, listPage = 0;
+        var route = [];
+        var pages = [0];
+        var rows = lookup.order.concat(result.gaps.map(function (_, i) { return -1 - i; }));
+        var labels = new Map();
+        for (const row of rows) {
+            var f = result.findings[row];
+            var gap = result.gaps[-row - 1];
+            var label = f ? [title(f), sourceInfo(f), f.effect, f.kind,
+                f.references.map(function (r) { var _a, _b; return [r.role, r.column, (_a = r.output) === null || _a === void 0 ? void 0 : _a.name, (_b = r.change) === null || _b === void 0 ? void 0 : _b.verdict].join(' '); }).join(' ')] :
+                [sourceLabel(byId.get(gap.sourceId)), gap.reason];
+            labels.set(row, label.join(' ').toLowerCase());
         }
-        if (constraints) {
-            add(output, 'h3', 'Declared foreign keys');
-            result.findings.filter(function (f) { return f.constraint; }).forEach(findingCard);
-        }
-        if (gaps)
-            add(output, 'h3', result.rename ? 'Untested references' : 'Unknown dependencies');
-        failed.forEach(function (f) { add(output, 'p', sourceLabel(f) + ' could not be read.'); });
-        result.gaps.forEach(function (gap) {
+        function gapCard(gap) {
             var source = byId.get(gap.sourceId);
             var card = add(output, 'article', '');
             add(card, 'strong', sourceLabel(source));
@@ -349,7 +384,161 @@ function createImpactView() {
                 locations(card, gap, [Object.assign(Object.assign({}, gap.span), { role: 'Command' })]);
             else if (gap.span.end > gap.span.start)
                 locationButton(card, source, gap.span);
-        });
+        }
+        function listView() {
+            var query = filter.value.trim().toLowerCase();
+            var matches = query ? rows.filter(function (row) { return labels.get(row).includes(query); }) : rows;
+            var offset = pageControls(matches.length, listPage, function (n) { listPage = n; });
+            if (!matches.length && query)
+                add(output, 'p', 'No matching findings. Clear the search to see all results.');
+            var heading = '';
+            for (const row of matches.slice(offset, offset + IMPACT_PAGE_SIZE)) {
+                var f = result.findings[row];
+                var group = !f ? (result.rename ? 'Untested references' : 'Unknown dependencies') + ' · ' + gaps :
+                    f.constraint ? 'Declared foreign keys · ' + constraints :
+                        f.distance === 1 ? (result.rename ? 'Name comparisons · ' : 'Direct · ') + count : 'Downstream · ' + downstream.length;
+                if (group !== heading) {
+                    add(output, 'h3', group);
+                    heading = group;
+                }
+                if (!f) {
+                    gapCard(result.gaps[-row - 1]);
+                    continue;
+                }
+                var card = findingCard(f, row);
+                if (lookup.children.has(row) || f.distance > 1) {
+                    action(card, 'Show in graph', function () {
+                        route = impactRoute(lookup, lookup.incoming[row][0]);
+                        pages = route.map(function (edge) { return Math.floor(lookup.children.get(edge.from).indexOf(edge) / IMPACT_PAGE_SIZE); });
+                        pages.push(0);
+                        graph = true;
+                        draw(true);
+                    }).classList.add('impact-jump');
+                }
+            }
+        }
+        function graphView() {
+            var _a;
+            var focus = route.length ? route[route.length - 1].to : IMPACT_ROOT;
+            var edges = lookup.children.get(focus) || [];
+            var offset = pageControls(edges.length, pages[route.length], function (n) { pages[route.length] = n; });
+            var tree = add(output, 'div', '');
+            tree.className = 'impact-tree';
+            add(tree, 'p', 'Direction · Target → consumer. ' + lookup.counts.findings + ' findings in total. Gaps appear only in the list.');
+            function back(depth) {
+                route.length = depth;
+                pages.length = depth + 1;
+                draw(true);
+            }
+            var root = action(tree, get('target').textContent, function () { back(0); });
+            root.classList.add('impact-node');
+            if (!route.length)
+                root.setAttribute('aria-current', 'step');
+            var start = Math.max(0, route.length - IMPACT_PAGE_SIZE);
+            if (start)
+                action(tree, 'Back ' + IMPACT_PAGE_SIZE + ' steps · ' + start + ' earlier', function () { back(start); });
+            for (const [i, edge] of route.slice(start).entries()) {
+                var node = action(tree, '↓ ' + (start + i + 1) + ' · ' + title(result.findings[edge.to]), function () { back(start + i + 1); });
+                node.classList.add('impact-node', 'impact-edge');
+                if (edge.to === focus)
+                    node.setAttribute('aria-current', 'step');
+            }
+            if (route.length) {
+                var last = route[route.length - 1];
+                var selected = add(tree, 'article', '');
+                add(selected, 'strong', last.id + ' · ' + sourceInfo(result.findings[focus]));
+                locations(selected, result.findings[focus], last.references);
+            }
+            var branches = add(tree, 'ul', '');
+            branches.setAttribute('aria-label', 'Consumers of the selected node');
+            for (const edge of edges.slice(offset, offset + IMPACT_PAGE_SIZE)) {
+                var item = add(branches, 'li', '');
+                item.className = 'impact-edge';
+                const child = result.findings[edge.to];
+                const cycle = route.findIndex(function (step) { return step.to === edge.to; });
+                var button = action(item, title(child), function () {
+                    if (cycle >= 0) {
+                        back(cycle + 1);
+                        return;
+                    }
+                    route.push(edge);
+                    pages.push(0);
+                    draw(true);
+                });
+                button.classList.add('impact-node');
+                add(button, 'span', edge.id + ' · ' + edge.references[0].role + ' · ' +
+                    (cycle >= 0 ? 'Return to step ' + (cycle + 1) : (((_a = lookup.children.get(edge.to)) === null || _a === void 0 ? void 0 : _a.length) || 0) + ' further'));
+            }
+        }
+        function pageControls(size, page, change) {
+            var offset = page * IMPACT_PAGE_SIZE;
+            var end = Math.min(offset + IMPACT_PAGE_SIZE, size);
+            var empty = graph ? 'No further established consumers.' : '0 results';
+            var detail = add(pager, 'span', size ? (graph ? 'Next steps · ' : '') + (offset + 1) + '–' + end + ' of ' + size +
+                (size > end ? ' · ' + (size - end) + ' more' : '') : empty);
+            detail.setAttribute('role', 'status');
+            if (size > IMPACT_PAGE_SIZE) {
+                var prev = action(pager, 'Previous', function () { change(page - 1); draw(true); });
+                var next = action(pager, 'Next', function () { change(page + 1); draw(true); });
+                prev.disabled = page === 0;
+                next.disabled = end === size;
+            }
+            return offset;
+        }
+        function draw(focus = false) {
+            if (job !== revision)
+                return;
+            output.replaceChildren();
+            pager.replaceChildren();
+            filter.hidden = graph;
+            get('graph').setAttribute('aria-pressed', String(graph));
+            get('list').setAttribute('aria-pressed', String(!graph));
+            if (result.rename) {
+                add(output, 'div', result.rename.before + ' → ' + result.rename.after).className = 'impact-transition';
+                locationButton(output, byId.get(IMPACT_DDL_ID), result.rename.declaration, 'Original declaration');
+            }
+            if (!inputs.some(function (s) { return s.id >= 0; }))
+                add(output, 'p', 'DDL only. No separate consumer files checked.');
+            if (gaps)
+                add(output, 'p', 'Coverage is incomplete. Unchecked SQL may contain other uses.');
+            if (graph)
+                graphView();
+            else
+                listView();
+            if (focus) {
+                var selected = output.querySelector('[aria-current="step"]');
+                output.parentElement.scrollTop = 0;
+                (selected || get('list')).focus();
+            }
+        }
+        var job = revision;
+        function save(markdown) {
+            if (!target || job !== revision || !reviewed || !dialog.open)
+                return;
+            var assessment = buildImpactAssessment(result, lookup, { operation: operation, dialect: profile(),
+                table: target.table.name, column: subject.value === 'table' ? null : target.column, catalogue: !!metadata });
+            var text = markdown ? impactMarkdown(assessment) : JSON.stringify(assessment, null, 2);
+            var anchor = document.createElement('a');
+            var href = URL.createObjectURL(new Blob([text], { type: markdown ? 'text/markdown;charset=utf-8' : 'application/json' }));
+            try {
+                anchor.href = href;
+                anchor.download = 'sql-cartographer-impact.' + (markdown ? 'md' : 'json');
+                document.body.appendChild(anchor);
+                anchor.click();
+                get('export-status').textContent = 'Full ' + (markdown ? 'Markdown' : 'JSON') + ' download requested.';
+            }
+            finally {
+                anchor.remove();
+                window.setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
+            }
+        }
+        get('json').onclick = function () { save(false); };
+        get('markdown').onclick = function () { save(true); };
+        get('tools').hidden = false;
+        get('graph').onclick = function () { graph = true; draw(); };
+        get('list').onclick = function () { graph = false; draw(); };
+        filter.oninput = function () { listPage = 0; draw(); };
+        draw();
     }
     function check() {
         reset();
@@ -367,11 +556,15 @@ function createImpactView() {
         function advance() {
             if (job !== revision || !dialog.open)
                 return;
-            var step = search.next();
-            if (step.done) {
-                render(step.value, inputs.concat(ddl));
-                return;
-            }
+            // Avoid paying the nested timer delay for every small binding batch.
+            var deadline = performance.now() + 8;
+            do {
+                var step = search.next();
+                if (step.done) {
+                    render(step.value, inputs.concat(ddl));
+                    return;
+                }
+            } while (performance.now() < deadline);
             timer = window.setTimeout(advance, 0);
         }
         timer = window.setTimeout(advance, 0);

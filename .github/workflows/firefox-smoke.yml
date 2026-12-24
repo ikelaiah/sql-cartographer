@@ -61,6 +61,9 @@ jobs:
             http://127.0.0.1:8000/tests/firefox-smoke.html
           test -s /tmp/sql-cartographer-firefox-smoke.png
 
+      - name: Assert Firefox compatibility and ERD interaction results
+        run: node scripts/firefox-smoke.mjs
+
       - name: Stop static test server
         if: always()
         shell: bash

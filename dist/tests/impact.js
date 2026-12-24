@@ -1,7 +1,7 @@
 "use strict";
 /* One consumer is a statement, even if a column is projected twice. */
 function runImpactFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y;
     var ddl = 'CREATE TABLE dbo.Student (Id INT, Fee INT);\nCREATE TABLE archive.Student (Id INT, Fee INT);';
     var query = '-- Fee 😀\r\nSELECT s.Fee, s.[Fee] AS Copy FROM dbo.Student AS s;';
     var other = 'SELECT Fee FROM archive.Student;';
@@ -272,7 +272,11 @@ function runImpactFixtures(record) {
         !!check([view], false, ddl, null, '', rename('vFees')).blocked && !!check([query], false, ddl, null, meta, rename('Pupil')).blocked);
     var pair = parseSchema(ddl).entities;
     var baseline = parseSchema(ddl);
-    var bindingScope = impactScope(baseline, baseline.entities[0], 'Fee', rename('Tuition'));
+    var binding = impactScope(baseline, baseline.entities[0], 'Fee', rename('Tuition'));
+    var bound = binding.next();
+    while (!bound.done)
+        bound = binding.next();
+    var bindingScope = bound.value;
     var firstUse = { start: 0, end: 3, table: pair[0], role: 'Projection', column: 'Fee' };
     record('equal spelling on a different source is a retarget', typeof bindingScope !== 'string' &&
         impactChange(firstUse, Object.assign(Object.assign({}, firstUse), { table: pair[1] }), bindingScope, false).verdict === 'Retargeted');
@@ -313,5 +317,45 @@ function runImpactFixtures(record) {
     }
     var sqliteStrings = check(['SELECT "Fee" FROM dbo.Student'], false, ddl, 'Fee', '', rename('Tuition', 'sqlite'));
     record('a SQLite double-quoted fallback stays uncertain', sqliteStrings.gaps.length === 1 && !sqliteStrings.findings.length);
+    var context = { operation: 'drop', dialect: 'tsql', table: 'dbo.Student', column: 'Fee', catalogue: true };
+    var index = impactIndex(full);
+    var keyExport = buildImpactAssessment(pairs, impactIndex(pairs), context);
+    record('export keeps ordered foreign key endpoints in both formats', ((_y = keyExport.findings[1].keyPairs) === null || _y === void 0 ? void 0 : _y[0].referenced) === 'dbo.Student.Fee' &&
+        impactMarkdown(keyExport).includes('→ `dbo.Student.Id`'));
+    var assessment = buildImpactAssessment(full, index, context);
+    var jsonText = JSON.stringify(assessment);
+    var exported = JSON.parse(jsonText);
+    var markdown = impactMarkdown(assessment);
+    record('full source-free assessment agrees on counts and coverage', exported.version === 1 && exported.scope === 'full' &&
+        exported.counts.direct === 2 && exported.counts.downstream === 3 && exported.counts.unknown === 1 &&
+        exported.completion === 'incomplete' && markdown.includes('2 direct · 3 downstream') &&
+        !jsonText.includes('DataProvider') && !markdown.includes('CommandText') && !jsonText.includes('SELECT Amount'), exported.counts);
+    record('each Markdown predecessor is identified by the same path ID as JSON', assessment.findings.every(function (f) {
+        return f.paths.every(function (p) {
+            return markdown.includes(p.id + ' · ' + p.from + ' → ' + f.id);
+        });
+    }) && assessment.findings.some(function (f) { return f.space === 'decoded SQL' && f.commandXml !== null; }));
+    var longIndex = impactIndex(deep);
+    var steps = impactRoute(longIndex, longIndex.incoming[150][0]);
+    record('a predecessor chain past the page limit reaches the root in order', steps.length === 151 && steps[0].from === IMPACT_ROOT && steps[150].to === 150);
+    var loop = impactIndex(recursive);
+    record('a recursive route ends in one back-reference', impactRoute(loop, loop.incoming[0][1]).length === 3);
+    var alt = buildImpactAssessment(fork, impactIndex(fork), context);
+    record('alternate links survive export and a consumer counts once', alt.findings.length === 4 && alt.findings[3].alternatePaths === 1 && alt.findings[3].paths.length === 2, alt.counts);
+    var hostile = school([xml.replace('Name="Fees"', 'Name="=HYPERLINK(&quot;private&quot;)"')
+            .replace(/Name="FeeList"/g, 'Name="&lt;unsafe&gt;"')]);
+    var secret = 'Server=internal;Password=keep_me_private';
+    hostile.gaps.push({ sourceId: 1, reason: secret, span: { start: 0, end: 1 } });
+    hostile.findings[0].references[0].evidence = 'C:\\catalogue_root\\credentials.txt';
+    var redacted = buildImpactAssessment(hostile, impactIndex(hostile), Object.assign(Object.assign({}, context), { table: '../../private/sql' }));
+    record('exports omit unsafe names, paths, diagnostics, raw XML and catalogue values', !/HYPERLINK|private|catalogue_root|credentials|unsafe|CommandText|Server=|Password=|<r:|SELECT Amount/i.test(JSON.stringify(redacted) + impactMarkdown(redacted)));
+    var blockedExport = false;
+    try {
+        buildImpactAssessment(Object.assign(Object.assign({}, full), { blocked: 'invalid' }), index, context);
+    }
+    catch (error) {
+        blockedExport = error instanceof Error && error.message.includes('blocked');
+    }
+    record('blocked results cannot be exported', blockedExport);
 }
 //# sourceMappingURL=impact.js.map

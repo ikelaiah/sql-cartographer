@@ -14,6 +14,7 @@
     "src/analysis/impact-names.ts",
     "src/analysis/impact-graph.ts",
     "src/analysis/impact.ts",
+    "src/analysis/assessment.ts",
     "src/analysis/confidence.ts",
     "src/analysis/join-review.ts",
     "src/analysis/join-example.ts",

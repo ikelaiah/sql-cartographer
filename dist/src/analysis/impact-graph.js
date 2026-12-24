@@ -100,7 +100,7 @@ function* impactDatasets(source, result) {
         return;
     }
     var owner = { source: source, span: report.xmlSpan, kind: 'report', statements: [],
-        name: (report.name === 'Report' ? source.name : report.name) + ' report' };
+        name: report.name === 'Report' ? 'Unnamed report' : report.name + ' report' };
     var names = new Map();
     for (const ds of report.datasets)
         names.set(ds.name, (names.get(ds.name) || 0) + 1);
@@ -238,6 +238,7 @@ function* impactConsumers(sources, scope, drop, result, cat) {
             continue;
         }
         var tokens = impactTokens(source.text, dialect);
+        yield count;
         if (typeof tokens === 'string') {
             result.gaps.push({ sourceId: source.id, span: { start: 0, end: source.text.length }, reason: tokens });
             continue;
