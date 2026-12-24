@@ -92,7 +92,7 @@ function* analyseImpact(schema, entityId, columnName, sources, drop, cat, option
         sources = sources.concat({ id: IMPACT_DDL_ID, name: 'Schema DDL', text: schema.text });
     }
     yield 0;
-    yield* impactConsumers(sources, scope, drop, result, cat);
+    yield* impactConsumers(sources, scope, drop, result, cat, options.nullability);
     return result;
 }
 //# sourceMappingURL=impact.js.map

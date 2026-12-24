@@ -473,7 +473,7 @@ The After draft can stay in the tab. No DDL or saved query is rewritten.
 #### Investigate a selected change
 
 Open a verified table or column removal, a rename you confirmed, or
-a supported T-SQL VARCHAR length reduction.
+a supported T-SQL length or nullability change.
 Choose **Investigate impact**. For example, after confirming a rename
 from `Fee` to `Tuition`, paste `SELECT Fee FROM dbo.Student` and choose
 **Check impact**. Inspect the original reference to `Fee`. The target,
@@ -492,6 +492,27 @@ assessment. Consumer coverage remains unknown. Then try
 Check again and open the write target. Verify the sizes of incoming
 values separately. A filter on Email can depend on the column without
 passing its value to the output.
+
+To review a required field, change only `Email VARCHAR(100) NULL` to
+`Email VARCHAR(100) NOT NULL`. Select **Investigate impact** and try
+these statements against a table with StudentId and Email.
+
+```sql
+INSERT INTO dbo.Student (StudentId) VALUES (1);
+UPDATE dbo.Student SET Email = NULL WHERE StudentId = 2;
+UPDATE dbo.Student SET Email = @NewEmail WHERE StudentId = 3;
+```
+
+Check the omitted field against its declared default. The second write
+supplies NULL explicitly, even if a default exists. The last value is
+unknown. Open a value or column button to inspect the exact evidence.
+Check existing rows independently before requiring a value.
+
+Reverse the snapshots to explore making Email optional. Compare
+`SELECT COUNT(Email) FROM dbo.Student` with `SELECT COUNT(*) FROM dbo.Student`.
+The first expression ignores NULL inputs. The second counts rows and
+does not refer to Email. Review any outer join separately because a
+missing match can also produce NULL.
 
 Choose **Back to comparison** to return to the selected row with the
 filter and decisions intact. The latest completed check adds a summary

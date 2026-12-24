@@ -117,6 +117,6 @@ function* analyseImpact(schema: SchemaResult,entityId: string,columnName: string
     sources=sources.concat({id:IMPACT_DDL_ID,name:'Schema DDL',text:schema.text});
   }
   yield 0;
-  yield* impactConsumers(sources,scope,drop,result,cat);
+  yield* impactConsumers(sources,scope,drop,result,cat,options.nullability);
   return result;
 }

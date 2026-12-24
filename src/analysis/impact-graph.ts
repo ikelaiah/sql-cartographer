@@ -141,12 +141,12 @@ interface ImpactEdge {
    or a different projected column cannot transmit an output mapping. */
 function* impactMappings(roots: Map<ImpactUnit,ImpactReference[]>,
                          outgoing: Map<ImpactUnit,ImpactEdge[]>): Generator<number> {
-  var queue: {unit: ImpactUnit; column: string}[]=[];
+  var queue: {unit: ImpactUnit; column: string; outer?:boolean}[]=[];
   var pending=new Map<ImpactUnit,Map<string,{unit: ImpactUnit; ref: ImpactReference}[]>>();
   function mark(unit: ImpactUnit,ref: ImpactReference): void {
     if(ref.mapped) return;
     ref.mapped=true;
-    if(ref.output) queue.push({unit:unit,column:ref.output.name});
+    if(ref.output) queue.push({unit:unit,column:ref.output.name,outer:ref.outer});
   }
   roots.forEach(function(refs,unit){for(const ref of refs) if(ref.output) mark(unit,ref);});
   for(var i=0;i<queue.length;i++){
@@ -165,7 +165,10 @@ function* impactMappings(roots: Map<ImpactUnit,ImpactReference[]>,
       }
       pending.set(item.unit,columns);
     }
-    for(const use of columns.get(item.column)||[]) mark(use.unit,use.ref);
+    for(const use of columns.get(item.column)||[]){
+      if(item.outer) use.ref.outer=true;
+      mark(use.unit,use.ref);
+    }
   }
 }
 
@@ -212,8 +215,9 @@ function* impactWalk(result: ImpactResult,roots: Map<ImpactUnit,ImpactReference[
 }
 
 function* impactConsumers(sources: ImpactSource[],scope: ImpactScope,
-                         drop: boolean,result: ImpactResult,cat?: Catalogue): Generator<number> {
+                         drop: boolean,result: ImpactResult,cat?: Catalogue,nullability=false): Generator<number> {
   var {tables,target,column:columnName,dialect,rename}=scope;
+  const nullTarget=nullability&&dialect==='tsql'&&columnName&&!drop&&!rename?{table:target,column:columnName}:undefined;
   var units: ImpactUnit[]=[];
   var definitions=new Map<string,ImpactUnit[]>();
   var checked=new Set<number>();
@@ -330,7 +334,7 @@ function* impactConsumers(sources: ImpactSource[],scope: ImpactScope,
         }
         continue;
       }
-      var analysis=rename?impactRebind(statement,scope,proposed,cat):bindImpactStatement(statement,tables,cat);
+      var analysis=rename?impactRebind(statement,scope,proposed,cat):bindImpactStatement(statement,tables,cat,nullTarget);
       if(typeof analysis==='string'){
         result.gaps.push({sourceId:id,command:unit.command,span:impactSpan(statement),reason:analysis});
         continue;
@@ -350,7 +354,7 @@ function* impactConsumers(sources: ImpactSource[],scope: ImpactScope,
         var prev=refs[refs.length-1];
         if(prev&&prev.start===use.start&&prev.end===use.end) continue;
         refs.push({start:use.start,end:use.end,role:use.role,column:use.column,change:use.change,
-          evidence:use.evidence,output:unit.outputs?.get(use.start)});
+          evidence:use.evidence,output:unit.outputs?.get(use.start),nullUse:use.nullUse,outer:use.outer});
       }
     }
     if(direct.length) roots.set(unit,direct);

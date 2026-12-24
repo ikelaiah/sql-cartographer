@@ -102,8 +102,9 @@ remain available. Changed attributes or referential actions still count
 independently. A confirmed rename can therefore also be a modified column.
 Decisions are temporary and are never saved to a workspace or query file.
 
-Impact checks bind one verified removal, confirmed rename or supported
-length reduction to the original Before declaration. They assume
+Impact checks bind one verified removal, confirmed rename, supported
+length reduction or explicit nullability change to the original Before
+declaration. They assume
 unchanged consumers. Other differences, including type edits concurrent
 with a rename, are excluded. Additions, key changes and uncertain identities
 cannot start a check. The combined After state is outside the assessment.
@@ -121,6 +122,26 @@ may supply an oversized value. The analysis cannot predict actual
 truncation, rejection or stored data. Only plain projected columns
 carry an exact output mapping. A dependent report or filter alone
 does not establish such a mapping or a broken reference.
+
+For T-SQL nullability, both declarations must explicitly say NULL or
+NOT NULL. Only that attribute may change on the matched column. The
+check excludes renamed targets, declared key columns, generated values,
+identity, TIMESTAMP and unverified attributes. Key evidence covers only
+the supplied declarations. Omitted nullability is never inferred.
+
+- For a single named INSERT with one matching VALUES tuple, the review
+  distinguishes an omitted column, DEFAULT, explicit NULL, a literal and
+  an unknown input. A simple UPDATE can expose an explicit assignment.
+  A non-null literal default can apply to omission or DEFAULT. It does
+  not replace an explicit NULL. Conversion and stored rows are untested.
+  Positional writes have no assumed mapping. See
+  [SQL Server INSERT](https://learn.microsoft.com/en-us/sql/t-sql/statements/insert-transact-sql).
+- The binder highlights simple IS NULL and IS NOT NULL tests, equality
+  join operands and direct COUNT(column) arguments. COUNT(*) alone
+  supplies no column evidence. Outer joins can introduce NULL on an
+  unmatched side independently of a stored column's declaration. This
+  possibility follows plain named view outputs. No change in actual
+  row counts or truth of a compound predicate is inferred.
 
 Comparison JSON and Markdown identify the snapshot side and
 revision. Ranges count UTF-16 code units from zero and exclude the end.
@@ -242,10 +263,13 @@ failure of a specific field, expression or visual.
 ### Assessment scope and privacy
 
 The `sql-cartographer-impact` and `sql-cartographer-comparison` exports
-use version 2 for assessments that include the new `narrow` operation.
-Existing operations retain version 1. The narrowing record includes the
+use version 2 for assessments that include `narrow` or `nullability`.
+Uses, drops and renames retain version 1. The narrowing record includes the
 checked Length, Before and After token ranges, byte limits, revision,
-excluded change IDs, warning and consumer coverage. An impact export
+excluded change IDs, warning and consumer coverage. The nullability
+record provides the two explicit clauses and a default category.
+Evidence identifies the expression and its range without copying input
+values. An impact export
 with no supplied consumers is incomplete even with zero recorded gaps.
 Checked coverage applies only to the supplied sources.
 

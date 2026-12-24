@@ -14,11 +14,19 @@ interface LengthReduction {
   after:SourceSpan & {value:number};
   warning:string;
 }
+interface NullabilityChange {
+  attribute:'Nullability';
+  before:ColumnFact;
+  after:ColumnFact;
+  defaultKind:'absent'|'NULL'|'non-null literal';
+  warning:string;
+}
 interface SelectedImpact {
   revision:number;
   changeId:string;
-  operation:'drop'|'rename'|'narrow';
+  operation:'drop'|'rename'|'narrow'|'nullability';
   reduction?:LengthReduction;
+  nullability?:NullabilityChange;
   excludedIds:string[];
   dialect:ImpactDialect;
   table:SchemaEntity;
@@ -27,11 +35,14 @@ interface SelectedImpact {
   declaration:SourceSpan;
   excluded:string[];
 }
-interface ComparisonImpactSummary {
+interface ColumnAssessment {
+  narrowing?:ReturnType<typeof narrowingAssessment>;
+  nullability?:ReturnType<typeof nullabilityAssessment>;
+}
+interface ComparisonImpactSummary extends ColumnAssessment {
   revision:number;
   changeId:string;
   operation:SelectedImpact['operation'];
-  narrowing?:ReturnType<typeof narrowingAssessment>;
   impactRevision:number;
   counts:ImpactIndex['counts'];
 }
@@ -67,11 +78,41 @@ function lengthReduction(group:TableComparison,column:ColumnDifference,dialect:I
     warning:'Values requiring '+range+' bytes could exceed the new limit. Check stored values and incoming writes. No rows were inspected.'};
 }
 
+function nullabilityChange(group:TableComparison,column:ColumnDifference,dialect:ImpactDialect):NullabilityChange|string {
+  const a=column.before,b=column.after;
+  if(dialect!=='tsql') return 'Nullability impact is available for T-SQL only.';
+  if(!a||!b||a.issue||b.issue||group.renamed||a.name!==b.name||column.changes?.length!==1){
+    return 'Choose a verified nullability change with no rename or other edits to this column.';
+  }
+  const before=a.facts.Nullability,after=b.facts.Nullability;
+  if(!before||!after) return 'Declare NULL or NOT NULL explicitly in both snapshots. Omission depends on database settings.';
+  if(a.facts.Identity||b.facts.Identity||a.facts.Generated||b.facts.Generated||a.facts.Type?.value==='TIMESTAMP'){
+    return 'Generated and identity columns need independent review.';
+  }
+  const keyed=(t:ComparisonTable)=>t.keys.some(k=>k.issue||
+    (k.kind!=='Index'||k.unique)&&k.columns.some(c=>c.toUpperCase()===a.name.toUpperCase()));
+  if(a.primary||b.primary||!group.before||!group.after||keyed(group.before)||keyed(group.after)){
+    return 'Choose a non-key column with unambiguous key declarations in both snapshots.';
+  }
+  const value=b.facts.Default?.value;
+  return {attribute:'Nullability',before,after,defaultKind:value===undefined?'absent':value==='NULL'?'NULL':'non-null literal',
+    warning:after.value==='NOT NULL'?'Check stored NULLs and incoming writes. Existing rows were not inspected.':
+      'Future values may be NULL. Review comparisons, counts and outputs. No row changes are assumed.'};
+}
+
+function assessmentScope(selected:SelectedImpact,result:ImpactResult) {
+  return {changeId:selected.changeId,revision:selected.revision,excluded:selected.excludedIds,
+    consumerCoverage:!result.coverage.length?'unsupplied':result.gaps.length?'partial':'checked'};
+}
+
+function nullabilityAssessment(selected:SelectedImpact,result:ImpactResult) {
+  if(!selected.nullability) return undefined;
+  return {...assessmentScope(selected,result),...selected.nullability,scope:'Selected nullability only · Before with unchanged consumers'};
+}
+
 function narrowingAssessment(selected:SelectedImpact,result:ImpactResult) {
   if(!selected.reduction) return undefined;
-  return {changeId:selected.changeId,revision:selected.revision,...selected.reduction,
-    excluded:selected.excludedIds,scope:'Selected length only · Before with unchanged consumers',
-    consumerCoverage:!result.coverage.length?'unsupplied':result.gaps.length?'partial':'checked'};
+  return {...assessmentScope(selected,result),...selected.reduction,scope:'Selected length only · Before with unchanged consumers'};
 }
 
 /* Bind to the original parser spans. Display labels and folded comparison
@@ -82,7 +123,7 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   if(review.blocked||!items.includes(item)||schema.text!==review.before.text) return 'Refresh and compare the current Before declaration.';
   const modified=column&&item.verdict==='Modified';
   if(!old||group.issue||item.key||(!modified&&!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
-    return 'Choose a verified removal, confirmed rename or supported T-SQL VARCHAR reduction.';
+    return 'Choose a verified removal, confirmed rename or supported T-SQL length or nullability change.';
   }
   var table=schema.entities.find(t=>t.kind==='table'&&!t.unresolved&&t.span.start===old.span.start);
   if(!table) return 'The Before table cannot be resolved in the diagram.';
@@ -90,10 +131,13 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   var field=table.columns.find(c=>c.span.start===original?.span.start);
   if(column&&!field) return 'The Before column cannot be resolved in the diagram.';
   var dialect=review.before.dialect||'tsql';
-  const reduction=modified?lengthReduction(group,column,dialect):undefined;
+  const nullEdit=modified&&column.changes?.length===1&&column.changes[0].attribute==='Nullability';
+  const nullability=nullEdit?nullabilityChange(group,column,dialect):undefined;
+  if(typeof nullability==='string') return nullability;
+  const reduction=modified&&!nullEdit?lengthReduction(group,column,dialect):undefined;
   if(typeof reduction==='string') return reduction;
-  var proposal:SelectedImpact={revision,changeId:item.id,operation:reduction?'narrow':rename?'rename':'drop',dialect,table,
-    column:field?.name??null,declaration:original?.span||old.span,excluded:[],excludedIds:[],reduction};
+  var proposal:SelectedImpact={revision,changeId:item.id,operation:nullability?'nullability':reduction?'narrow':rename?'rename':'drop',dialect,table,
+    column:field?.name??null,declaration:original?.span||old.span,excluded:[],excludedIds:[],reduction,nullability};
   if(rename){
     var span=column?.after?.span||group.after?.nameSpan;
     if(!span) return 'Missing replacement name.';
@@ -106,7 +150,7 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
     var name=other.column?.before?.name||other.column?.after?.name||other.key?.detail;
     proposal.excluded.push(other.id+' · '+other.group.name+(name?' · '+name:'')+' · '+other.verdict);
   }
-  if(!reduction&&column?.changes?.length) proposal.excluded.unshift('Other changes on this column · '+column.changes.map(c=>c.attribute).join(', '));
+  if(!modified&&column?.changes?.length) proposal.excluded.unshift('Other changes on this column · '+column.changes.map(c=>c.attribute).join(', '));
   if(original?.issue||column?.after?.issue) proposal.excluded.unshift('Unverified column attributes');
   return proposal;
 }
@@ -155,14 +199,15 @@ function comparisonAssessment(review:SchemaReview,decisions:RenameReview,revisio
         ['Review','Case conflict','Only in Before','Only in After'].includes(verdict))};
   });
   const current=impact?.revision===revision?impact:undefined;
-  return {format:'sql-cartographer-comparison',version:current?.narrowing?2:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
+  const checked=current?.narrowing||current?.nullability;
+  return {format:'sql-cartographer-comparison',version:checked?2:1,revision,direction:'Before → After',scope:'Full comparison · Same database',
     dialect:review.before.dialect,completion:partialComparison(review)?'partial':'complete',
     coverage:{before:comparisonCoverage(review.before),after:comparisonCoverage(review.after)},counts:review.counts,
     decisions:{confirmed:decisions.confirmed.map(decision),rejected:decisions.rejected.map(decision)},changes,
     impact:current?{...current,scope:'Selected change only · Before with unchanged consumers',
       excluded:changes.filter(c=>c.id!==current.changeId).map(c=>c.id),
       excludedFacets:changes.find(c=>c.id===current.changeId)?.facets?.map(c=>c.attribute)
-        .filter(attribute=>attribute!==current.narrowing?.attribute)||[]}:null,
+        .filter(attribute=>attribute!==checked?.attribute)||[]}:null,
     limitations:['Supplied declarations and confirmed coverage only. No combined After assessment.',
       'Ranges are zero-based UTF-16 offsets with exclusive ends. Missing declarations have no token range.',
       'Names may be sensitive. Unsafe names and default literals are omitted.']};

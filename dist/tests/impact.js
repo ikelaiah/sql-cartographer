@@ -1,7 +1,7 @@
 "use strict";
 /* One consumer is a statement, even if a column is projected twice. */
 function runImpactFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3;
     var ddl = 'CREATE TABLE dbo.Student (Id INT, Fee INT);\nCREATE TABLE archive.Student (Id INT, Fee INT);';
     var query = '-- Fee 😀\r\nSELECT s.Fee, s.[Fee] AS Copy FROM dbo.Student AS s;';
     var other = 'SELECT Fee FROM archive.Student;';
@@ -22,6 +22,44 @@ function runImpactFixtures(record) {
     const contactDDL = 'CREATE TABLE dbo.Student (Id INT, Email VARCHAR(100) NULL);' +
         'CREATE TABLE archive.Student (Id INT, Email VARCHAR(100) NULL);';
     const contactRead = 'SELECT Address FROM dbo.vContact;';
+    function nullCheck(texts) {
+        return check(texts, false, contactDDL, 'Email', '', { dialect: 'tsql', nullability: true });
+    }
+    const nullWrites = ['INSERT INTO dbo.Student (Email,Id) VALUES(NULL,1);',
+        'INSERT INTO dbo.Student (Id,Email) VALUES(2,DEFAULT);',
+        'INSERT INTO dbo.Student (Id) VALUES(3);',
+        'UPDATE dbo.Student SET Email=@email WHERE Id=4;',
+        "UPDATE dbo.Student SET Email='NULL';",
+        'UPDATE dbo.Student SET Id=5, Email=NULL;',
+        'INSERT INTO archive.Student (Id) VALUES(1);'];
+    const writeReview = nullCheck(nullWrites);
+    const nullChange = { attribute: 'Nullability', before: { value: 'NULL', span: { start: 0, end: 4 } },
+        after: { value: 'NOT NULL', span: { start: 0, end: 8 } }, defaultKind: 'non-null literal', warning: 'Check writes.' };
+    record('only omission or DEFAULT can use a declared default, and DEFAULT NULL offers no protection', nullabilityReason(writeReview.findings[0], nullChange).includes('does not replace') &&
+        nullabilityReason(writeReview.findings[1], nullChange).includes('non-null default') &&
+        nullabilityReason(writeReview.findings[2], Object.assign(Object.assign({}, nullChange), { defaultKind: 'NULL' })).includes('declared default is NULL') &&
+        nullabilityReason(writeReview.findings[3], nullChange).includes('value is unknown'));
+    const writeRefs = writeReview.findings.map(f => f.references[0].nullUse);
+    record('named writes bind the corresponding tuple slot, defaults, omitted columns and unknown inputs', !writeReview.gaps.length && writeRefs.map(r => r === null || r === void 0 ? void 0 : r.kind).join() === 'Explicit NULL,DEFAULT,Omitted,Unknown value,Literal,Explicit NULL' &&
+        writeRefs.map((r, i) => nullWrites[i].slice(r.start, r.end)).join('|') === "NULL|DEFAULT|(Id)|@email|'NULL'|NULL" &&
+        !check([nullWrites[2]], false, contactDDL, 'Email').findings.length, writeReview);
+    const unbound = nullCheck(['INSERT INTO dbo.Student (Bad) VALUES (1);', 'INSERT INTO dbo.Student (Id,Id) VALUES(1,2);',
+        'INSERT INTO dbo.Student (Id) VALUES(1,2);', 'INSERT INTO dbo.Student (Id) VALUES(1),(2);',
+        'INSERT INTO dbo.Student VALUES(1,NULL);']);
+    record('invalid lists and positional inserts never invent an omission or value', unbound.gaps.length === 4 &&
+        unbound.findings.length === 1 && unbound.findings[0].effect === 'shape' && !unbound.findings[0].references[0].nullUse, unbound);
+    const nullReads = nullCheck(['SELECT COUNT(Email) FROM dbo.Student;', 'SELECT COUNT(*) FROM dbo.Student;',
+        'SELECT COUNT(COALESCE(Email,0)) FROM dbo.Student;',
+        'SELECT s.Id FROM dbo.Student s WHERE s.Email IS NOT NULL;',
+        'SELECT a.Id FROM archive.Student a JOIN dbo.Student s ON a.Email=s.Email;',
+        'SELECT p.Email,c.Email FROM dbo.Student p LEFT JOIN dbo.Student c ON p.Id=c.Id WHERE c.Email IS NULL;']);
+    const nullRefs = nullReads.findings.map(f => f.references);
+    record('COUNT, simple NULL tests and join operands are classified per bound alias', !nullReads.gaps.length && nullRefs.length === 5 && ((_a = nullRefs[0][0].nullUse) === null || _a === void 0 ? void 0 : _a.kind) === 'COUNT' && !nullRefs[1][0].nullUse &&
+        ((_b = nullRefs[2][0].nullUse) === null || _b === void 0 ? void 0 : _b.kind) === 'IS NOT NULL' && ((_c = nullRefs[3][0].nullUse) === null || _c === void 0 ? void 0 : _c.kind) === 'Equality join' &&
+        !nullRefs[4][0].outer && nullRefs[4][1].outer && nullRefs[4][2].outer && ((_d = nullRefs[4][2].nullUse) === null || _d === void 0 ? void 0 : _d.kind) === 'IS NULL', nullReads);
+    const outerView = nullCheck(['CREATE VIEW dbo.vContact AS SELECT s.Email AS Address FROM archive.Student a LEFT JOIN dbo.Student s ON s.Id=a.Id;',
+        'SELECT COUNT(Address) FROM dbo.vContact;']);
+    record('outer join evidence follows a plain view alias into COUNT', (_e = outerView.findings[1]) === null || _e === void 0 ? void 0 : _e.references.some(r => { var _a; return r.mapped && r.outer && ((_a = r.nullUse) === null || _a === void 0 ? void 0 : _a.kind) === 'COUNT'; }), outerView);
     const contactView = 'CREATE VIEW dbo.vContact AS SELECT Email AS Address FROM dbo.Student;';
     const projected = check([contactView, contactRead], false, contactDDL, 'Email');
     const predicate = check(['CREATE VIEW dbo.vContact AS SELECT Id AS Address FROM dbo.Student WHERE Email=@search;',
@@ -30,6 +68,9 @@ function runImpactFixtures(record) {
         narrowingReason(projected.findings[1]).includes('Uses a mapped output') &&
         narrowingReason(predicate.findings[1]).includes('No value mapping') &&
         !predicate.findings[1].references.some(r => r.mapped), predicate);
+    const unmapped = nullCheck(['CREATE VIEW dbo.vContact AS SELECT Id AS Address FROM dbo.Student WHERE Email IS NOT NULL;',
+        'SELECT COUNT(Address) FROM dbo.vContact;']);
+    record('a filter-only dependency does not transfer NULL assumptions to unrelated outputs', unmapped.findings.length === 2 && nullabilityReason(unmapped.findings[1], nullChange).includes('No value mapping'));
     const contactUses = check(['CREATE PROC dbo.SetContact AS BEGIN UPDATE dbo.Student SET Email=@v WHERE Email=@old; END;',
         'SELECT s.Id FROM dbo.Student s JOIN archive.Student a ON s.Email=a.Email;',
         'SELECT Email FROM archive.Student;', dynamic, 'SELECT * FROM dbo.Student;',
@@ -106,12 +147,12 @@ function runImpactFixtures(record) {
     var synonym = 'SELECT p.Fee FROM dbo.Pupil p';
     var meta = 'dbo.Student TABLE dbo.Pupil';
     var canonical = check([query], true, ddl, 'Fee', meta);
-    record('exact catalogue identity corroborates the declared table', ((_a = canonical.findings[0]) === null || _a === void 0 ? void 0 : _a.references[0].evidence) === 'Catalogue · dbo.Student', canonical);
+    record('exact catalogue identity corroborates the declared table', ((_f = canonical.findings[0]) === null || _f === void 0 ? void 0 : _f.references[0].evidence) === 'Catalogue · dbo.Student', canonical);
     var duplicate = check([query], true, ddl, 'Fee', '[{"name":"dbo.Student"},{"name":"dbo.Student"}]');
     record('duplicate JSON identity prevents an exact loss', !duplicate.findings.length && duplicate.gaps.length === 1, duplicate);
     var via = check([synonym], true, ddl, 'Fee', meta);
     record('synonym retains provenance until catalogue is detached', roles(via) === 'Projection' &&
-        ((_b = via.findings[0].references[0].evidence) === null || _b === void 0 ? void 0 : _b.includes('dbo.Pupil')) === true && check([synonym]).gaps.length === 1, via);
+        ((_g = via.findings[0].references[0].evidence) === null || _g === void 0 ? void 0 : _g.includes('dbo.Pupil')) === true && check([synonym]).gaps.length === 1, via);
     [meta + '\narchive.Student TABLE dbo.Pupil', 'dbo.Student TABLE dbo.pupil',
         'school.dbo.Student TABLE dbo.Pupil', 'dbo.Student TABLE [dbo.Pupil]',
         'db1.dbo.Student TABLE\ndb2.dbo.Student TABLE'].forEach(function (cat) {
@@ -124,7 +165,7 @@ function runImpactFixtures(record) {
         'CONSTRAINT FK2 FOREIGN KEY(C,B) REFERENCES dbo.Student(Fee,Id));';
     var pairs = check([], true, fk);
     record('parallel FKs preserve reversed referenced positions', roles(pairs) === 'Referenced FK|Referenced FK' &&
-        ((_c = pairs.findings[0].constraint) === null || _c === void 0 ? void 0 : _c.includes('dbo.Payment.A → dbo.Student.Fee')) === true &&
+        ((_h = pairs.findings[0].constraint) === null || _h === void 0 ? void 0 : _h.includes('dbo.Payment.A → dbo.Student.Fee')) === true &&
         fk.slice(pairs.findings[1].statement.start, pairs.findings[1].statement.end).includes('FK2'), pairs);
     var cycle = ddl + 'ALTER TABLE dbo.Student ADD FOREIGN KEY(Fee) REFERENCES archive.Student(Id);' +
         'ALTER TABLE archive.Student ADD FOREIGN KEY(Id) REFERENCES dbo.Student(Fee);';
@@ -135,7 +176,7 @@ function runImpactFixtures(record) {
         'CONSTRAINT A2 FOREIGN KEY(A) REFERENCES dbo.Student(Fee));';
     var sameLocal = check([], true, shared);
     record('grouped diagram keys preserve each declaration for impact', parseSchema(shared).relationships.length === 1 && sameLocal.findings.length === 1 &&
-        ((_d = sameLocal.findings[0].constraint) === null || _d === void 0 ? void 0 : _d.includes('A2')) === true && check([], true, shared, null).findings.length === 2, sameLocal);
+        ((_j = sameLocal.findings[0].constraint) === null || _j === void 0 ? void 0 : _j.includes('A2')) === true && check([], true, shared, null).findings.length === 2, sameLocal);
     ['dbo.Missing(Id)', 'archive.Student(Id,Fee)', 'archive.Student(Id) ON DELETE RESTRICT'].forEach(function (ref) {
         var gap = check([], true, ddl + 'ALTER TABLE dbo.Student ADD FOREIGN KEY(Fee) REFERENCES ' + ref + ';');
         record('unknown or unsupported FK stays a gap', !gap.findings.length && gap.gaps.length === 1, gap);
@@ -147,17 +188,17 @@ function runImpactFixtures(record) {
     var chain = [view, nextView, reader];
     for (const order of [chain, chain.slice().reverse()]) {
         var path = check(order, true);
-        var mapping = (_e = path.findings[0]) === null || _e === void 0 ? void 0 : _e.references[0];
+        var mapping = (_k = path.findings[0]) === null || _k === void 0 ? void 0 : _k.references[0];
         record('view hops preserve both aliases and the original spans regardless of attachment order', !path.gaps.length && path.findings.map(function (f) { return f.distance; }).join() === '1,2,3' &&
             path.findings[2].effect === 'exposure' && path.findings[2].references[0].mapped === true &&
-            ((_f = path.findings[1].references[0].output) === null || _f === void 0 ? void 0 : _f.name) === 'Cost' && ((_g = mapping === null || mapping === void 0 ? void 0 : mapping.output) === null || _g === void 0 ? void 0 : _g.name) === 'Amount' &&
+            ((_l = path.findings[1].references[0].output) === null || _l === void 0 ? void 0 : _l.name) === 'Cost' && ((_m = mapping === null || mapping === void 0 ? void 0 : mapping.output) === null || _m === void 0 ? void 0 : _m.name) === 'Amount' &&
             view.slice(mapping.start, mapping.end) === 'Fee' && view.slice(mapping.output.start, mapping.output.end) === 'Amount', path);
     }
     var fromDDL = check([invoice], true, ddl + view);
-    record('a view declared in schema DDL retains file-relative coordinates', ((_h = fromDDL.findings[0]) === null || _h === void 0 ? void 0 : _h.sourceId) === IMPACT_DDL_ID && ((_j = fromDDL.findings[1]) === null || _j === void 0 ? void 0 : _j.distance) === 2 &&
+    record('a view declared in schema DDL retains file-relative coordinates', ((_o = fromDDL.findings[0]) === null || _o === void 0 ? void 0 : _o.sourceId) === IMPACT_DDL_ID && ((_p = fromDDL.findings[1]) === null || _p === void 0 ? void 0 : _p.distance) === 2 &&
         fromDDL.findings[0].references[0].start === ddl.length + view.indexOf('Fee AS'), fromDDL);
     var filter = check(['CREATE VIEW dbo.vFees AS SELECT Id AS Amount FROM dbo.Student WHERE Fee>0', invoice], true);
-    record('a predicate exposes availability without an output mapping', ((_k = filter.findings[0]) === null || _k === void 0 ? void 0 : _k.references[0].role) === 'Filter' && ((_l = filter.findings[1]) === null || _l === void 0 ? void 0 : _l.effect) === 'exposure' &&
+    record('a predicate exposes availability without an output mapping', ((_q = filter.findings[0]) === null || _q === void 0 ? void 0 : _q.references[0].role) === 'Filter' && ((_r = filter.findings[1]) === null || _r === void 0 ? void 0 : _r.effect) === 'exposure' &&
         !filter.findings[1].references.some(function (r) { return r.mapped; }), filter);
     var missing = check([invoice], true), conflict = check([invoice, view, view], true);
     record('missing and competing producers establish no path', !missing.findings.length && missing.gaps.length === 1 && !conflict.findings.length && conflict.gaps.length === 3, conflict);
@@ -166,7 +207,7 @@ function runImpactFixtures(record) {
     for (const fileset of [diamond, diamond.slice().reverse()]) {
         var fork = check(fileset, true);
         var end = fork.findings[3];
-        record('diamond keeps stable shortest parents and excludes the archive', fork.findings.length === 4 && end.distance === 3 && ((_m = end.parents) === null || _m === void 0 ? void 0 : _m.map(function (p) { return fork.findings[p.index].name; }).join()) === 'dbo.vInvoice,dbo.vOther' &&
+        record('diamond keeps stable shortest parents and excludes the archive', fork.findings.length === 4 && end.distance === 3 && ((_s = end.parents) === null || _s === void 0 ? void 0 : _s.map(function (p) { return fork.findings[p.index].name; }).join()) === 'dbo.vInvoice,dbo.vOther' &&
             end.parents.every(function (p) { return p.references.some(function (r) { return r.role === 'Join'; }); }), fork);
     }
     var mixed = check([view, 'SELECT s.Fee, v.Amount FROM dbo.Student s JOIN dbo.vFees v ON s.Id=v.Id'], true);
@@ -176,13 +217,13 @@ function runImpactFixtures(record) {
         'EXEC dbo.Bill;', dynamic], true);
     record('callers inherit only availability exposure and dynamic EXEC has no target', roles(calls) === 'Update|Call|Call' && calls.findings[2].effect === 'exposure' && calls.gaps.length === 1, calls);
     var reportCall = check(['EXEC dbo.Invoice', view, 'CREATE PROC dbo.Invoice AS SELECT Amount FROM dbo.vFees'], true);
-    record('a named reader can expose its caller without a parameter mapping', ((_o = reportCall.findings[2]) === null || _o === void 0 ? void 0 : _o.distance) === 3 && reportCall.findings[2].references[0].role === 'Call' &&
+    record('a named reader can expose its caller without a parameter mapping', ((_t = reportCall.findings[2]) === null || _t === void 0 ? void 0 : _t.distance) === 3 && reportCall.findings[2].references[0].role === 'Call' &&
         !reportCall.findings[2].references[0].mapped, reportCall);
     var collisions = check([writer, writer, 'EXEC dbo.SetFee 10', query, view.replace('dbo.vFees', 'dbo.Student')], true);
     record('duplicate routines and shadowed declarations cannot establish an edge', !collisions.findings.length && collisions.gaps.length === 5, collisions);
     var recursive = check([writer.replace(' END;', ' EXEC dbo.Bill; END;'),
         'CREATE PROC dbo.Bill AS BEGIN EXEC dbo.SetFee 10; END;'], true);
-    record('cycles stop at the visited procedure and preserve a back reference', recursive.findings.length === 2 && ((_p = recursive.findings[0].parents) === null || _p === void 0 ? void 0 : _p[0].index) === 1, recursive);
+    record('cycles stop at the visited procedure and preserve a back reference', recursive.findings.length === 2 && ((_u = recursive.findings[0].parents) === null || _u === void 0 ? void 0 : _u[0].index) === 1, recursive);
     var unsupported = ['CREATE TRIGGER dbo.T ON dbo.Student AFTER INSERT AS UPDATE dbo.Student SET Fee=1',
         'SELECT dbo.Compute(Fee) FROM dbo.Student', 'SELECT Fee FROM #Student',
         'WITH Student AS (SELECT 1 AS Fee) SELECT Fee FROM Student', 'EXEC SetFee 1'];
@@ -193,7 +234,7 @@ function runImpactFixtures(record) {
         longChain.push('CREATE VIEW dbo.v' + i + ' AS SELECT Amount FROM dbo.v' + (i ? i - 1 : 'Fees'));
     var deep = check(longChain.reverse(), true);
     record('long chains use predecessor links', deep.findings.length === 151 && deep.findings[150].distance === 151 &&
-        ((_q = deep.findings[150].parents) === null || _q === void 0 ? void 0 : _q[0].index) === 149, deep.findings.length);
+        ((_v = deep.findings[150].parents) === null || _v === void 0 ? void 0 : _v[0].index) === 149, deep.findings.length);
     var command = '  SELECT Amount FROM dbo.vFees WHERE Id &gt; 0  ';
     function reportXml(sql) {
         return '<r:Report xmlns:r="urn:school" Name="Fees"><r:DataSources><r:DataSource Name="School">' +
@@ -235,7 +276,7 @@ function runImpactFixtures(record) {
     var twice = school([repeated]);
     var containers = twice.findings.filter(function (f) { return !!f.command; });
     record('two identical commands have distinct XML spans and one report with both parents', containers.length === 2 && containers[0].command.xml.start !== containers[1].command.xml.start &&
-        twice.findings.length === 6 && ((_r = twice.findings[5].parents) === null || _r === void 0 ? void 0 : _r.length) === 2, twice);
+        twice.findings.length === 6 && ((_w = twice.findings[5].parents) === null || _w === void 0 ? void 0 : _w.length) === 2, twice);
     var removed = school([xml], false);
     record('removing the definition removes invoice, dataset and owning report paths', removed.findings.length === 1 && removed.findings[0].name === 'dbo.SetFee' && removed.gaps.length === 3, removed);
     var unconfirmed = school([xml], true, 'unconfirmed');
@@ -267,7 +308,7 @@ function runImpactFixtures(record) {
     record('explicit confirmation is mandatory', !!unconfirmedName.blocked && !unconfirmedName.findings.length);
     var escaped = check(['SELECT [New]]Fee] FROM dbo.Student'], false, ddl, 'Fee', '', rename('[New]]Fee]'));
     record('escaped delimiters are one identifier', changes(escaped) === 'Newly bound' &&
-        ((_s = escaped.rename) === null || _s === void 0 ? void 0 : _s.after) === 'dbo.Student.New]Fee' && impactNewName('[Order]', 'tsql') === 'Order', escaped);
+        ((_x = escaped.rename) === null || _x === void 0 ? void 0 : _x.after) === 'dbo.Student.New]Fee' && impactNewName('[Order]', 'tsql') === 'Order', escaped);
     var sameName = 'SELECT Tuition FROM dbo.Student s JOIN dbo.Charges c ON s.Id=c.Id';
     var extra = ddl + 'CREATE TABLE dbo.Charges (Id INT, Tuition INT);';
     var ambiguousRename = check([sameName], false, extra, 'Fee', '', rename('Tuition'));
@@ -278,14 +319,14 @@ function runImpactFixtures(record) {
     record('loss, new binding, shape, positional retention and opaque SQL stay separate', changes(mixedRename) === 'Lost,Newly bound|Shape risk|Retained' && mixedRename.gaps.length === 1, mixedRename);
     var revised = check([view.replace('s.Fee AS', 's.Tuition AS'), invoice], false, ddl, 'Fee', '', rename('Tuition'));
     var unchanged = check([view, invoice], false, ddl, 'Fee', '', rename('Tuition'));
-    record('a separately supplied view can keep Amount valid for its reader', ((_t = revised.findings[0]) === null || _t === void 0 ? void 0 : _t.references[0].change.verdict) === 'Newly bound' && ((_u = revised.findings[1]) === null || _u === void 0 ? void 0 : _u.effect) === 'retained' &&
-        ((_v = unchanged.findings[0]) === null || _v === void 0 ? void 0 : _v.references[0].change.verdict) === 'Lost' && ((_w = unchanged.findings[1]) === null || _w === void 0 ? void 0 : _w.effect) === 'exposure', revised);
+    record('a separately supplied view can keep Amount valid for its reader', ((_y = revised.findings[0]) === null || _y === void 0 ? void 0 : _y.references[0].change.verdict) === 'Newly bound' && ((_z = revised.findings[1]) === null || _z === void 0 ? void 0 : _z.effect) === 'retained' &&
+        ((_0 = unchanged.findings[0]) === null || _0 === void 0 ? void 0 : _0.references[0].change.verdict) === 'Lost' && ((_1 = unchanged.findings[1]) === null || _1 === void 0 ? void 0 : _1.effect) === 'exposure', revised);
     var tableAlias = 'SELECT s.Fee FROM dbo.Student AS s';
     var tableRename = check([tableAlias, tableAlias.replace('dbo.Student', 'dbo.Learner'), other], false, ddl, null, '', rename('Learner'));
     record('renaming a table rebinds both names without rewriting the explicit alias', changes(tableRename) === 'Lost,Lost|Newly bound,Newly bound' && tableRename.findings[0].references[0].start === tableAlias.indexOf('Fee') &&
         tableRename.findings[1].references[0].change.after === 'dbo.Learner.Fee', tableRename);
     var viaAlias = check([synonym], false, ddl, null, meta, rename('Learner'));
-    record('an unchanged synonym retains its provenance and still targets the old name', changes(viaAlias) === 'Lost,Lost' && ((_x = viaAlias.findings[0].references[0].evidence) === null || _x === void 0 ? void 0 : _x.includes('Pupil')) === true, viaAlias);
+    record('an unchanged synonym retains its provenance and still targets the old name', changes(viaAlias) === 'Lost,Lost' && ((_2 = viaAlias.findings[0].references[0].evidence) === null || _2 === void 0 ? void 0 : _2.includes('Pupil')) === true, viaAlias);
     record('table proposals cannot replace another table, attached view or synonym', !!check([query], false, extra, null, '', rename('Charges')).blocked &&
         !!check([view], false, ddl, null, '', rename('vFees')).blocked && !!check([query], false, ddl, null, meta, rename('Pupil')).blocked);
     var pair = parseSchema(ddl).entities;
@@ -338,7 +379,7 @@ function runImpactFixtures(record) {
     var context = { operation: 'drop', dialect: 'tsql', table: 'dbo.Student', column: 'Fee', catalogue: true };
     var index = impactIndex(full);
     var keyExport = buildImpactAssessment(pairs, impactIndex(pairs), context);
-    record('export keeps ordered foreign key endpoints in both formats', ((_y = keyExport.findings[1].keyPairs) === null || _y === void 0 ? void 0 : _y[0].referenced) === 'dbo.Student.Fee' &&
+    record('export keeps ordered foreign key endpoints in both formats', ((_3 = keyExport.findings[1].keyPairs) === null || _3 === void 0 ? void 0 : _3[0].referenced) === 'dbo.Student.Fee' &&
         impactMarkdown(keyExport).includes('→ `dbo.Student.Id`'));
     var assessment = buildImpactAssessment(full, index, context);
     var jsonText = JSON.stringify(assessment);

@@ -1238,7 +1238,7 @@
       get('impact-clear').click();
       record('verified reduction enables a declaration-only check',impactDialog.open&&!check.disabled&&
         get('impact-dialect').disabled&&get('impact-status').textContent.includes('declaration alone'));
-      const limits=d.querySelectorAll<HTMLButtonElement>('.impact-length button');
+      const limits=d.querySelectorAll<HTMLButtonElement>('.impact-change button');
       for(const [i,token] of ['100','50'].entries()){
         limits[i].click();
         record('length evidence opens the correct snapshot '+token,d.querySelector('#impact-evidence mark').textContent===token&&
@@ -1291,6 +1291,53 @@
       record('mixed length and nullability edits stay out of scope',get('compare-impact').disabled&&
         get('compare-impact-note').textContent.includes('other edits'));
       get('compare-return').click();
+      const requiredDDL=emailDDL.replace('100) NULL','100) NOT NULL');
+      reviseDraft(requiredDDL);
+      await compareDraft();
+      compareRows.querySelector('button').click();
+      get('compare-impact').click();
+      const nullNote=get('impact-selected');
+      record('required column check locks the declaration and shows data uncertainty',impactDialog.open&&!check.disabled&&
+        nullNote.textContent.includes('NULL → NOT NULL')&&nullNote.textContent.includes('not inspected')&&
+        get('impact-modes').hidden&&get('impact-dialect').disabled);
+      nullNote.querySelectorAll('button')[1].click();
+      record('nullability evidence opens the original After clause',d.querySelector('#impact-evidence mark').textContent==='NOT NULL'&&
+        d.querySelector('#impact-evidence pre').textContent===requiredDDL);
+      get('impact-return').click();
+      pasteConsumer('INSERT INTO dbo.Student (StudentId) VALUES(1);UPDATE dbo.Student SET Email=NULL;'+
+        'INSERT INTO dbo.Student (Email, StudentId) VALUES(@incoming,2);');
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('tightening distinguishes omission, explicit NULL and unknown parameters',findings.querySelectorAll('article').length===3&&
+        findings.textContent.includes('No default is declared')&&findings.textContent.includes('Explicit NULL conflicts')&&
+        findings.textContent.includes('value is unknown'),findings.textContent);
+      const nullButton=Array.from(d.querySelectorAll<HTMLButtonElement>('#impact-results button')).find(b=>b.textContent.startsWith('Explicit NULL'));
+      nullButton.click();
+      record('write evidence selects the value separately from the column name',d.querySelector('#impact-evidence mark').textContent==='NULL');
+      get('impact-return').click();
+      get('impact-back').click();
+      record('comparison retains the completed nullability assessment',get('compare-attached').textContent.includes('NULL → NOT NULL')&&
+        get('compare-attached').textContent.includes('3 direct'));
+      get('compare-close').click();
+      editor.value=requiredDDL;
+      get('btn-erd-draw').click();
+      compareButton.click();
+      reviseDraft(emailDDL);
+      await compareDraft();
+      compareRows.querySelector('button').click();
+      get('compare-impact').click();
+      pasteConsumer('SELECT COUNT(*) FROM dbo.Student;SELECT COUNT(s.Email) FROM dbo.Student s;'+
+        'SELECT s.StudentId FROM dbo.Student s LEFT JOIN dbo.Student c ON s.StudentId=c.StudentId WHERE c.Email IS NULL;');
+      check.click();
+      await until(function(){return !check.disabled;},POLL_TIMEOUT_MS);
+      record('relaxation separates null-sensitive COUNT from COUNT(*) and outer join NULLs',
+        nullNote.textContent.includes('NOT NULL → NULL')&&findings.querySelectorAll('article').length===2&&
+        findings.textContent.includes('COUNT(column) ignores')&&findings.textContent.includes('outer join can supply NULL'),findings.textContent);
+      get('impact-clear').click();
+      check.click();
+      get('impact-cancel').click();
+      get('impact-back').click();
+      record('cancelled nullability review leaves no attached result',!get('compare-attached').textContent);
       get('compare-close').click();
 
       editor.value='CREATE TABLE dbo.Parent (Id INT PRIMARY KEY);'+

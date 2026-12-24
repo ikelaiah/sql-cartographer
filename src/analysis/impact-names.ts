@@ -3,6 +3,7 @@
 type ImpactDialect = 'tsql' | 'postgres' | 'db2' | 'sqlite';
 interface ImpactOptions {
   dialect?: ImpactDialect;
+  nullability?:boolean;
   rename?: {name: string; confirmed: boolean};
 }
 

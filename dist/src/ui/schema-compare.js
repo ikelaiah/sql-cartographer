@@ -31,8 +31,9 @@ function createSchemaComparison(impact) {
             get('impact-note').textContent = proposal;
             return;
         }
-        get('impact-note').textContent = (proposal.reduction ? 'Check the smaller byte limit and any supplied consumers. ' :
-            'Selected change only · Check unchanged consumers against Before. ') +
+        get('impact-note').textContent = (proposal.nullability ? 'Review writes, comparisons and outputs for this nullability change. ' :
+            proposal.reduction ? 'Check the smaller byte limit and any supplied consumers. ' :
+                'Selected change only · Check unchanged consumers against Before. ') +
             (proposal.excluded.length ? proposal.excluded.length + ' other differences excluded.' : '');
         investigate.onclick = function () {
             if (!dialog.open || proposal.revision !== revision || evidence.hidden)
@@ -48,8 +49,10 @@ function createSchemaComparison(impact) {
                 attached = summary;
                 if (summary) {
                     var c = summary.counts;
+                    const change = summary.nullability || summary.narrowing;
                     get('attached').textContent = 'Selected change only · ' + summary.changeId + ' · ' +
-                        (summary.narrowing ? 'Length reduced · Consumer coverage ' + summary.narrowing.consumerCoverage + ' · ' : '') + c.direct + ' direct · ' +
+                        (change ? (change.attribute === 'Length' ? 'Length reduced' : change.before.value + ' → ' + change.after.value) +
+                            ' · Consumer coverage ' + change.consumerCoverage + ' · ' : '') + c.direct + ' direct · ' +
                         c.downstream + ' downstream · ' + c.constraints + ' constraints · ' + c.unknown + ' unknown';
                 }
                 dialog.showModal();

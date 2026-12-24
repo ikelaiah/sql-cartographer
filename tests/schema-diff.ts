@@ -17,6 +17,27 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
     const item=items.find(i=>i.column?.before?.name.toUpperCase()==='EMAIL');
     return item?comparisonProposal(parseSchema(a),review,items,item,9):'No matching difference';
   }
+  const required=email.replace('100) NULL','100) NOT NULL');
+  const tighten=lengthCheck(email,required),relax=lengthCheck(required,email);
+  record('explicit T-SQL nullability changes keep both declaration tokens and direction',
+    typeof tighten!=='string'&&typeof relax!=='string'&&tighten.operation==='nullability'&&!tighten.excluded.length&&
+    !!tighten.nullability&&tighten.nullability.defaultKind==='absent'&&relax.nullability?.after.value==='NULL'&&
+    email.slice(tighten.nullability.before.span.start,tighten.nullability.before.span.end)==='NULL'&&
+    required.slice(tighten.nullability.after.span.start,tighten.nullability.after.span.end)==='NOT NULL',tighten);
+  const defaultReview=(value:string)=>lengthCheck(email.replace(' NULL);',' NULL DEFAULT '+value+');'),
+    required.replace(' NULL);',' NULL DEFAULT '+value+');'));
+  const literal=defaultReview("'NULL'"),explicitNull=defaultReview('NULL');
+  record('redacted defaults distinguish a NULL from a string literal',
+    typeof literal!=='string'&&literal.nullability?.defaultKind==='non-null literal'&&
+    typeof explicitNull!=='string'&&explicitNull.nullability?.defaultKind==='NULL'&&
+    typeof defaultReview('CURRENT_TIMESTAMP')==='string');
+  record('omission, mixed edits, key columns, identity and other dialects cannot start a nullability check',
+    typeof lengthCheck(email.replace(' NULL);',');'),required)==='string'&&
+    typeof lengthCheck(email,required.replace('100','80'))==='string'&&
+    [' UNIQUE',', UNIQUE (Email)',', PRIMARY KEY (Email)',' REFERENCES dbo.Other(Email)'].every(clause=>
+      typeof lengthCheck(email.replace(');',clause+');'),required.replace(');',clause+');'))==='string')&&
+    typeof lengthCheck(email.replace('VARCHAR(100)','INT IDENTITY'),required.replace('VARCHAR(100)','INT IDENTITY'))==='string'&&
+    (['postgres','db2','sqlite'] as ImpactDialect[]).every(profile=>typeof lengthCheck(email,required,profile)==='string'));
   const small=email.replace('100','50'),reduced=lengthCheck(email,small);
   record('verified T-SQL narrowing keeps separate byte limits and original token ranges',
     typeof reduced!=='string'&&reduced.operation==='narrow'&&!!reduced.reduction&&!reduced.excluded.length&&
@@ -55,6 +76,20 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
   const impact={revision:9,operation:selected.operation,impactRevision:1,changeId:selected.changeId,
     counts:impactIndex(empty).counts,narrowing};
   const decisions={confirmed:[],rejected:[]};
+  const withSecret=email.replace(' NULL);'," NULL DEFAULT 'private-value');");
+  const withSecretAfter=withSecret.replace(' NULL DEFAULT',' NOT NULL DEFAULT');
+  const safeProposal=lengthCheck(withSecret,withSecretAfter);
+  if(typeof safeProposal==='string') throw new Error(safeProposal);
+  const nullability=nullabilityAssessment(safeProposal,empty);
+  const nullSummary=comparisonAssessment(compare(withSecret,withSecretAfter),decisions,9,{revision:9,
+    operation:'nullability',impactRevision:3,changeId:safeProposal.changeId,counts:impactIndex(empty).counts,nullability});
+  const nullExport=buildImpactAssessment(empty,impactIndex(empty),{operation:'nullability',dialect:'tsql',
+    table:'dbo.Student',column:'Email',catalogue:false,nullability});
+  record('both nullability exports identify the checked change, withhold defaults and keep missing coverage explicit',
+    nullSummary.version===2&&nullSummary.impact?.excludedFacets.length===0&&nullExport.completion==='incomplete'&&
+    nullExport.nullability?.defaultKind==='non-null literal'&&nullExport.version===2&&
+    [JSON.stringify(nullSummary),comparisonMarkdown(nullSummary),JSON.stringify(nullExport),impactMarkdown(nullExport)]
+      .every(t=>t.includes('unsupplied')&&t.includes('NOT NULL')&&!t.includes('private-value')&&!t.includes('CREATE TABLE')));
   const attached=comparisonAssessment(emailReview,decisions,9,impact);
   const standalone=buildImpactAssessment(empty,impactIndex(empty),{operation:'narrow',dialect:'tsql',
     table:'dbo.Student',column:'Email',catalogue:false,narrowing});
