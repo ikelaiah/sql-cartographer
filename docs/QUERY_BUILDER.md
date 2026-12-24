@@ -146,12 +146,15 @@ The builder remains available for those plans.
 The check assumes the declared constraints hold. It does not inspect data or
 execute SQL. See [the accuracy limits](ACCURACY.md#join-detective).
 
-For an existing T-SQL query, choose **Review pasted SQL** in the builder
+For an existing query, choose **Review pasted SQL** in the builder
 toolbar. The [school walkthrough](USER_GUIDE.md#review-a-pasted-join)
 shows how to check one written join. Use **Check query** or Ctrl+Enter
 (Cmd+Enter on macOS), then choose the expected rows per parent key.
-The T-SQL review is independent of the builder's output dialect.
-Only generated plans offer **Show example**.
+Choose the dialect of the query and its DDL in the review dialog. This
+choice is independent of the builder's output dialect. Switching profiles
+clears the expectation, results and evidence while keeping the SQL.
+**Show example** is available for eligible unfiltered joins. See the
+[profile and example limits](ACCURACY.md#pasted-join-qualification).
 
 For a single child filter, inspect **SQL · ON filter** or **SQL · WHERE
 filter** and **DDL · Filter column**. ON determines which children match.

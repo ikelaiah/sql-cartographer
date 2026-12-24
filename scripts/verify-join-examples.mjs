@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createContext, runInContext } from "node:vm";
+import { qualifyJoins } from "./join-qualification.mjs";
 
 const engine = createContext({});
 for (const name of ["tokenizer", "schema", "query", "query-store", "token-utils", "analysis/join-review", "analysis/join-example",
@@ -255,3 +256,49 @@ try {
 } finally {
   school.close();
 }
+qualifyJoins(engine);
+
+// Only these fixed queries reach SQLite. Preserve the exact written
+// projection, including a child column before the parent key.
+let pastedBags = 0;
+for (const profile of ["tsql","postgres","db2","sqlite"]) {
+  for (const first of ["INNER","LEFT"]) for (const second of ["","INNER","LEFT"]) {
+    const reference = profile === "sqlite" ? "P" : "main.P";
+    const ddl = "CREATE TABLE main.P(Id INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);" +
+      `CREATE TABLE main.C(Cid INT NOT NULL PRIMARY KEY, Pid INT NOT NULL REFERENCES ${reference}(Id));` +
+      (second ? `CREATE TABLE main.D(Did INT NOT NULL PRIMARY KEY, Pid INT NOT NULL REFERENCES ${reference}(Id));` : "");
+    const sql = "SELECT c.Cid, p.Id, p.Fee" + (second ? ", d.Did" : "") +
+      ` FROM main.P p ${first} JOIN main.C c ON p.Id=c.Pid` +
+      (second ? ` ${second} JOIN main.D d ON d.Pid=p.Id` : "");
+    for (const intent of ["exactly","at-most"]) {
+      const review = engine.reviewPastedJoin(engine.parseSchema(ddl),sql,intent,profile);
+      assert.ok(review.example,profile+" "+sql+" "+review.message);
+      const search = engine.searchBoundExamples(review.example,intent);
+      let step = search.next();
+      while (!step.done) step = search.next();
+      assert.equal(step.value.status,"found");
+      for (const fixture of new Set([step.value.fixture,step.value.compact])) {
+        const db = new DatabaseSync(":memory:");
+        try {
+          db.exec("PRAGMA foreign_keys=ON");
+          db.exec(ddl.replaceAll("REFERENCES main.", "REFERENCES "));
+          fixture.inputs.forEach((rows,i) => {
+            const insert = db.prepare("INSERT INTO "+["P","C","D"][i]+" VALUES (?,?)");
+            for (const row of rows) insert.run(...row);
+          });
+          const actual = db.prepare(sql).all().map(row => second ?
+            [row.Cid,row.Id,row.Fee,row.Did] : [row.Cid,row.Id,row.Fee]);
+          const bag = rows => Array.from(rows,row => JSON.stringify(row)).sort();
+          assert.deepEqual(bag(actual),bag(fixture.output),sql);
+          const counts = Array.from(fixture.inputs[0],p => actual.filter(row => row[1] === p[0]).length);
+          assert.deepEqual(counts,Array.from(fixture.counts),sql);
+          assert.ok(counts.some(n => intent === "exactly" ? n !== 1 : n > 1));
+          pastedBags++;
+        } finally {
+          db.close();
+        }
+      }
+    }
+  }
+}
+console.log(`SQLite verified ${pastedBags} pasted example result bags.`);

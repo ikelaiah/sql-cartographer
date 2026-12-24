@@ -280,8 +280,8 @@ The simulator compares rows with duplicates retained, ignoring order.
 It checks generated key values and references before evaluating joins.
 The smaller case minimises total input rows for the chosen failure within
 the search bounds. Exhaustion and cancellation prove nothing about the
-query. The dialect label identifies the builder setting. Only the shared
-model is simulated, with no connection to a database.
+query. The dialect label identifies the selected builder or pasted-query
+profile. The simulation runs without a connection to a database.
 
 An omitted target column list can use the referenced primary key. An
 unreadable or incomplete pairing between declared tables is diagnosed and
@@ -289,14 +289,14 @@ excluded from automatic join planning. Explicit CROSS JOIN remains opt-in.
 
 ### Pasted join review
 
-The pasted review accepts one T-SQL SELECT with explicit alias-qualified
+The pasted review accepts one SELECT with explicit alias-qualified
 columns and a fully projected parent primary key. Use different schema-qualified
 tables with distinct aliases and one or two direct JOIN, INNER JOIN, LEFT JOIN
 or LEFT OUTER JOIN clauses. Every equality must match a pair of columns in
 one declared foreign key to that parent key. All join columns must explicitly declare
 INT or INTEGER and NOT NULL. Supply schema-qualified CREATE TABLE statements
-separated by semicolons or standalone GO. Use exact identifier spelling,
-ordinary names or simple bracketed components.
+separated by semicolons. Use the same [identifier profile](#pasted-join-qualification)
+for the declarations and the query.
 
 For a composite key, use a single unfiltered, ungrouped join. Pair order
 and operand direction can change. Mixed foreign keys, missing components,
@@ -315,8 +315,9 @@ condition is true, including any real matches that pass IS NULL.
 An impossible test on real children leaves at most one padded row per
 parent for LEFT and no rows for INNER. A condition fixing a single value
 can complete a declared unique key together with the join equality.
-This uses T-SQL uniqueness for NULL combinations. SQLite fixture checks
-cover shared join semantics, not that dialect-specific uniqueness rule.
+Only the T-SQL profile uses uniqueness to cap identical NULL combinations.
+SQLite does not apply the 32-bit INT boundary proofs or infer NOT NULL
+from a primary key alone. The checks assume integer data in integer columns.
 
 Grouped review requires the selected single-column parent primary key as the
 only GROUP BY column and the only unaggregated projection. For one child,
@@ -351,6 +352,64 @@ other expressions, nonaggregate aliases, sorting, other grouping forms,
 HAVING, global aggregates, windows, DISTINCT, limits, subqueries
 and additional statements prevent a result. The review checks the supported
 structure against supplied declarations without running the SQL.
+
+### Pasted join qualification
+
+The profile applies to both sources. T-SQL is the default. Ambiguous names,
+case collisions and delimiters outside the listed subset stop binding.
+Use semicolons across profiles. Standalone GO is specific to T-SQL.
+
+| Rule | T-SQL | PostgreSQL | DB2 | SQLite |
+|---|---|---|---|---|
+| Bare names | Exact spelling | Lowercase | Uppercase | Case insensitive, ASCII |
+| Delimited names | Brackets, exact | Double quotes, exact | Double quotes, exact | Double quotes, ASCII fold |
+| FK target | Qualified | Qualified | Qualified | Unqualified in main |
+| Direct inclusion and repetition | Enabled | Enabled | Enabled | Enabled |
+| Child filter and NULL tests | Enabled | Enabled | Enabled | Enabled |
+| Parent grouping and COUNT | Enabled | Enabled | Enabled | Enabled |
+| Composite pairs | Enabled | Enabled | Enabled | Enabled |
+| Independent siblings | Enabled | Enabled | Enabled | Enabled |
+| SUM contributions | Enabled | Enabled | Enabled | Enabled |
+| Examples for plain direct and sibling joins | Enabled | Enabled | Enabled | Enabled |
+| Filtered, grouped or composite examples | Unsupported | Unsupported | Unsupported | Unsupported |
+| Native engine verification | Unverified | Unverified | Unverified | Fixed cases only |
+
+SQLite requires every table in the snapshot and query to be explicitly in
+`main`. The review resolves an unqualified REFERENCES target within that
+namespace. This rule applies only to pasted review. Schema Comparison and
+the diagram retain their existing resolution rules.
+
+Examples require the simple declarations described above and at most
+24 projected columns. The simulator preserves written projection order,
+duplicates, join type and the bound key pairs. It never removes a filter
+or grouping clause. Other profile results are static checks under the
+listed assumptions. SQLite comparisons cover shared semantics only.
+
+The [rail holdout](../scripts/join-qualification.mjs) has 21 supported
+statements and seven deliberate refusals per profile. These hand-labelled
+cases use a separate schema family from the school walkthrough. The same
+cases are replayed across profiles. Each row below reports **per-profile**
+results, identical across all four. A positive means the corresponding
+warning is expected with exactly one row per parent and one contribution
+per source key for SUM.
+
+| Warning | N | TP | TN | FP | FN | Abstentions | Coverage | Precision | Recall |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Missing parent | 21 | 10 | 11 | 0 | 0 | 0 | 100% | 100% | 100% |
+| Repeated parent | 21 | 8 | 13 | 0 | 0 | 0 | 100% | 100% | 100% |
+| Repeated amount | 4 | 2 | 2 | 0 | 0 | 0 | 100% | 100% | 100% |
+
+Coverage is classified cases divided by supported cases. Recall includes
+abstentions on positives as misses. All seven unsupported cases per profile
+stopped without findings. The small corpus measures these warning decisions
+only. It cannot estimate general SQL accuracy. Separate SQLite checks compare
+96 synthetic result bags, including compact examples and per-key frequencies.
+See [timing and limitations](BENCHMARKS.md#pasted-join-review).
+
+Open v4 decisions include broader native dialect validation, faithful
+filtered and aggregate simulation, and whether large explicit checks need
+background processing. Cross joins and general join trees remain outside
+this review.
 
 ## Fixture evidence
 

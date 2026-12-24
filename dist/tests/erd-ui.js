@@ -1163,6 +1163,34 @@
             intentSQL.dispatchEvent(new Event('change'));
             record('pasted INNER shows two risks without builder examples', resultSQL.querySelectorAll('.risk').length === 2 &&
                 !resultSQL.querySelector('[data-action="example"]'), resultSQL.textContent);
+            const pastedExample = resultSQL.querySelector('[data-action="pasted-example"]');
+            pastedExample.click();
+            record('pasted example traces a missing and repeated key', example.open && example.textContent.includes('Same row count') &&
+                example.textContent.includes('pasted query') && example.querySelectorAll('.example-evidence button').length === 2);
+            example.querySelector('.example-evidence button').click();
+            record('example returns to exact written predicate', !example.open &&
+                get('join-evidence').querySelector('mark').textContent === 'ON g.StudentId = s.StudentId');
+            escapeJoin();
+            record('Escape returns to the pasted example action', d.activeElement === pastedExample);
+            pastedExample.click();
+            pasteJoin(pastedSQL.replace(';', ' WHERE g.ActiveFlag = 1;'));
+            pastedExample.click();
+            checkSQL.click();
+            record('a filter expires open and detached examples without dropping the filter', !example.open &&
+                !resultSQL.querySelector('[data-action="pasted-example"]') && resultSQL.textContent.includes('WHERE'));
+            pasteJoin(pastedSQL);
+            checkSQL.click();
+            const dialectSQL = get('join-profile');
+            for (const profile of ['postgres', 'db2', 'sqlite', 'tsql']) {
+                dialectSQL.value = profile;
+                dialectSQL.dispatchEvent(new Event('change'));
+                record('changing profile clears the result and intent ' + profile, !resultSQL.textContent && !intentSQL.value);
+                checkSQL.click();
+                record('profile checks the written DDL ' + profile, profile === 'sqlite' ? get('join-choice').hidden :
+                    !get('join-choice').hidden && !!get('join-key').textContent, resultSQL.textContent);
+            }
+            intentSQL.value = 'exactly';
+            intentSQL.dispatchEvent(new Event('change'));
             const onLink = resultSQL.querySelector('[data-evidence="2"]');
             onLink.click();
             record('pasted SQL evidence selects the written equality', get('join-evidence').querySelector('mark').textContent ===
@@ -1300,6 +1328,9 @@
             record('reopening keeps only the draft', draftSQL.value === pastedSQL && !resultSQL.textContent && !intentSQL.value);
             checkSQL.click();
             const expired = resultSQL.querySelector('button');
+            editor.value = schoolDDL.padEnd(100000, ' ');
+            editor.dispatchEvent(new Event('input'));
+            record('pasted DDL pauses at the exact threshold', checkSQL.disabled && get('join-status').textContent.includes('Refresh'));
             editor.value += ' '.repeat(100001);
             editor.dispatchEvent(new Event('input'));
             expired.click();

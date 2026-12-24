@@ -34,7 +34,7 @@ function comparisonName(token: Token|undefined,dialect: ImpactDialect): string |
 
 /* Only an isolated, balanced CREATE TABLE can be quarantined locally.
    Reject unknown batches, trailing operations and malformed boundaries. */
-function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonSnapshot> {
+function* comparisonSnapshot(input: ComparisonInput,sqliteMain=false): Generator<void,ComparisonSnapshot> {
   var dialect=input.dialect||'tsql';
   var result: ComparisonSnapshot={...input,dialect:dialect,tables:new Map(),completeSchemas:new Set()};
   function block(reason: string): ComparisonSnapshot {
@@ -122,13 +122,13 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
       if(end===i||end===tokens.length) return block('Incomplete column list. Check commas and parentheses.');
       var keyword=first.u==='CONSTRAINT'?tokens[i+2]?.u:first.u;
       if(/^(PRIMARY|FOREIGN|UNIQUE)$/.test(keyword)){
-        table.keys.push(readConstraint(tokens.slice(i,end),dialect));
+        table.keys.push(readConstraint(tokens.slice(i,end),dialect,undefined,sqliteMain));
       }else if(!column||end===i+1){
         table.issue='Unsupported column list or table constraint.';
       } else if(table.columns.has(column.toUpperCase())){
         table.issue='Duplicate or case-conflicting column declarations.';
       } else {
-        var declaration=readColumnKeys(table,tokens.slice(i,end),column,dialect);
+        var declaration=readColumnKeys(table,tokens.slice(i,end),column,dialect,sqliteMain);
         table.columns.set(column.toUpperCase(),declaration);
       }
       i=end+1;

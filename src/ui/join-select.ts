@@ -9,12 +9,17 @@ function createPastedJoinView(current:()=>SchemaResult|null,
   const highlight=sqlHighlight(input);
   const check=get('check') as HTMLButtonElement;
   const choice=get('expectation') as HTMLSelectElement;
+  const profile=get('profile') as HTMLSelectElement;
+  const example=get('example') as HTMLDialogElement;
   const once=get('once') as HTMLInputElement;
   const result=get('result'),evidence=get('evidence'),excerpt=evidence.querySelector('pre')!;
   let trigger:HTMLElement|undefined;
   let lastKey='',revision=0,ddlRevision=0;
   let pending=false,composing=false;
 
+  function closeExample():void {
+    if(example.open&&example.dataset.pasted==='true') example.close();
+  }
   function hideEvidence(restore=false):void {
     evidence.hidden=true;
     excerpt.replaceChildren();
@@ -24,6 +29,7 @@ function createPastedJoinView(current:()=>SchemaResult|null,
   }
   function reset():void {
     revision++;
+    closeExample();
     hideEvidence();
     result.replaceChildren();
     choice.onchange=null;
@@ -34,12 +40,14 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     get('choice').hidden=true;
     get('key').textContent='';
     const schema=current();
-    get('context').textContent='T-SQL · DDL revision '+ddlRevision;
+    get('context').textContent=profile.selectedOptions[0].textContent+' · DDL revision '+ddlRevision;
     const reason=pending||!schema?'Refresh the ERD before checking this query.':
       !schema.text.trim()?'Load CREATE TABLE declarations in the ERD first.':
       !input.value.trim()?'Paste a SELECT to check how many rows each parent key can return.':'';
     check.disabled=!!reason||composing;
-    get('status').textContent=reason||'Choose Check query to verify the written join and its declarations.';
+    get('status').textContent=reason||(profile.value==='sqlite'?
+      'Use main.Table for declarations and joins, and REFERENCES Table without main.':
+      'Choose Check query to verify the written join and its declarations.');
   }
   function clearIntent():void {
     lastKey='';
@@ -66,7 +74,8 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     const schema=current();
     if(!dialog.open||!schema||check.disabled||pending) return;
     const sql=input.value,ddl=schema.text,ticket=++revision;
-    const review=reviewPastedJoin(schema,sql,'');
+    const dialect=profile.value as QueryDialect;
+    const review=reviewPastedJoin(schema,sql,'',dialect);
     if(lastKey!==review.key) clearIntent();
     lastKey=review.key||'';
     get('key').textContent=lastKey;
@@ -78,16 +87,36 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     if(review.bounds?.counts||sum) context.push('Grouped by '+review.key);
     if(filter) context.push(filter.placement+' filter on '+review.bounds?.child+' · '+filter.condition);
     get('status').textContent=context.join(' · ');
-    const valid=()=>ticket===revision&&dialog.open&&current()===schema&&input.value===sql;
+    const valid=()=>ticket===revision&&dialog.open&&current()===schema&&input.value===sql&&dialect===profile.value;
     // A different expectation changes warnings only. Avoid parsing a large
     // DDL snapshot a second time when the user makes the first choice.
     function show():void {
       if(!valid()) return;
+      closeExample();
       hideEvidence();
       const expectation=choice.value as RowExpectation;
       get('contributor').hidden=!sum||!expectation;
       const findings=review.bounds?pastedJoinFindings(review.bounds,expectation,once.checked):[];
       result.replaceChildren(render({...review,expectation,findings},true));
+      const model=review.example;
+      if(model&&expectation){
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='btn primary';
+        button.dataset.action='pasted-example';
+        button.setAttribute('aria-haspopup','dialog');
+        button.textContent='Show example';
+        const currentReview=()=>valid()&&result.contains(button)&&choice.value===expectation;
+        button.onclick=function(){
+          if(!currentReview()||example.open) return;
+          hideEvidence();
+          const links=review.evidence.filter(item=>item.label.includes('ON equality')||item.label.includes('Foreign key'))
+            .map(item=>({label:item.source+' · '+item.label,
+              inspect:()=>inspect(button,item,item.source==='SQL'?sql:ddl)}));
+          showJoinExample(example,searchBoundExamples(model,expectation),expectation,dialect,{valid:currentReview,links});
+        };
+        result.insertBefore(button,result.querySelector('button'));
+      }
       for(const button of Array.from(result.querySelectorAll<HTMLButtonElement>('button[data-evidence]'))){
         const item=review.evidence[Number(button.getAttribute('data-evidence'))];
         button.onclick=function(){
@@ -118,6 +147,7 @@ function createPastedJoinView(current:()=>SchemaResult|null,
     input.focus({preventScroll:true});
   };
   input.oninput=function(){highlight();reset();};
+  profile.onchange=function(){clearIntent();reset();};
   input.addEventListener('compositionstart',function(){composing=true;reset();});
   input.addEventListener('compositionend',function(){composing=false;reset();});
   get('clear').onclick=function(){

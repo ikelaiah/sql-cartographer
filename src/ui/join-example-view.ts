@@ -1,16 +1,35 @@
 function showJoinExample(dialog: HTMLDialogElement, search: Generator<number,JoinExample>,
-                         expectation: RowExpectation, dialect: QueryDialect): void {
+                         expectation: RowExpectation, dialect: QueryDialect,
+                         pasted?:{valid:()=>boolean;links:{label:string;inspect:()=>void}[]}): void {
   var content=dialog.querySelector('#example-content') as HTMLElement;
   var progress=document.createElement('p');
   progress.setAttribute('role','status');
   content.replaceChildren(progress);
+  dialog.dataset.pasted=String(!!pasted);
   dialog.showModal();
   function advance(): void {
     // Closing or replacing the dialog abandons the current iterator.
-    if(!dialog.open||!content.contains(progress)) return;
+    if(!dialog.open||!content.contains(progress)||pasted&&!pasted.valid()) return;
     var step=search.next();
     if(step.done){
-      renderJoinExample(content,step.value,expectation,dialect);
+      renderJoinExample(content,step.value,expectation,dialect,!!pasted);
+      if(pasted){
+        const links=document.createElement('div');
+        links.className='example-evidence';
+        for(const item of pasted.links){
+          const button=document.createElement('button');
+          button.type='button';
+          button.className='btn';
+          button.textContent=item.label;
+          button.onclick=function(){
+            if(!dialog.open||!content.contains(button)||!pasted.valid()) return;
+            dialog.close();
+            item.inspect();
+          };
+          links.appendChild(button);
+        }
+        content.appendChild(links);
+      }
       return;
     }
     progress.textContent='Checked '+step.value+' synthetic patterns. Close to cancel.';
@@ -23,7 +42,7 @@ function showJoinExample(dialog: HTMLDialogElement, search: Generator<number,Joi
 /* Each rendered row carries the source parent ordinal. A missing parent
    is described beside the tables and never inserted into the result. */
 function renderJoinExample(content: HTMLElement, model: JoinExample,
-                         expectation: RowExpectation, dialect: QueryDialect): void {
+                         expectation: RowExpectation, dialect: QueryDialect, pasted=false): void {
   content.replaceChildren();
   function add<K extends keyof HTMLElementTagNameMap>(parent: Node, tag: K, text=''): HTMLElementTagNameMap[K] {
     var el=document.createElement(tag);
@@ -32,7 +51,7 @@ function renderJoinExample(content: HTMLElement, model: JoinExample,
     return el;
   }
   var profile={tsql:'T-SQL',db2:'DB2',postgres:'PostgreSQL',sqlite:'SQLite'}[dialect];
-  add(content,'p','Simulated on synthetic rows · '+profile+' builder · No SQL executed').className='example-label';
+  add(content,'p','Simulated on synthetic rows · '+profile+(pasted?' pasted query':' builder')+' · No SQL executed').className='example-label';
   if(!model.fixture){
     add(content,'p',model.message);
     return;

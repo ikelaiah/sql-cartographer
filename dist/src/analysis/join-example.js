@@ -190,6 +190,12 @@ function* searchJoinExamples(schema, plan, expectation, options, statements, bud
         }
         model.projection.push({ table: t, column: c, label: model.tables[t].entity.name + '.' + pick.column });
     }
+    return yield* searchBoundExamples(model, expectation, budget);
+}
+// Every caller has already bound the exact tables, keys, join types and
+// projected positions. Keep the search state private to this invocation.
+function* searchBoundExamples(source, expectation, budget = EXAMPLE_BUDGET) {
+    const model = Object.assign({}, source);
     var children = model.tables.slice(1);
     var unique = children.map(function (child) { return child.unique.includes(child.foreign); });
     var fanout = children.length === 2 && unique.every(function (u) { return !u; });

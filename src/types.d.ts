@@ -1137,6 +1137,7 @@ interface ErdLayoutParseResult {
    cannot reach are reported as problems with explicit resolutions: teach the
    join by hand, opt into a cartesian product, or leave the columns out. */
 type QueryDialect = 'tsql' | 'postgres' | 'db2' | 'sqlite';
+declare function schemaStatements(toks: TokenList): Token[][];
 type QueryJoinType = 'inner' | 'left' | 'cross';
 type QueryJoinKind = 'declared' | 'manual' | 'cross';
 type QueryPolicy = 'preserve' | 'strict';

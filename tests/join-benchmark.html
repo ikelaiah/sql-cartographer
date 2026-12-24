@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Pasted join benchmark</title>
+<h1>Pasted join benchmark</h1>
+<pre id="samples">Running…</pre>
+<iframe title="Join Detective" width="1280" height="540" src="../erd.html"></iframe>
+<script src="../dist/tests/impact-scale.js"></script>
+<script>
+const frame=document.querySelector('iframe'),output=document.querySelector('pre');
+const wait=()=>new Promise(resolve=>setTimeout(resolve,5));
+async function measure(size){
+  const w=frame.contentWindow,d=w.document,get=id=>d.getElementById('join-'+id);
+  // Keep the scale fixture's table count and remaining background links.
+  // Replace just the three declarations needed for independent branches.
+  const family=[
+    'CREATE TABLE dbo.Student(Id INT NOT NULL PRIMARY KEY, Fee INT UNIQUE);',
+    'CREATE TABLE dbo.T0(Id INT NOT NULL PRIMARY KEY, Pid INT NOT NULL REFERENCES dbo.Student(Id));',
+    'CREATE TABLE billing.T1(Id INT NOT NULL PRIMARY KEY, Pid INT NOT NULL REFERENCES dbo.Student(Id));'
+  ];
+  const ddl=size===3?family.join('\n'):impactWorkload(size).ddl.split('\n').map((line,i)=>
+    i===0?family[0]:i===2?family[1]:i===3?family[2]:line).join('\n');
+  const schema=w.parseSchema(ddl);
+  if(schema.entities.length!==size) throw Error('Unexpected table count');
+  const view=w.createPastedJoinView(()=>schema,w.qbViewReview);
+  const sql='SELECT s.Id, a.Id, b.Id FROM dbo.Student s LEFT JOIN dbo.T0 a ON a.Pid=s.Id LEFT JOIN billing.T1 b ON b.Pid=s.Id';
+  const dialog=get('dialog'),result=get('result'),samples=[];
+  let previous='';
+  for(let n=0;n<=20;n++){
+    d.getElementById('btn-review-sql').click();
+    get('sql').value=sql;
+    get('sql').dispatchEvent(new w.Event('input'));
+    const s={};
+    let start=performance.now();
+    get('check').click();
+    get('expectation').value='exactly';
+    get('expectation').dispatchEvent(new w.Event('change'));
+    result.offsetHeight;
+    s.result=performance.now()-start;
+    const button=result.querySelector('[data-action="pasted-example"]');
+    if(!button||result.querySelectorAll('*').length>30||n&&previous!==result.textContent) throw Error('Unexpected review '+result.textContent);
+    previous=result.textContent;
+    start=performance.now();
+    dialog.scrollTop=dialog.scrollHeight;
+    if(!dialog.scrollTop) throw Error('No scroll range');
+    s.scroll=performance.now()-start;
+    start=performance.now();
+    result.querySelector('[data-evidence="8"]').click();
+    if(!get('evidence').querySelector('mark')?.offsetWidth) throw Error('Missing evidence');
+    s.evidence=performance.now()-start;
+    get('return').click();
+    button.click();
+    if(!get('example').textContent.includes('Close to cancel')) throw Error('Expected yielding search');
+    start=performance.now();
+    view.invalidate();
+    if(get('example').open||result.textContent) throw Error('Stale review');
+    s.cancel=performance.now()-start;
+    get('close').click();
+    view.refresh();
+    samples.push(s);
+    await wait();
+    if(get('example').open||result.textContent) throw Error('Late result');
+  }
+  return {size,characters:ddl.length,samples};
+}
+frame.addEventListener('load',async()=>{
+  try{
+    const runs=[];
+    for(const size of [3,100,500,1000]) runs.push(await measure(size));
+    output.textContent=JSON.stringify(runs,null,2);
+    document.body.className='pass';
+  }catch(error){
+    output.textContent=error.stack;
+    document.body.className='fail';
+  }
+});
+</script>
+</html>

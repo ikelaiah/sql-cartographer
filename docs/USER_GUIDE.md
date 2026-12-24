@@ -277,7 +277,11 @@ CREATE TABLE dbo.Guardian (
 ```
 
 Open **Query builder → Review pasted SQL**. No column picks are needed.
-Paste this T-SQL query and choose **Check query**.
+Leave **Dialect** set to **T-SQL** for this example. PostgreSQL, DB2 and
+SQLite are also available. Match the profile to both the query and the
+table declarations. For SQLite use `main.Student` and `main.Guardian`
+in CREATE TABLE and FROM or JOIN, with `REFERENCES Student(StudentId)`.
+Paste this query and choose **Check query**.
 
 ```sql
 SELECT s.StudentId, s.Fee, g.GuardianId
@@ -291,6 +295,17 @@ disappear. A student with two guardians can appear twice. The row count
 could look right even if both happen. Open **SQL · ON equality** and
 **DDL · Foreign key** to inspect the matching columns. Press Escape to
 return to the evidence button.
+
+Choose **Show example**. The worked example has three input students and
+three joined rows. Only two student IDs remain. Select student 1 to trace
+two matching guardians, then student 2 to see the missing result. Switch
+to **Smallest case** to inspect a smaller instance. **SQL · ON equality**
+and **DDL · Foreign key** return to the original source. No SQL runs.
+
+Try adding ` WHERE g.ActiveFlag = 1 OR g.ActiveFlag = 0` before the
+semicolon. Editing clears the previous example immediately. **Check query**
+stops at OR. Remove the condition to continue. Even a supported single
+filter disables the simulation because it would change the input rows.
 
 Replace INNER with LEFT and check again. Every student is now included,
 but repetition remains possible. **At most one per key** allows missing

@@ -119,3 +119,35 @@ The editor safeguard uses a documented 100,000-character threshold. Below it,
 the existing 350 ms automatic refresh remains unchanged. At or above it,
 editing pauses automatic analysis and shows a notice; **Refresh** still runs
 the analysis explicitly and never discards the source.
+
+## Pasted join review
+
+Serve the repository and open [the benchmark](../tests/join-benchmark.html).
+It uses a parsed ERD as the editor does after Refresh. The three-table
+case is also embedded in the 100, 500 and 1,000 table impact workloads by
+replacing three declarations. Diagram parsing and drawing are excluded.
+The two-child check includes binding, choosing an expectation and forcing
+layout. Each size runs once, then 20 more times in the same page.
+
+Measurements on Windows with an Intel Core i7-11800H, 16 logical processors
+and 16 GiB RAM. Values are milliseconds. Each cell gives the first sample,
+warm median and warm 95th percentile, in that order.
+
+| Browser | Tables | Check | Scroll | Evidence | Cancel |
+|---|---:|---|---|---|---|
+| Chrome 159 | 3 | 21.9 / 3.45 / 5.3 | 0 / 0 / 0.1 | 3 / 0.6 / 0.8 | 2.2 / 1.6 / 1.8 |
+| Chrome 159 | 100 | 13.3 / 9.3 / 13.6 | 0 / 0 / 0.1 | 0.9 / 0.6 / 0.7 | 1.4 / 1.35 / 1.8 |
+| Chrome 159 | 500 | 67.7 / 50.65 / 64.4 | 0 / 0 / 0.1 | 0.5 / 0.6 / 0.8 | 1.7 / 1.65 / 2 |
+| Chrome 159 | 1,000 | 117.2 / 126.85 / 148.7 | 0.1 / 0 / 0.1 | 0.5 / 0.6 / 0.9 | 2 / 1.7 / 2.1 |
+| Firefox 157 | 3 | 10 / 4 / 6 | 0 / 0 / 0 | 1 / 1 / 2 | 2 / 2 / 2 |
+| Firefox 157 | 100 | 17 / 13 / 16 | 0 / 0 / 1 | 2 / 1 / 2 | 2 / 2 / 2 |
+| Firefox 157 | 500 | 73 / 65.5 / 72 | 1 / 0 / 0 | 1 / 1 / 2 | 2 / 2 / 2 |
+| Firefox 157 | 1,000 | 158 / 155.5 / 167 | 0 / 0 / 0 | 2 / 1 / 2 | 2 / 2 / 2 |
+
+Scroll measures setting and reading the dialog position. Evidence selects
+the second FK and forces layout. Zero means below timer resolution.
+Cancellation invalidates a yielded synthetic search and clears the view.
+The explicit schema check itself is synchronous and can briefly block the
+UI. The two largest fixtures exceed the automatic refresh threshold.
+Timing is advisory. The harness also checks result size, determinism,
+evidence visibility and rejection of stale results.

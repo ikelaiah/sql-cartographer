@@ -1,6 +1,6 @@
 "use strict";
 function runPastedJoinFixtures(record) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15;
     const ddl = 'CREATE TABLE dbo.Student (StudentId INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);' +
         'CREATE TABLE dbo.Guardian (GuardianId INT NOT NULL PRIMARY KEY, StudentId INT NOT NULL, ActiveFlag INT NOT NULL, ' +
         'FOREIGN KEY (StudentId) REFERENCES dbo.Student(StudentId));';
@@ -261,5 +261,49 @@ function runPastedJoinFixtures(record) {
     record('Filtered index keeps preservation but withholds repetition bound', ((_11 = filtered.findings[0]) === null || _11 === void 0 ? void 0 : _11.state) === 'proven' && ((_12 = filtered.findings[1]) === null || _12 === void 0 ? void 0 : _12.state) === 'unsupported', filtered);
     const superset = check(left, ddl.replace('FOREIGN KEY', 'UNIQUE (StudentId, ActiveFlag), FOREIGN KEY'));
     record('Unique superset cannot prove a single match', ((_13 = superset.findings[1]) === null || _13 === void 0 ? void 0 : _13.state) === 'possible', superset);
+    for (const dialect of ['tsql', 'postgres', 'db2', 'sqlite']) {
+        const sqlite = dialect === 'sqlite';
+        const text = sqlite ? ddl.replace(/dbo\./g, 'main.').replace('REFERENCES main.', 'REFERENCES ') : ddl;
+        const sql = sqlite ? base.replace(/dbo\./g, 'main.') : base;
+        const run = (statement, input = text) => reviewPastedJoin(parseSchema(input), statement, 'exactly', dialect);
+        const folded = run(sql.toUpperCase());
+        record(dialect + ' bare case rules', dialect === 'tsql' ? !!folded.message : folded.findings.length === 2, folded);
+        const quoted = dialect === 'tsql' ? '[Student]' : '"Student"';
+        const table = sqlite ? 'main.' : 'dbo.';
+        const delimited = sql.replace(table + 'Student', table + quoted);
+        const delimitedDDL = text.replace(/\bStudent\b/g, quoted);
+        const bound = run(delimited, delimitedDDL);
+        record(dialect + ' delimited table and exact offsets', bound.findings.length === 2 && bound.evidence.some(item => item.source === 'SQL' && delimited.slice(item.span.start, item.span.end) === 's.StudentId'), bound);
+        const mixed = run(delimited.replace(quoted, quoted.toUpperCase()), delimitedDDL);
+        record(dialect + ' quoted case rules', sqlite ? mixed.findings.length === 2 : !!mixed.message, mixed);
+        record(dialect + ' rejects the wrong delimiter', !!run(sql.replace('g.GuardianId', dialect === 'tsql' ? 'g."GuardianId"' : 'g.[GuardianId]')).message);
+        record(dialect + ' rejects case collisions', !!run(sql, text + 'CREATE TABLE ' + table + 'student (Id INT NOT NULL);').message);
+        const nulls = run(sql + ' WHERE g.ActiveFlag IS NULL', text.replace('ActiveFlag INT NOT NULL', 'ActiveFlag INT NULL, UNIQUE(StudentId, ActiveFlag)'));
+        record(dialect + ' NULL uniqueness boundary', ((_14 = nulls.findings[1]) === null || _14 === void 0 ? void 0 : _14.state) === (dialect === 'tsql' ? 'proven' : 'possible'), nulls);
+        if (sqlite) {
+            record('SQLite blocks attached namespaces and qualified FK targets', !!run(sql, text.replace('REFERENCES Student', 'REFERENCES main.Student')).message &&
+                !!run(sql.replace(/main\./g, 'other.'), text.replace(/main\./g, 'other.')).message);
+            record('SQLite does not infer NOT NULL from INT PRIMARY KEY', !!run(sql + ' WHERE g.GuardianId IS NULL', text.replace('GuardianId INT NOT NULL', 'GuardianId INT')).message);
+            record('SQLite compares beyond the signed 32-bit domain', ((_15 = run(sql + ' WHERE g.ActiveFlag>2147483647')
+                .findings[0]) === null || _15 === void 0 ? void 0 : _15.state) === 'possible');
+        }
+        const model = run(sql).example;
+        record(dialect + ' complete unfiltered example binding', !!model && model.projection.length === 3, model);
+        record(dialect + ' forbids lossy examples', !run(sql + ' WHERE g.ActiveFlag=1').example &&
+            !run(sql.replace('s.Fee, g.GuardianId', 'COUNT(*)') + ' GROUP BY s.StudentId').example);
+    }
+    const model = check(siblings, payments).example;
+    if (model) {
+        const search = searchBoundExamples(model, 'exactly');
+        const result = search.next();
+        record('Pasted sibling search yields for cancellation', !result.done && result.value === 64);
+        const halted = searchBoundExamples(model, 'exactly', 0).next();
+        record('Pasted search interruption is inconclusive', !!halted.done && halted.value.status === 'interrupted');
+    }
+    const bounded = check(left, ddl.replace('StudentId INT NOT NULL,', 'StudentId INT NOT NULL UNIQUE,')).example;
+    const ended = bounded && searchBoundExamples(bounded, 'at-most').next();
+    record('Exhaustion is distinct from a structural proof', !!(ended === null || ended === void 0 ? void 0 : ended.done) && ended.value.status === 'exhausted');
+    record('Unsupported declarations prevent examples', !check(base, ddl.replace('Fee INT NOT NULL', 'Fee INT NOT NULL DEFAULT 1')).example);
+    record('Composite and grouped SUM examples remain unavailable', !full.example && !paid.example);
 }
 //# sourceMappingURL=join-select.js.map
