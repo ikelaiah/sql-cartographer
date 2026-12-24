@@ -803,7 +803,7 @@ function createImpactView() {
                     add(panel, 'div', 'Default · ' + change.defaultKind);
                 const limits = add(panel, 'div', '');
                 limits.className = 'impact-actions';
-                const unit = length ? ' bytes' : '';
+                const unit = length ? ' ' + change.unit : '';
                 locationButton(limits, { id: IMPACT_DDL_ID, name: 'Before', text: schema.text }, length ? change.before : change.before.span, 'Before · ' + change.before.value + unit);
                 locationButton(limits, { id: IMPACT_DDL_ID, name: 'After', text: after }, length ? change.after : change.after.span, 'After · ' + change.after.value + unit);
             }

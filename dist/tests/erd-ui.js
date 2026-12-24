@@ -1169,6 +1169,38 @@
             record('mixed length and nullability edits stay out of scope', get('compare-impact').disabled &&
                 get('compare-impact-note').textContent.includes('other edits'));
             get('compare-return').click();
+            // Reuse the same declarations to catch stale unit labels and exports
+            // as the user switches the comparison profile.
+            for (const dialect of ['postgres', 'db2', 'sqlite', 'tsql']) {
+                const profile = get('compare-profile');
+                profile.value = dialect;
+                profile.dispatchEvent(new Event('change'));
+                record(dialect + ' invalidates the earlier assessment and evidence', !get('compare-attached').textContent && !compareRows.children.length && !get('compare-scope').checked);
+                reviseDraft(emailDDL.replace('100', '50'));
+                await compareDraft();
+                compareRows.querySelector('button').click();
+                const note = get('compare-impact-note').textContent;
+                if (dialect === 'db2' || dialect === 'sqlite') {
+                    record(dialect + ' keeps the textual diff and explains why width impact is unavailable', get('compare-impact').disabled && note.includes(dialect === 'db2' ? 'string units' : 'does not enforce') &&
+                        get('compare-new').textContent.includes('50'));
+                    get('compare-return').click();
+                    continue;
+                }
+                const unit = dialect === 'postgres' ? 'characters' : 'bytes';
+                get('compare-impact').click();
+                get('impact-clear').click();
+                const panel = get('impact-selected');
+                record(dialect + ' has matching profile, evidence units and declaration warning', get('impact-dialect').value === dialect && note.includes(unit) && panel.textContent.includes('51–100 ' + unit) &&
+                    panel.querySelector('button').textContent.includes('100 ' + unit) &&
+                    !panel.textContent.includes(dialect === 'postgres' ? 'bytes' : 'characters'));
+                pasteConsumer("UPDATE dbo.Student SET Email='abc' WHERE StudentId=7;");
+                check.click();
+                await until(function () { return !check.disabled; }, POLL_TIMEOUT_MS);
+                record(dialect + ' binds one writer after a profile change', findings.querySelectorAll('article').length === 1 &&
+                    findings.textContent.includes('Write target') && get('impact-json').onclick !== null, findings.textContent);
+                get('impact-back').click();
+                record(dialect + ' attaches only the current unit', get('compare-attached').textContent.includes('50 ' + unit));
+            }
             const requiredDDL = emailDDL.replace('100) NULL', '100) NOT NULL');
             reviseDraft(requiredDDL);
             await compareDraft();

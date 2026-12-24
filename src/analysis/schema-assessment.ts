@@ -9,7 +9,7 @@ interface ComparisonChange {
 interface LengthReduction {
   attribute:'Length';
   type:'VARCHAR';
-  unit:'bytes';
+  unit:'bytes'|'characters';
   before:SourceSpan & {value:number};
   after:SourceSpan & {value:number};
   warning:string;
@@ -90,15 +90,24 @@ function lengthReduction(group:TableComparison,column:ColumnDifference,dialect:I
     return 'Choose a verified VARCHAR length reduction with no rename or other edits to this column.';
   }
   if(dialect==='sqlite') return 'SQLite does not enforce a VARCHAR length from this declaration.';
-  if(dialect!=='tsql') return 'Length impact is available for T-SQL VARCHAR only.';
+  if(dialect==='db2') return 'Db2 string units are unresolved. Check the edition and string unit settings.';
+  if(dialect!=='tsql'&&dialect!=='postgres') return 'Unsupported length profile.';
+  if(a.facts.Generated||b.facts.Generated||a.facts.Identity||b.facts.Identity){
+    return 'Generated and identity columns need separate review.';
+  }
+  // Bounds and units belong to the selected SQL profile, independent of
+  // the JavaScript string offsets used to highlight the declarations.
+  const postgres=dialect==='postgres';
+  const maximum=postgres?10_485_760:8000;
+  const unit=postgres?'characters':'bytes';
   const old=a.facts.Length,next=b.facts.Length;
-  const valid=(fact:ColumnFact)=>/^[1-9]\d{0,3}$/.test(fact.value)&&Number(fact.value)<=8000;
-  if(!old||!next||!valid(old)||!valid(next)) return 'Both VARCHAR lengths must be explicit numbers from 1 to 8000.';
+  const valid=(fact:ColumnFact)=>/^[1-9]\d*$/.test(fact.value)&&Number(fact.value)<=maximum;
+  if(!old||!next||!valid(old)||!valid(next)) return 'Both VARCHAR lengths must be explicit numbers from 1 to '+maximum+'.';
   const before=Number(old.value),after=Number(next.value);
-  if(after>=before) return 'Only a decrease in the declared byte limit can start this check.';
+  if(after>=before) return 'Only a decrease in the declared '+(postgres?'character':'byte')+' limit can start this check.';
   const range=before===after+1?String(before):(after+1)+'–'+before;
-  return {attribute:'Length',type:'VARCHAR',unit:'bytes',before:{...old.span,value:before},after:{...next.span,value:after},
-    warning:'Values requiring '+range+' bytes could exceed the new limit. Check stored values and incoming writes. No rows were inspected.'};
+  return {attribute:'Length',type:'VARCHAR',unit,before:{...old.span,value:before},after:{...next.span,value:after},
+    warning:'Values requiring '+range+' '+unit+' could exceed the new limit. Check stored values and incoming writes. No rows were inspected.'};
 }
 
 function nullabilityChange(group:TableComparison,column:ColumnDifference,dialect:ImpactDialect):NullabilityChange|string {
@@ -216,7 +225,7 @@ function comparisonProposal(schema:SchemaResult,review:SchemaReview,items:Compar
   if(review.blocked||!items.includes(item)||schema.text!==review.before.text) return 'Refresh and compare the current Before declaration.';
   const modified=column&&item.verdict==='Modified';
   if(!old||group.issue||(!item.key&&!modified&&!rename&&item.verdict!=='Removed'&&item.verdict!=='Table removed')){
-    return 'Choose a verified removal, confirmed rename or supported T-SQL column change.';
+    return 'Choose a verified removal, confirmed rename or supported column change for this profile.';
   }
   var table=schema.entities.find(t=>t.kind==='table'&&!t.unresolved&&t.span.start===old.span.start);
   if(!table) return 'The Before table cannot be resolved in the diagram.';

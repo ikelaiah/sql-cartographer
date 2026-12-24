@@ -46,6 +46,22 @@ function impactWorkload(size: 100|500|1000){
       references:references,findings:findings}};
 }
 
+// Use the existing workload unchanged. The selected numeric change is
+// separate from the supplied consumer SQL and diagram layout.
+function numericWorkload(schema:SchemaResult,api={compareSchemaColumns,comparisonChanges,comparisonProposal}){
+  const before={text:schema.text,complete:true,keysComplete:true,dialect:'tsql' as const};
+  const after={...before,text:schema.text.replace('Fee INT UNIQUE','Fee SMALLINT UNIQUE')};
+  const work=api.compareSchemaColumns(before,after,true);
+  let step=work.next();
+  while(!step.done) step=work.next();
+  const review=step.value,items=api.comparisonChanges(review);
+  if(items.length!==1) throw new Error('Expected one numeric difference');
+  const proposal=api.comparisonProposal(schema,review,items,items[0],1);
+  if(typeof proposal==='string') throw new Error(proposal);
+  if(!proposal.numeric?.rangeReduced||proposal.column!=='Fee') throw new Error('Expected a smaller integer range');
+  return {proposal,after:after.text};
+}
+
 function comparisonWorkload(size:100|500|1000){
   var source=impactWorkload(size).ddl;
   var revised=source.replace('CREATE TABLE archive.Student(Id INT, Fee INT);','')
@@ -88,6 +104,16 @@ function runImpactScaleFixtures(record: (name:string,pass:boolean,detail?:unknow
       schema.entities.length===size&&schema.relationships.length===data.edges&&!result.blocked&&
       JSON.stringify(data.expected)===JSON.stringify(index.counts),
       {relationships:schema.relationships.length,counts:index.counts,expected:data.expected,blocked:result.blocked});
+    const {proposal}=numericWorkload(schema);
+    const numeric=analyseImpact(schema,proposal.table.id,proposal.column,data.sources,false,undefined,{dialect:proposal.dialect});
+    let scan=numeric.next();
+    while(!scan.done) scan=numeric.next();
+    const report=buildImpactAssessment(scan.value,impactIndex(scan.value),{operation:proposal.operation,dialect:proposal.dialect,
+      table:proposal.table.name,column:proposal.column,catalogue:false,numeric:numericAssessment(proposal,scan.value)});
+    record(size+' tables preserve expected counts for numeric impact and identify the procedure writer',
+      JSON.stringify(report.counts)===JSON.stringify(data.expected)&&report.numeric?.family==='integer'&&
+      report.numeric.after.minimum==='-32768'&&report.findings.some(f=>f.kind==='procedure'&&f.reason.includes('overflow'))&&
+      !report.findings.some(f=>f.reason.includes('loses a binding')),report.counts);
     var first=result.findings[index.order[0]],last=result.findings[index.order[index.counts.direct-1]];
     record(size+' tables retain deterministic reader order and all target links',
       first?.name==='dbo.Reader0'&&last?.name==='dbo.vFees'&&

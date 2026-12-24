@@ -131,6 +131,9 @@ jobs:
       - name: Verify synthetic join results in isolated SQLite
         run: node scripts/verify-join-examples.mjs
 
+      - name: Verify ordinary SQLite VARCHAR width behavior
+        run: node scripts/verify-impact.mjs
+
       - name: Verify fixture-corpus metric snapshot is current
         shell: bash
         run: |

@@ -1,4 +1,98 @@
+// Independent parcel workflow. Name each expected path and the same-name
+// objects that must stay out of the assessment.
+function runExtendedImpactFixtures(record:(name:string,pass:boolean,detail?:unknown)=>void):void {
+  function select(before:string,after:string,dialect:ImpactDialect){
+    const side=(text:string)=>({text,dialect,complete:true,keysComplete:true});
+    const job=compareSchemaColumns(side(before),side(after),true);
+    let step=job.next();
+    while(!step.done) step=job.next();
+    const review=step.value,items=comparisonChanges(review),schema=parseSchema(before);
+    if(review.blocked||items.length!==1) throw new Error('Expected one parcel change for '+dialect);
+    return {schema,review,proposal:comparisonProposal(schema,review,items,items[0],7)};
+  }
+  const parcel=(type:string)=>'CREATE TABLE shipping.Parcel (Id INT NOT NULL, Label '+type+');';
+  const cases=[
+    ['VARCHAR(28)','VARCHAR(12)','narrow'],['INT NULL','INT NOT NULL','nullability'],
+    ['DECIMAL(9,2)','DECIMAL(9,4)','numeric'],['INT','SMALLINT','numeric'],['INT UNIQUE','INT','key']
+  ] as const;
+  for(const dialect of ['tsql','postgres','db2','sqlite'] as const){
+    for(const [a,b,operation] of cases){
+      const {proposal}=select(parcel(a),parcel(b),dialect);
+      const supported=dialect==='tsql'||dialect==='postgres'&&operation==='narrow';
+      record(dialect+' parcel '+a+' → '+b, supported?
+        typeof proposal!=='string'&&proposal.operation===operation&&proposal.dialect===dialect:
+        typeof proposal==='string'&&proposal.includes(operation==='narrow'?dialect==='sqlite'?'does not enforce':'string units':'T-SQL'),proposal);
+    }
+  }
+  const pg=(n:string)=>'CREATE TABLE shipping."Parcel" (id INT, "Label" VARCHAR('+n+') NULL);';
+  const before=pg('10485760'),after=pg('8001');
+  const {proposal:target,schema,review}=select(before,after,'postgres');
+  if(typeof target==='string'||!target.reduction) throw new Error('Missing PostgreSQL character reduction');
+  const {reduction}=target;
+  record('PostgreSQL length boundaries and evidence use characters independently of T-SQL byte limits',
+    reduction.unit==='characters'&&reduction.warning.includes('8002–10485760 characters')&&
+    before.slice(reduction.before.start,reduction.before.end)==='10485760'&&
+    after.slice(reduction.after.start,reduction.after.end)==='8001'&&
+    typeof select(pg('10485761'),after,'postgres').proposal==='string'&&
+    typeof select(after,before,'postgres').proposal==='string'&&
+    typeof select(parcel('VARCHAR'),parcel('VARCHAR(1)'),'postgres').proposal==='string');
+  function investigate(data:SchemaResult,change:SelectedImpact,inputs:ImpactSource[]){
+    const work=analyseImpact(data,change.table.id,change.column,inputs,false,undefined,{dialect:change.dialect});
+    let step=work.next();
+    while(!step.done) step=work.next();
+    const result=step.value,index=impactIndex(result),narrowing=narrowingAssessment(change,result);
+    const report=buildImpactAssessment(result,index,{operation:change.operation,dialect:change.dialect,
+      table:change.table.name,column:change.column,catalogue:false,narrowing});
+    return {report,index,narrowing};
+  }
+  const source=(id:number,text:string)=>({id,text,name:'private-'+id+'.sql'});
+  const reportInput={id:9,name:'private.rdl',reportScope:'same' as const,text:
+    '<Report Name="Shipping"><DataSources><DataSource Name="Dispatch"><ConnectionProperties>'+
+    '<DataProvider>SQL</DataProvider></ConnectionProperties></DataSource></DataSources>'+
+    '<DataSets><DataSet Name="Labels"><Query><DataSourceName>Dispatch</DataSourceName>'+
+    '<CommandText>SELECT Printed FROM shipping.vLabel</CommandText></Query></DataSet></DataSets></Report>'};
+  const update='UPDATE SHIPPING."Parcel" SET "Label"=\'parcel-private\' WHERE id=1;';
+  const pgResult=investigate(schema,target,[source(0,update),source(1,'SELECT label FROM shipping."Parcel";'),
+    source(2,'SELECT "Label" FROM shipping.parcel;'),source(3,'SELECT id FROM shipping."Parcel";'),reportInput]);
+  const pgReport=pgResult.report,ref=pgReport.findings[0]?.paths[0].references[0];
+  record('quoted PostgreSQL spelling binds only the exact writer and withholds SQL Server report assumptions',
+    pgReport.findings.length===1&&pgReport.findings[0].sourceId===0&&ref?.role==='Update'&&
+    update.slice(ref.span.start,ref.span.end)==='"Label"'&&pgReport.gaps.map(g=>g.sourceId).sort().join()==='1,2,9'&&
+    pgReport.narrowing?.consumerCoverage==='partial',pgReport);
+  const comparison=comparisonAssessment(review,{confirmed:[],rejected:[]},7,{revision:7,impactRevision:1,
+    changeId:target.changeId,operation:target.operation,narrowing:pgResult.narrowing,counts:pgResult.index.counts});
+  record('PostgreSQL character units survive both export formats without literals or byte warnings',
+    [JSON.stringify(pgReport),impactMarkdown(pgReport),JSON.stringify(comparison),comparisonMarkdown(comparison)]
+      .every(t=>t.includes('characters')&&!/bytes|parcel-private|private.rdl|UPDATE SHIPPING/.test(t)));
+
+  const archive='CREATE TABLE archive.Parcel (Id INT, Label VARCHAR(28));';
+  const shipping=select(parcel('VARCHAR(28)')+archive,parcel('VARCHAR(12)')+archive,'tsql');
+  if(typeof shipping.proposal==='string') throw new Error(shipping.proposal);
+  const writer='CREATE PROCEDURE shipping.PrintLabel AS BEGIN UPDATE shipping.Parcel SET Label=@private WHERE Id=1; END;';
+  const projected='CREATE VIEW shipping.vLabel AS SELECT Label AS Printed FROM shipping.Parcel;';
+  const filtered='CREATE VIEW shipping.vStock AS SELECT Id FROM shipping.Parcel WHERE Label IS NOT NULL;';
+  const data=investigate(shipping.schema,shipping.proposal,[
+    source(0,writer),source(1,projected),source(2,filtered),source(3,'SELECT Id FROM shipping.vStock;'),
+    source(4,'SELECT Label FROM archive.Parcel;'),source(5,'SELECT Id FROM shipping.Parcel;'),
+    source(6,'EXEC(@private);'),reportInput]).report;
+  const item=(id:number)=>data.findings.find(f=>f.sourceId===id);
+  const dataset=data.findings.find(f=>f.kind==='dataset'),wrapper=data.findings.find(f=>f.kind==='report');
+  const write=item(0)?.paths[0].references[0],mapping=item(1)?.paths[0].references[0];
+  record('parcel writer, mapped view and predicate have independent roles and exact evidence',
+    data.counts.direct===3&&write?.role==='Update'&&writer.slice(write.span.start,write.span.end)==='Label'&&
+    mapping?.role==='Projection'&&mapping.output?.name==='Printed'&&
+    projected.slice(mapping.output.span.start,mapping.output.span.end)==='Printed'&&
+    item(2)?.paths[0].references[0].role==='Filter',data);
+  record('only the mapped view reaches the embedded dataset and report with value evidence',
+    data.counts.downstream===3&&dataset?.paths[0].from===item(1)?.id&&dataset?.distance===2&&
+    dataset.reason.includes('mapped output')&&wrapper?.paths[0].from===dataset.id&&wrapper.distance===3&&
+    item(3)?.paths[0].from===item(2)?.id&&item(3)?.reason.includes('No value mapping')&&
+    !item(4)&&!item(5)&&!item(6)&&data.gaps.length===1&&data.gaps[0].sourceId===6&&
+    [JSON.stringify(data),impactMarkdown(data)].every(t=>!/@private|private\.rdl|CommandText|CREATE VIEW|SELECT Printed/.test(t)),data);
+}
+
 function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:unknown)=>void): void {
+  runExtendedImpactFixtures(record);
   var school='CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Fee INT);';
   var archive=school.replace('dbo','archive');
   var before=school+archive,after=before.replace('Fee','Tuition');
@@ -102,15 +196,14 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
     typeof lengthCheck(email,small.replace('50) NULL','50) NOT NULL'))==='string'&&
     typeof lengthCheck(email.replace('VARCHAR','NVARCHAR'),small.replace('VARCHAR','NVARCHAR'))==='string'&&
     typeof lengthCheck(email+email,small)==='string');
+  const pgLength=lengthCheck(email,small,'postgres'),db2Length=lengthCheck(email,small,'db2');
   const sqliteLength=lengthCheck(email,small,'sqlite');
   const sqliteNull=lengthCheck(email,email.replace('100) NULL','100) NOT NULL'),'sqlite');
   record('other dialects cannot inherit SQL Server byte limits',
     typeof sqliteLength==='string'&&sqliteLength.includes('SQLite does not enforce')&&
     typeof sqliteNull==='string'&&!sqliteNull.includes('VARCHAR')&&
-    (['postgres','db2'] as ImpactDialect[]).every(profile=>{
-      const refusal=lengthCheck(email,small,profile);
-      return typeof refusal==='string'&&refusal.includes('T-SQL');
-    }));
+    typeof db2Length==='string'&&db2Length.includes('string units')&&
+    typeof pgLength!=='string'&&pgLength.reduction?.unit==='characters'&&!pgLength.reduction.warning.includes('bytes'));
   const adjacent=lengthCheck(email,email.replace('100','99'));
   record('one-byte decrease describes a single boundary',typeof adjacent!=='string'&&
     adjacent.reduction?.warning.includes('requiring 100 bytes'));

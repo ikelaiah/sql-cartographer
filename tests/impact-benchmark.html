@@ -10,6 +10,7 @@
 /* Non-gating timings. Run from a loopback web server. One fresh page per
    size, one cold run followed by 20 warm runs. Both builds use the same
    inputs and dialog, with the diagram layout deliberately excluded. */
+const numeric=new URLSearchParams(location.search).has('numeric');
 const frame=document.querySelector('iframe'),output=document.querySelector('pre');
 const wait=()=>new Promise(resolve=>setTimeout(resolve,4));
 async function until(test){
@@ -45,7 +46,12 @@ async function measure(size){
     const schema=w.parseSchema(data.ddl);
     sample.parse=now()-start;
     start=now();
-    const job=w.analyseImpact(schema,'DBO.STUDENT','Fee',data.sources,true);
+    const selection=numeric?numericWorkload(schema,w):null;
+    if(selection){
+      sample.compare=now()-start;
+      start=now();
+    }
+    const job=w.analyseImpact(schema,'DBO.STUDENT','Fee',data.sources,!numeric);
     let step=job.next();
     while(!step.done) step=job.next();
     sample.bindAndWalk=now()-start;
@@ -61,15 +67,19 @@ async function measure(size){
       sample.traversal=now()-start;
       if(seen.size!==data.expected.findings+1) throw Error('Unreachable finding');
       start=now();
-      const assessment=w.buildImpactAssessment(result,index,{operation:'drop',dialect:'tsql',
+      const assessment=w.buildImpactAssessment(result,index,{operation:numeric?'numeric':'drop',dialect:'tsql',
+        numeric:selection?w.numericAssessment(selection.proposal,result):undefined,
         table:'dbo.Student',column:'Fee',catalogue:false});
       JSON.stringify(assessment,null,2);
       w.impactMarkdown(assessment);
       sample.export=now()-start;
     }
     if(!i){
-      view.open(schema,schema.entities.find(e=>e.id==='DBO.STUDENT'),'Fee');
-      get('drop').click();
+      if(selection) view.investigate(schema,selection.proposal,selection.after,()=>{});
+      else{
+        view.open(schema,schema.entities.find(e=>e.id==='DBO.STUDENT'),'Fee');
+        get('drop').click();
+      }
       input(editor,data.sources[0].text);
       data.sources.slice(1).forEach(attach);
       await until(()=>!get('sources').textContent.includes('Reading'));
@@ -82,6 +92,7 @@ async function measure(size){
     sample.dom=results.getElementsByTagName('*').length;
     if(!results.offsetHeight||!sample.dom) throw Error(get('status').textContent);
     sample.overview=now()-start;
+    if(numeric&&!get('selected').textContent.includes('SMALLINT')) throw Error('Numeric assessment unavailable');
     if(w.impactIndex){
       start=now();
       input(get('search'),'dbo.vFees');
@@ -103,7 +114,7 @@ async function measure(size){
     get('cancel').click();
     get('status').offsetHeight;
     sample.cancel=now()-start;
-    if(results.children.length||!get('cancel').hidden) throw Error('Stale result');
+    if(results.children.length||!get('cancel').hidden||get('json')?.onclick) throw Error('Stale result');
     sample.heap=performance.memory?.usedJSHeapSize;
     samples.push(sample);
   }
@@ -118,7 +129,7 @@ window.onload=async()=>{
       if(results.length) await new Promise(resolve=>{frame.onload=resolve;frame.contentWindow.location.reload();});
       results.push(await measure(size));
     }
-    output.textContent=JSON.stringify({browser:navigator.userAgent,results},null,2);
+    output.textContent=JSON.stringify({browser:navigator.userAgent,operation:numeric?'numeric':'drop',results},null,2);
     document.body.className='pass';
   }catch(error){
     output.textContent=error.stack;
