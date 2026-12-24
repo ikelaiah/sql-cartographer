@@ -589,10 +589,6 @@
       get('btn-qb-clear').click();
 
       var baseline='CREATE TABLE dbo.Student (Id INT, Fee INT); CREATE TABLE archive.Student (Id INT, Fee INT);';
-      editor.value=baseline;
-      get('btn-erd-draw').click();
-      pick('DBO.STUDENT','Fee');
-      var beforeImpact=sql();
       var compareButton=get('btn-compare'),comparison=get('compare-dialog'),draft=get('compare-after');
       var compareRun=get('compare-run'),compareRows=get('compare-results'),compareStatus=get('compare-status');
       function reviseDraft(text:string):void {
@@ -607,6 +603,47 @@
         compareRun.click();
         await until(function(){return !compareRun.hidden;},POLL_TIMEOUT_MS);
       }
+      var filterResults=get('compare-filter');
+      var parentDDL='CREATE TABLE dbo.Student (SchoolId INT, Id INT, PRIMARY KEY (SchoolId, Id), UNIQUE (Id, SchoolId));';
+      var reference='CONSTRAINT FK_Student FOREIGN KEY (SchoolId, StudentId) REFERENCES dbo.Student (SchoolId, Id)';
+      var childDDL='CREATE TABLE dbo.Fee (SchoolId INT, StudentId INT, '+reference+');';
+      editor.value=parentDDL+'\n'+childDDL;
+      get('btn-erd-draw').click();
+      compareButton.click();
+      var updated=reference.replace('Student (SchoolId, Id)','Student (Id, SchoolId)')+' ON DELETE CASCADE';
+      reviseDraft(editor.value.replace(reference,updated));
+      await compareDraft();
+      record('composite FK edit groups column pairs and action',compareRows.textContent.includes('Column pairs, ON DELETE')&&
+        get('compare-key-totals').textContent.includes('1 modified')&&compareRows.querySelectorAll('button').length===1);
+      filterResults.value='FK_Student';
+      filterResults.dispatchEvent(new Event('input'));
+      var fkRow=compareRows.querySelector('button');
+      fkRow.click();
+      record('FK evidence reads the original declaration and target order on each side',
+        get('compare-old').querySelector('mark').textContent===reference&&get('compare-new').querySelector('mark').textContent===updated&&
+        get('compare-old-note').textContent.includes('SchoolId → SchoolId')&&get('compare-new-note').textContent.includes('SchoolId → Id')&&
+        get('compare-new-note').textContent.includes('ON DELETE CASCADE'));
+      get('compare-return').click();
+      record('key review returns to the filtered row',d.activeElement===fkRow&&filterResults.value==='FK_Student');
+      reviseDraft(editor.value.replace(', '+reference,''));
+      await compareDraft();
+      record('missing FK needs independent coverage',compareRows.textContent.includes('Confirm the After key')&&
+        !get('compare-key-totals').textContent.includes('1 removed'));
+      get('compare-right-keys').click();
+      await compareDraft();
+      record('confirmed key removal contributes one key and no column change',
+        get('compare-key-totals').textContent.includes('1 removed')&&compareStatus.textContent.includes('0 removed'));
+      reviseDraft(editor.value+'CREATE INDEX IX_Fee ON dbo.Fee (StudentId) WHERE StudentId > 0;');
+      await compareDraft();
+      record('an unsupported index resets confirmation and explains the gap',!get('compare-right-keys').checked&&
+        compareRows.textContent.includes('Filtered index')&&compareRows.textContent.includes('Unverified'));
+      get('compare-discard').click();
+      get('compare-close').click();
+
+      editor.value=baseline;
+      get('btn-erd-draw').click();
+      pick('DBO.STUDENT','Fee');
+      var beforeImpact=sql();
       compareButton.focus();
       compareButton.click();
       record('schema comparison opens an isolated tab-local draft',comparison.open&&get('compare-before').readOnly&&
@@ -671,7 +708,6 @@
       record('a removed table reveals the declaration and inventory evidence',
         get('compare-old').textContent.includes('archive.Student')&&get('compare-new').textContent.includes('confirmed for archive'));
       get('compare-return').click();
-      var filterResults=get('compare-filter');
       filterResults.value='Fee';
       filterResults.dispatchEvent(new Event('input'));
       record('filtered rows retain whole review counts',compareRows.querySelectorAll('button').length===1&&

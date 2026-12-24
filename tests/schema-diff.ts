@@ -76,6 +76,94 @@ function runSchemaComparisonFixtures(record: (name:string,pass:boolean,detail?:u
       true,true,true,profile);
   }
   var shorter=attributes('Name VARCHAR(100) NULL','Name VARCHAR(50) NOT NULL');
+  var parent='CREATE TABLE dbo.Student (SchoolId INT, Id INT, PRIMARY KEY (SchoolId, Id), UNIQUE (Id, SchoolId));';
+  var link='CONSTRAINT FK_Student FOREIGN KEY (SchoolId, StudentId) REFERENCES dbo.Student (SchoolId, Id)';
+  var child='CREATE TABLE dbo.Fee (SchoolId INT, StudentId INT, '+link+');';
+  var schoolKeys=parent+child;
+  var swapped=schoolKeys.replace('REFERENCES dbo.Student (SchoolId, Id)','REFERENCES dbo.Student (Id, SchoolId)');
+  var paired=compare(schoolKeys,swapped);
+  record('compare a composite reference in declaration order',paired.counts.matched===2&&
+    !paired.counts.gaps&&paired.groups[0].keyDifferences?.[0]?.verdict==='Modified',paired.counts);
+  var ix='CREATE UNIQUE INDEX IX_Fee ON dbo.Fee (SchoolId, StudentId DESC);';
+  var indexed=compare(schoolKeys+ix,schoolKeys+ix.replace('DESC','ASC'));
+  record('index direction preserves unique index origin',!indexed.blocked&&
+    indexed.groups[0].keyDifferences?.[0]?.before[0].kind==='Index',indexed.blocked);
+  function keys(a:string,b:string,profile:ImpactDialect='tsql',left=true,right=true){
+    var job=compareSchemaColumns({text:a,complete:true,dialect:profile,keysComplete:left},
+      {text:b,complete:true,dialect:profile,keysComplete:right},true);
+    var step=job.next();
+    while(!step.done) step=job.next();
+    return step.value;
+  }
+  var renamed=keys(schoolKeys,schoolKeys.replace('FK_Student','FK_Enrolled'));
+  record('one name-only edit with no added or removed keys',renamed.counts.keysRenamed===1&&
+    !renamed.counts.keysAdded&&!renamed.counts.keysRemoved&&!renamed.counts.keysModified);
+  var actions=keys(schoolKeys,schoolKeys.replace(link,link+' ON DELETE SET NULL ON UPDATE CASCADE'));
+  record('action changes stay on a single constraint',actions.counts.keysModified===1&&
+    actions.groups[0].keyDifferences[0].detail==='ON DELETE, ON UPDATE');
+  var anonymous=schoolKeys.replace('CONSTRAINT FK_Student ','');
+  var implied=anonymous.replace('REFERENCES dbo.Student (SchoolId, Id)','REFERENCES dbo.Student');
+  record('an omitted tuple resolves through a single primary key',!keys(implied,anonymous).counts.keysModified&&
+    !keys(implied,anonymous).counts.gaps&&keys(implied,swapped.replace('CONSTRAINT FK_Student ','')).counts.keysModified===1);
+  var duplicate=anonymous.replace('Student (SchoolId, Id));',
+    'Student (SchoolId, Id), '+link.replace('CONSTRAINT FK_Student ','')+');');
+  var repeated=keys(duplicate,anonymous);
+  var repeatedKeys=repeated.groups[0].keyDifferences[0]?.before;
+  record('grouped duplicate FKs retain both spans and one change in count',repeated.counts.keysRemoved===1&&
+    repeatedKeys?.length===2&&repeatedKeys[0].span.start!==repeatedKeys[1].span.start&&
+    !keys(duplicate,duplicate).groups[0].keyDifferences.length,repeated.counts);
+  var parallel=schoolKeys.replace(link,link+', '+link.replace('FK_Student','FK_Other'));
+  record('named parallel references keep independent evidence',keys(parallel,parallel.replace('FK_Other','FK_Next')).counts.keysRenamed===1);
+  var deferred=schoolKeys.replace(link,link+' DEFERRABLE INITIALLY DEFERRED');
+  record('deferral follows dialect and initial mode',keys(deferred,deferred.replace('DEFERRED','IMMEDIATE'),'postgres').counts.keysModified===1&&
+    keys(schoolKeys,deferred).counts.gaps===1);
+  var cycle='CREATE TABLE dbo.A (Id INT PRIMARY KEY, BId INT REFERENCES dbo.B);'+
+    'CREATE TABLE dbo.B (Id INT PRIMARY KEY, AId INT REFERENCES dbo.A);';
+  record('forward and cyclic references use the same declared inventory',!keys(cycle,cycle).counts.gaps&&
+    keys(cycle,cycle.replace('REFERENCES dbo.A','REFERENCES dbo.A ON UPDATE CASCADE')).counts.keysModified===1);
+  for(const faulty of [child,schoolKeys.replace(link,link+' ON UPDATE INVALID'),
+      schoolKeys.replace('StudentId) REFERENCES','Missing) REFERENCES'),schoolKeys.replace('SchoolId, Id));','SchoolId, Missing));'),
+      schoolKeys.replace('REFERENCES dbo.Student','REFERENCES Student')]){
+    var unresolved=keys(schoolKeys,faulty);
+    record('uncertain endpoint or action withholds the verdict '+faulty.slice(-48),unresolved.counts.gaps>0&&
+      !unresolved.counts.keysRemoved&&!unresolved.counts.keysModified,unresolved.counts);
+  }
+  var orderedKeys=keys(parent,parent.replace('UNIQUE (Id, SchoolId)','UNIQUE (SchoolId, Id)'));
+  record('tuple order changes without changing column ordinals',orderedKeys.counts.keysModified===1&&!orderedKeys.counts.modified);
+  var inline='CREATE TABLE dbo.T (A INT CONSTRAINT PK_T PRIMARY KEY, B INT UNIQUE);';
+  var separate='CREATE TABLE dbo.T (A INT, B INT, CONSTRAINT PK_T PRIMARY KEY (A), UNIQUE (B));';
+  record('inline and table declarations share definitions while retaining origin',
+    !keys(inline,separate).groups[0].keyDifferences.length&&keys(inline,separate).before.tables.get('DBO.T').keys[0].origin==='inline');
+  var uniqueIndex='CREATE UNIQUE INDEX IX_T ON dbo.T (B);';
+  var withIndex=inline.replace('B INT UNIQUE','B INT')+uniqueIndex;
+  var replacementKey=keys(inline,withIndex);
+  var noColumns=keys(inline,'CREATE TABLE dbo.T (PRIMARY KEY (A));');
+  record('a constraints-only table cannot establish missing columns',noColumns.counts.gaps===1&&
+    !noColumns.counts.removed&&!noColumns.counts.keysRemoved);
+  var sqliteIndex='CREATE TABLE main.Fee (Amount INT); CREATE INDEX main.IX_Fee ON Fee (Amount DESC);';
+  record('SQLite resolves the schema on the index name',keys(sqliteIndex,sqliteIndex.replace('DESC','ASC'),'sqlite').counts.keysModified===1);
+  var checkedInline=inline.replace('B INT UNIQUE','B INT CONSTRAINT CK_B CHECK (B > 0) UNIQUE');
+  record('an unrelated check cannot hide a later key',!keys(inline,checkedInline).counts.keysRemoved&&
+    keys(inline,checkedInline).counts.gaps===1);
+  var reversedOrder=keys(schoolKeys+ix,schoolKeys+ix.replace('SchoolId, StudentId DESC','StudentId DESC, SchoolId'));
+  record('index ordering and uniqueness are captured independently',
+    reversedOrder.groups[0].keyDifferences[0].detail.includes('Ordered columns')&&
+    keys(schoolKeys+ix,schoolKeys+ix.replace('UNIQUE ','')).groups[0].keyDifferences[0].detail==='Uniqueness');
+  var renamedTwice=parallel.replace('FK_Student','FK_First').replace('FK_Other','FK_Second');
+  record('ambiguous repeated names never become arbitrary renames',keys(parallel,renamedTwice).counts.gaps===1&&
+    !keys(parallel,renamedTwice).counts.keysRenamed);
+  record('a changed primary tuple counts once',keys(parent,parent.replace('PRIMARY KEY (SchoolId, Id)','PRIMARY KEY (Id, SchoolId)')).counts.keysModified===1);
+  record('a unique index cannot become a UNIQUE constraint',replacementKey.counts.keysAdded===1&&
+    replacementKey.counts.keysRemoved===1&&!replacementKey.counts.keysModified);
+  record('key coverage is directional and independent of columns',keys(inline,withIndex,'tsql',false,true).counts.keysRemoved===1&&
+    keys(inline,withIndex,'tsql',false,true).counts.keysAdded===0&&keys(withIndex,inline,'tsql',true,false).counts.gaps===1);
+  for(const clause of ['(B) WHERE B IS NOT NULL','(B) INCLUDE (A)','(lower(B))','(B) WITH (FILLFACTOR=75)']){
+    var limited=keys(withIndex,withIndex.replace('(B)',clause));
+    record('unsupported index is evidence only '+clause,limited.counts.gaps===1&&!limited.counts.keysModified&&
+      !limited.counts.keysRemoved&&!!limited.groups[0].keyDifferences[0].after[0].issue,limited.counts);
+  }
+  record('index owner and boundaries must be known',!!keys(inline,inline+ix).blocked&&
+    !!keys(inline,withIndex.replace('(B);','(B) DROP TABLE dbo.T;')).blocked);
   for(const malformed of ['Id INT Fee INT','Id INT DEFAULT 1 Fee INT','Id INT DROP TABLE dbo.X']){
     var unsafe=attributes('Id INT, Fee INT',malformed);
     record('ambiguous boundaries cannot prove a removal '+malformed,!unsafe.counts.removed&&

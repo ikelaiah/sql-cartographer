@@ -9,6 +9,7 @@ function createSchemaComparison(){
   var status=get('status'),results=get('results'),evidence=get('evidence');
   var profile=get('profile') as HTMLSelectElement,filter=get('filter') as HTMLInputElement;
   var oldSchemas=get('left-schemas') as HTMLInputElement,newSchemas=get('right-schemas') as HTMLInputElement;
+  var oldKeys=get('left-keys') as HTMLInputElement,newKeys=get('right-keys') as HTMLInputElement;
   var revision=0,timer:number|undefined;
   var trigger: HTMLButtonElement|null=null;
   var retry: File|null=null;
@@ -38,6 +39,7 @@ function createSchemaComparison(){
     results.replaceChildren();
     results.removeAttribute('aria-busy');
     get('totals').textContent='';
+    get('key-totals').textContent='';
     filter.hidden=true;
     filter.value='';
     filter.oninput=null;
@@ -53,7 +55,7 @@ function createSchemaComparison(){
   function draftChanged(name=''): void {
     draftName=name;
     newSchemas.value='';
-    scope.checked=right.checked=false;
+    scope.checked=right.checked=newKeys.checked=false;
     unpaired=false;
     reset();
   }
@@ -90,6 +92,7 @@ function createSchemaComparison(){
     var table=id==='old'?group.before:group.after;
     var column=id==='old'?difference?.before:difference?.after;
     var fact=id==='old'?change?.before:change?.after;
+    note.className='';
     code.replaceChildren();
     if(!table){
       var schema=(group.before||group.after)!.schema;
@@ -117,8 +120,37 @@ function createSchemaComparison(){
     }
   }
 
+  function keyDescription(key:DeclaredKey):string {
+    var description=key.kind+(key.name?' '+key.name:'');
+    if(key.kind==='Index'&&key.unique) description+=' · Unique';
+    if(key.target) description+=' → '+key.target+(key.implicit?' (implicit primary key)':'');
+    if(key.issue) return description+' · '+key.issue;
+    var pairs=key.columns.map(function(column,i){
+      if(key.remote) return column+' → '+key.remote[i];
+      return column+(key.directions[i]?' '+key.directions[i]:'');
+    });
+    var options=[key.onDelete&&'ON DELETE '+key.onDelete,key.onUpdate&&'ON UPDATE '+key.onUpdate,key.deferral];
+    return [description,pairs.join('  ·  '),options.filter(Boolean).join('  ·  ')].filter(Boolean).join('\n');
+  }
+  function showKeys(id:string,side:ComparisonSnapshot,keys:DeclaredKey[],table:ComparisonTable):void {
+    var note=get(id+'-note'),code=get(id);
+    note.className='compare-key-note';
+    code.replaceChildren();
+    if(!keys.length){
+      note.textContent='No matching declaration. '+(side.keysComplete?'Key and index list confirmed.':'Key and index list unconfirmed.');
+      code.textContent=side.text.slice(table.span.start,table.span.end);
+      return;
+    }
+    note.textContent=keys.map(keyDescription).join('\n\n');
+    keys.forEach(function(key,i){
+      var mark=document.createElement('mark');
+      mark.textContent=side.text.slice(key.span.start,key.span.end);
+      var line=side.text.slice(0,key.span.start).split('\n').length;
+      code.append((i?'\n\n':'')+'Line '+line+' · '+key.origin+'\n',mark);
+    });
+  }
   function inspect(button:HTMLButtonElement,group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,
-                   title:string,difference?:ColumnDifference):void {
+                   title:string,difference?:ColumnDifference,keys?:KeyDifference):void {
     if(!button.isConnected||!dialog.open) return;
     trigger=button;
     get('object').textContent=group.name+' · '+title;
@@ -138,7 +170,10 @@ function createSchemaComparison(){
       chip.onclick=function(){select(change);};
       facts.append(chip);
     }
-    select(difference?.changes?.[0]);
+    if(keys){
+      showKeys('old',a,keys.before,group.before!);
+      showKeys('new',b,keys.after,group.after!);
+    }else select(difference?.changes?.[0]);
     get('review').hidden=true;
     evidence.hidden=false;
     dialog.scrollTop=0;
@@ -150,15 +185,19 @@ function createSchemaComparison(){
     var rows=tableMatches?group.differences:group.differences.filter(function(d){
       return (d.before?.name||d.after!.name).toLowerCase().includes(query);
     });
-    if(!tableMatches&&!rows.length) return;
-    function row(label:string,name:string,style:string,difference?:ColumnDifference):HTMLButtonElement {
+    var keys=tableMatches?group.keyDifferences:group.keyDifferences.filter(function(d){
+      return d.before.concat(d.after).some(k=>(keyDescription(k)+' '+k.columns.join(' ')).toLowerCase().includes(query));
+    });
+    var total=rows.length+keys.length;
+    if(!tableMatches&&!total) return;
+    function row(label:string,name:string,style:string,difference?:ColumnDifference,key?:KeyDifference):HTMLButtonElement {
       var button=document.createElement('button'),badge=document.createElement('span');
       badge.textContent=label;
       badge.className=style;
       var inspectLabel=document.createElement('span');
       inspectLabel.textContent='View declarations →';
       button.append(badge,name,inspectLabel);
-      button.onclick=function(){inspect(button,group,a,b,label,difference);};
+      button.onclick=function(){inspect(button,group,a,b,key?label+' · '+name:label,difference,key);};
       return button;
     }
     if(group.membership||group.issue){
@@ -168,10 +207,10 @@ function createSchemaComparison(){
       return;
     }
     var box=document.createElement('details'),header=document.createElement('summary');
-    header.textContent=group.name+' · '+(rows.length?rows.length+' to review':'No differences in checked attributes');
+    header.textContent=group.name+' · '+(total?total+' to review':'No differences in checked attributes');
     box.append(header);
-    box.open=!!rows.length;
-    if(!rows.length){
+    box.open=!!total;
+    if(!total){
       var names=document.createElement('p');
       names.textContent=Array.from(group.before!.columns.values(),function(c){return c.name;}).join(', ');
       box.append(names);
@@ -188,6 +227,15 @@ function createSchemaComparison(){
       if(verdict==='Modified'&&(difference.before?.issue||difference.after?.issue)) name+=' · Partial';
       box.append(row(badge,name,added?'compare-added':removed?'compare-removed':verified?'compare-modified':'compare-gap',difference));
     }
+    for(const edit of keys){
+      var key=edit.before[0]||edit.after[0];
+      var caption=key.kind+' · '+(key.name||key.columns.join(', ')||'Unnamed');
+      if(edit.verdict==='Name only') caption=key.kind+' · '+(key.name||'Unnamed')+' → '+(edit.after[0].name||'Unnamed');
+      else caption+=' · '+edit.detail;
+      var keyStyle=edit.verdict==='Review'?'compare-gap':edit.verdict==='Added'?'compare-added':
+        edit.verdict==='Removed'?'compare-removed':'compare-modified';
+      box.append(row(edit.verdict==='Review'?'Unverified':edit.verdict,caption,keyStyle,undefined,edit));
+    }
     results.append(box);
   }
   function note(side: ComparisonSnapshot): string {
@@ -195,14 +243,16 @@ function createSchemaComparison(){
     var tables=Array.from(side.tables.values());
     var checked=tables.filter(function(t){return !t.issue;});
     var columns=checked.reduce(function(n,t){return n+t.columns.size;},0);
-    return checked.length+' of '+tables.length+' tables supported · '+columns+' columns';
+    var keys=checked.reduce(function(n,t){return n+t.keys.length;},0);
+    return checked.length+' of '+tables.length+' tables supported · '+columns+' columns · '+keys+' keys and indexes';
   }
   function compare(): void {
     if(ready()||run.hidden) return;
     var job=busy('Checking table declarations…');
     var dialect=profile.value as ImpactDialect;
-    var work=compareSchemaColumns({text:before.value,complete:left.checked,dialect:dialect,inventory:oldSchemas.value},
-      {text:after.value,complete:right.checked,dialect:dialect,inventory:newSchemas.value},scope.checked);
+    var work=compareSchemaColumns(
+      {text:before.value,complete:left.checked,dialect:dialect,inventory:oldSchemas.value,keysComplete:oldKeys.checked},
+      {text:after.value,complete:right.checked,dialect:dialect,inventory:newSchemas.value,keysComplete:newKeys.checked},scope.checked);
     function advance(): void {
       if(job!==revision||!dialog.open) return;
       var deadline=performance.now()+8;
@@ -212,7 +262,7 @@ function createSchemaComparison(){
           var review=step.value,c=review.counts;
           var summary=c.matched?'Column names · '+c.matched+' matched '+(c.matched===1?'table':'tables')+' · '+c.retained+' retained · '+c.added+' added · '+
             c.removed+' removed':'No comparable tables in common';
-          if(c.gaps) summary+=' · '+c.gaps+' unverified';
+          if(c.gaps) summary+=' · '+c.gaps+' unverified overall';
           else if(c.matched&&!c.added&&!c.removed) summary+=' · No column name differences in the matched tables.';
           reset(review.blocked||summary);
           get('left-note').textContent=note(review.before);
@@ -220,6 +270,8 @@ function createSchemaComparison(){
           if(!review.blocked){
             get('totals').textContent='Tables · '+c.tablesAdded+' added · '+c.tablesRemoved+' removed   |   Columns · '+
               c.modified+' modified · '+c.attributes+' attribute changes · '+c.shifted+' position shifts';
+            get('key-totals').textContent='Keys and indexes · '+c.keysAdded+' added · '+c.keysRemoved+' removed · '+
+              c.keysModified+' modified · '+c.keysRenamed+' name only';
             filter.hidden=false;
             function draw():void {
               results.replaceChildren();
@@ -244,11 +296,11 @@ function createSchemaComparison(){
   oldSchemas.oninput=newSchemas.oninput=function(){reset();};
   profile.onchange=function(){
     oldSchemas.value=newSchemas.value='';
-    scope.checked=left.checked=right.checked=false;
+    scope.checked=left.checked=right.checked=oldKeys.checked=newKeys.checked=false;
     reset();
   };
   after.oninput=function(){draftChanged();};
-  scope.onchange=left.onchange=right.onchange=function(){reset();};
+  scope.onchange=left.onchange=right.onchange=oldKeys.onchange=newKeys.onchange=function(){reset();};
   get('import').onclick=function(){file.click();};
   file.onchange=function(){
     var source=file.files?.[0];
@@ -290,7 +342,7 @@ function createSchemaComparison(){
     invalidate:function(){
       unpaired=!!after.value;
       oldSchemas.value=newSchemas.value='';
-      left.checked=right.checked=scope.checked=false;
+      left.checked=right.checked=scope.checked=oldKeys.checked=newKeys.checked=false;
       if(dialog.open) close();
     }
   };

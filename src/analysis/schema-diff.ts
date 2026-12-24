@@ -6,6 +6,7 @@ interface ComparisonInput {
   complete: boolean;
   dialect?: ImpactDialect;
   inventory?: string;
+  keysComplete?: boolean;
 }
 interface ComparisonTable {
   schema: string;
@@ -13,6 +14,7 @@ interface ComparisonTable {
   name: string;
   span: SourceSpan;
   columns: Map<string,ComparisonColumn>;
+  keys:DeclaredKey[];
   issue?: string;
 }
 interface ComparisonSnapshot extends ComparisonInput {
@@ -55,19 +57,37 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
     return t.v===';'||dialect==='tsql'&&t.u==='GO'&&t.nl&&(!tokens[i+1]||tokens[i+1].nl);
   }
   var i=0;
+  var indexes:{owner:string;key:DeclaredKey}[]=[];
   while(i<tokens.length){
     if(separator(i)){i++;continue;}
     var start=tokens[i].pos;
+    if(tokens[i].u==='CREATE'&&/^(UNIQUE|INDEX|CLUSTERED|NONCLUSTERED|COLUMNSTORE)$/.test(tokens[i+1]?.u)){
+      var begin=i++,level=0;
+      while(i<tokens.length&&!separator(i)){
+        if(/^(CREATE|DROP|ALTER|USE|EXEC|EXECUTE|RENAME|GO|TRUNCATE|INSERT|UPDATE|DELETE|MERGE|SELECT)$/.test(tokens[i].u)){
+          return block('Unexpected statement in an index. Supply separate snapshots.');
+        }
+        if(tokens[i].v==='(') level++;
+        if(tokens[i].v===')') level--;
+        if(level<0) break;
+        i++;
+      }
+      var index=readIndex(tokens.slice(begin,i),dialect);
+      if(level||!index) return block('Use a named index on a schema-qualified table with balanced columns.');
+      indexes.push(index);
+      yield;
+      continue;
+    }
     var view=tokens[i+1]?.u==='VIEW';
     if(tokens[i].u!=='CREATE'||!view&&tokens[i+1]?.u!=='TABLE'){
-      return block('Supply CREATE TABLE snapshots only. Migration scripts and other statements cannot be compared.');
+      return block('Supply CREATE TABLE snapshots with optional CREATE INDEX declarations. Migration scripts and other statements cannot be compared.');
     }
     var schema=comparisonName(tokens[i+2],dialect),object=comparisonName(tokens[i+4],dialect);
     if(!schema||tokens[i+3]?.v!=='.'||!object||tokens[i+5]?.u!==(view?'AS':'(')){
       return block('Use schema-qualified tables with explicit column lists, such as dbo.Student (Id INT).');
     }
     var table: ComparisonTable={name:schema+'.'+object,schema:schema,kind:view?'view':'table',
-      span:{start:start,end:start},columns:new Map()};
+      span:{start:start,end:start},columns:new Map(),keys:[]};
     var key=table.name.toUpperCase();
     i+=6;
     // Account for views without turning a table-to-view replacement into a drop.
@@ -81,7 +101,6 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
       }
       table.issue='View declaration · table and view comparisons are unsupported.';
     }
-    var primary=false;
     while(!view&&i<tokens.length){
       var first=tokens[i],column=comparisonName(first,dialect);
       var end=i,depth=0;
@@ -100,14 +119,15 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
         end++;
       }
       if(end===i||end===tokens.length) return block('Incomplete column list. Check commas and parentheses.');
-      if(!column||end===i+1){
+      var keyword=first.u==='CONSTRAINT'?tokens[i+2]?.u:first.u;
+      if(/^(PRIMARY|FOREIGN|UNIQUE)$/.test(keyword)){
+        table.keys.push(readConstraint(tokens.slice(i,end),dialect));
+      }else if(!column||end===i+1){
         table.issue='Unsupported column list or table constraint.';
       } else if(table.columns.has(column.toUpperCase())){
         table.issue='Duplicate or case-conflicting column declarations.';
       } else {
-        var declaration=comparisonColumn(column,tokens.slice(i,end),table.columns.size+1,dialect);
-        if(declaration.primary&&primary) table.issue='Multiple primary keys.';
-        if(declaration.primary) primary=true;
+        var declaration=readColumnKeys(table,tokens.slice(i,end),column,dialect);
         table.columns.set(column.toUpperCase(),declaration);
       }
       i=end+1;
@@ -119,11 +139,18 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
     if(!table.span.end||i<tokens.length&&!separator(i)){
       return block('Separate complete CREATE TABLE statements with a semicolon or GO on its own line.');
     }
+    if(!view&&!table.issue&&!table.columns.size) table.issue='No declared columns. Check the table definition.';
     if(result.tables.has(key)) table.issue='Duplicate or case-conflicting table declarations.';
     result.tables.set(key,table);
     yield;
   }
   if(!result.tables.size) return block('Supply at least one declared table.');
+  for(const entry of indexes){
+    var owner=result.tables.get(entry.owner.toUpperCase());
+    if(!owner||owner.name!==entry.owner||owner.kind!=='table') return block('Missing or ambiguous index owner: '+entry.owner);
+    owner.keys.push(entry.key);
+  }
+  validateDeclaredKeys(result);
   return result;
 }
 
@@ -140,6 +167,7 @@ interface TableComparison {
   issue?: string;
   membership?: 'Table added'|'Table removed'|'Only in Before'|'Only in After';
   differences: ColumnDifference[];
+  keyDifferences:KeyDifference[];
 }
 
 /* Fold only for collision detection. A difference requires exact parent
@@ -149,7 +177,7 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
   var after=yield* comparisonSnapshot(right);
   var groups: TableComparison[]=[];
   var counts={matched:0,retained:0,added:0,removed:0,gaps:0,tablesAdded:0,tablesRemoved:0,
-    modified:0,attributes:0,shifted:0};
+    modified:0,attributes:0,shifted:0,keysAdded:0,keysRemoved:0,keysModified:0,keysRenamed:0};
   var blocked=!sameScope?'Confirm a shared database scope.':
     before.dialect!==after.dialect?'Choose the same dialect for both snapshots.':
     before.blocked?'Before · '+before.blocked:after.blocked?'After · '+after.blocked:'';
@@ -163,7 +191,7 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
     for(const key of ordered){
       yield;
       var a=before.tables.get(key),b=after.tables.get(key);
-      var group: TableComparison={name:(a||b)!.name,before:a,after:b,differences:[]};
+      var group: TableComparison={name:(a||b)!.name,before:a,after:b,differences:[],keyDifferences:[]};
       groups.push(group);
       if(!a?.issue&&!b?.issue&&(!a||!b)){
         if(a&&after.completeSchemas.has(a.schema)){
@@ -186,6 +214,14 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
         continue;
       }
       counts.matched++;
+      group.keyDifferences=compareDeclaredKeys(a.keys,b.keys,!!left.keysComplete,!!right.keysComplete);
+      for(const change of group.keyDifferences){
+        if(change.verdict==='Review') counts.gaps++;
+        else if(change.verdict==='Name only') counts.keysRenamed++;
+        else if(change.verdict==='Modified') counts.keysModified++;
+        else if(change.before.length>change.after.length) counts.keysRemoved+=change.before.length-change.after.length;
+        else counts.keysAdded+=change.after.length-change.before.length;
+      }
       var oldRanks=comparisonRanks(a,b),newRanks=comparisonRanks(b,a);
       var names=new Set([...a.columns.keys(),...b.columns.keys()]);
       for(const name of Array.from(names).sort()){

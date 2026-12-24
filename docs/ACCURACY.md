@@ -56,7 +56,7 @@ Select one shared identifier profile. These are conservative subsets.
 Use simple ASCII names and double embedded double quotes in delimited
 names. The profile does not model server collations or validate type
 availability. Embedded dots, conflicting names after folding, duplicate
-declarations, table constraints and unsupported object kinds can block a
+declarations, unsupported constraints and other object kinds can block a
 comparison or leave a gap. A view replacing a table is unverified.
 Migration scripts and unreadable statement boundaries block comparison.
 
@@ -74,7 +74,7 @@ columns. An unverified attribute can coexist with verified differences.
   bytes and characters, alias resolution or implicit sizing is attempted.
 - Explicit NULL, explicit NOT NULL and omission differ. Inline primary
   keys are shown separately, with the non-null implication identified for
-  T-SQL and PostgreSQL. Key changes themselves are outside this comparison.
+  T-SQL and PostgreSQL. Key changes have separate counts.
 - Defaults compare simple literal spelling, including strings, numbers
   and NULL. Opaque expressions leave a gap. Identity and generation checks
   cover flags only. Seeds, sequence state and expression equivalence
@@ -82,6 +82,34 @@ columns. An unverified attribute can coexist with verified differences.
 - Order compares ranks among retained names. An insertion can shift the
   displayed position without changing that rank. Position never identifies
   a column.
+
+### Declared keys and relationships
+
+Within matched tables the review reads inline and table-level PRIMARY KEY,
+UNIQUE and FOREIGN KEY declarations directly from each snapshot. It also
+reads standalone CREATE INDEX and CREATE UNIQUE INDEX statements. A missing
+key needs a complete key and index list on the side where it is absent.
+Keys belonging to an unmatched table do not contribute to these counts.
+
+- Matching starts with the same kind and exact name, then checks ordered
+  definitions. A single structural match can isolate a name-only edit.
+  Repeated anonymous definitions retain their multiplicity. Ambiguous
+  matches and conflicting names remain unverified. Tuple order is a
+  declaration difference and cannot establish a change in data uniqueness.
+- References need a qualified, declared target. Omitted target columns use
+  its primary key. Explicit columns need a supported primary key, unique
+  constraint or unconditional unique index in the supplied order. Missing
+  columns, mismatched lengths and unresolved targets leave gaps.
+- The review compares explicit ON UPDATE and ON DELETE actions. It reads
+  supported DEFERRABLE and INITIALLY clauses for PostgreSQL and SQLite
+  foreign keys, and for PostgreSQL primary and unique constraints.
+  Unsupported options leave gaps. A declared action alone cannot predict
+  which rows would be affected.
+- Simple indexes preserve uniqueness and the ordered column list with
+  ASC or DESC direction (ASC if omitted). Use a schema-qualified owner,
+  or qualify the SQLite index itself. Predicates, expressions, INCLUDE
+  columns and unsupported options leave gaps. A unique index remains a
+  separate declaration kind from a UNIQUE constraint.
 
 An unchanged result covers only checked declarations. No SQL is run.
 The review cannot establish a rename, conversion safety, actual data loss

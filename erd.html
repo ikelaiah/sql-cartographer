@@ -241,7 +241,7 @@
   <div class="compare-bar">
     <div>
       <h2 id="compare-title">Compare schemas</h2>
-      <span>Tables and column declarations · Local review</span>
+      <span>Tables, columns, keys and indexes · Local review</span>
     </div>
     <label class="compare-profile">Dialect
       <select id="compare-profile">
@@ -262,6 +262,7 @@
         </div>
         <textarea id="compare-before" readonly spellcheck="false" placeholder="Load DDL in the diagram first."></textarea>
         <label><input id="compare-left" type="checkbox"> All columns listed for each Before table</label>
+        <label><input id="compare-left-keys" type="checkbox"> All keys and indexes listed in Before</label>
         <label class="compare-inventory">Complete table inventories in Before
           <input id="compare-left-schemas" type="text" placeholder="Schema names, e.g. dbo, archive" spellcheck="false" aria-describedby="compare-hint">
         </label>
@@ -276,6 +277,7 @@
         </div>
         <textarea id="compare-after" autofocus spellcheck="false" placeholder="Paste a revised CREATE TABLE snapshot here."></textarea>
         <label><input id="compare-right" type="checkbox"> All columns listed for each After table</label>
+        <label><input id="compare-right-keys" type="checkbox"> All keys and indexes listed in After</label>
         <label class="compare-inventory">Complete table inventories in After
           <input id="compare-right-schemas" type="text" placeholder="Schema names, e.g. dbo, archive" spellcheck="false" aria-describedby="compare-hint">
         </label>
@@ -293,11 +295,12 @@
     <section class="compare-body">
       <div class="compare-line">
         <h3>Differences</h3>
-        <input hidden id="compare-filter" type="search" placeholder="Filter by table or column" aria-label="Filter by table or column">
+        <input hidden id="compare-filter" type="search" placeholder="Filter tables, columns, keys or indexes" aria-label="Filter tables, columns, keys or indexes">
       </div>
       <div role="status">
         <p id="compare-status"></p>
         <div id="compare-totals"></div>
+        <div id="compare-key-totals"></div>
       </div>
       <button class="btn" id="compare-retry" hidden>Retry import</button>
       <div id="compare-results"></div>
@@ -454,6 +457,8 @@
 <script src="dist/src/analysis/assessment.js"></script>
 <script src="dist/src/ui/impact-view.js"></script>
 <script src="dist/src/analysis/column-facts.js"></script>
+<script src="dist/src/analysis/key-facts.js"></script>
+<script src="dist/src/analysis/key-diff.js"></script>
 <script src="dist/src/analysis/schema-diff.js"></script>
 <script src="dist/src/ui/schema-compare.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>
