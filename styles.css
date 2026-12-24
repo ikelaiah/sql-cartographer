@@ -164,12 +164,31 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
   color:var(--ink-faint);background:var(--editor);border-right:1px solid var(--rule-soft);
   overflow:hidden;user-select:none;white-space:pre;min-width:46px;
 }
-#sql{
-  flex:1;border:0;background:var(--editor);padding:14px 16px;resize:none;
+#sql,#erd-sql,.sql-highlight{
+  position:relative;flex:1;border:0;background:var(--editor);padding:14px 16px;resize:none;
+  font-variant-ligatures:none;
   font-family:var(--mono);font-size:12.5px;line-height:1.6;tab-size:2;
   white-space:pre;overflow:auto;outline-offset:-2px;
 }
-#sql::placeholder{color:var(--ink-faint)}
+#sql::placeholder,#erd-sql::placeholder{color:var(--ink-faint)}
+.sql-highlight{position:absolute;pointer-events:none;overflow:hidden;margin:0;color:var(--ink)}
+.sql-highlight code{display:block;font:inherit;white-space:inherit;tab-size:inherit}
+.sql-keyword{color:#86bdff}
+.sql-type{color:var(--jade)}
+.sql-string{color:#ffbf76}
+.sql-function{color:var(--coral)}
+.sql-number{color:var(--marigold)}
+.sql-variable{color:var(--pin)}
+.sql-highlight .sql-comment{font-style:normal}
+@media (prefers-color-scheme:light){
+  .sql-keyword{color:#004ec2}
+  .sql-string{color:#a33212}
+}
+@media (forced-colors:none){
+  #sql.sql-colored,#erd-sql.sql-colored{color:transparent;caret-color:var(--ink);background:transparent}
+  .sql-colored::selection{color:HighlightText;background:Highlight}
+}
+@media (forced-colors:active){.sql-highlight{display:none}}
 .large-input-notice{padding:8px 12px;border-top:1px solid #765422;background:var(--chosen);
   color:var(--marigold);font-size:11px;line-height:1.4}
 
@@ -432,12 +451,6 @@ footer{flex:0 0 auto;padding:6px 16px;color:var(--ink-faint);font-size:10.5px;
 
 /* ---------- v2.1.0 ERD page ---------- */
 a.btn{text-decoration:none;display:inline-flex;align-items:center}
-#erd-sql{
-  flex:1;border:0;background:var(--editor);padding:14px 16px;resize:none;
-  font-family:var(--mono);font-size:12.5px;line-height:1.6;tab-size:2;
-  white-space:pre;overflow:auto;outline-offset:-2px;
-}
-#erd-sql::placeholder{color:var(--ink-faint)}
 #erd-canvas{
   flex:1;overflow:auto;position:relative;cursor:grab;touch-action:none;
   background-color:var(--canvas);

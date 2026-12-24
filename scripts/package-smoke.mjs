@@ -46,7 +46,7 @@ try {
     "dist/src/analysis/uses.js", "dist/src/analysis/impact-graph.js", "dist/src/analysis/impact.js",
     "dist/src/report.js", "dist/src/ui/impact-view.js",
     "dist/src/analysis/confidence.js", "dist/src/ui/large-input.js",
-    "dist/src/ui/splitter.js", "dist/src/ui/erd-page.js",
+    "dist/src/ui/splitter.js", "dist/src/ui/erd-page.js", "dist/src/ui/sql-highlight.js",
     "vendor/mermaid/mermaid.min.js"];
   const missing = required.filter((name) => !names.includes(name));
   if (missing.length) throw new Error(`package missing: ${missing.join(", ")}`);

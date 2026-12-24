@@ -572,10 +572,11 @@ and receive a diagnostic rather than being silently guessed.
 
 ### Large inputs
 
-Inputs at or above 100,000 characters show a notice and pause automatic
-re-analysis while editing. This keeps typing responsive. Select **Refresh** to
-analyse the current text explicitly. The threshold is a responsiveness guard,
-not a parser truncation limit; source text and coverage are preserved.
+The Flowchart and ERD source editors highlight SQL as you type. The
+colors follow your system theme. At 100,000 characters and above, the
+editors show plain text and pause automatic re-analysis to keep typing
+responsive. Select **Refresh** to analyse the full text. Source text
+and coverage are preserved.
 
 ### Workspace and filters
 

@@ -97,6 +97,8 @@
             };
             get('btn-erd-sample').click();
             await wait(250);
+            record('ERD highlights sample DDL in an inert mirror', !!d.querySelector('.sql-highlight[aria-hidden=true] .sql-keyword') &&
+                !!d.querySelector('.sql-highlight .sql-type') && get('erd-sql').classList.contains('sql-colored'));
             /* ---- query mode ---- */
             record('query button exists and starts unpressed', !!get('btn-erd-query') &&
                 get('btn-erd-query').getAttribute('aria-pressed') === 'false' &&

@@ -45,9 +45,11 @@
     var pinned = {};
     var stageWidth = 0, stageHeight = 0;
     var overlayRaf = 0;
+    var refreshHighlight = sqlHighlight(sql);
     function drawGutter() {
         if (!gutter || !sql)
             return;
+        refreshHighlight();
         var lines = sql.value.split('\n').length, out = '';
         for (var i = 1; i <= lines; i++)
             out += (i > 1 ? '\n' : '') + i;
@@ -879,6 +881,7 @@
         }
     }
     function render() {
+        drawGutter();
         if (!sql)
             return;
         impact.invalidate();
@@ -974,6 +977,7 @@
     var evidenceTrigger = null;
     if (sql) {
         sql.value = '';
+        sql.addEventListener('input', drawGutter);
         sql.addEventListener('input', schedule);
         sql.addEventListener('scroll', function () { if (gutter)
             gutter.scrollTop = sql.scrollTop; });
