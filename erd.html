@@ -435,7 +435,17 @@
   </header>
   <div class="join-grid">
     <section>
-      <label for="join-sql">Pasted SQL</label>
+      <div class="compare-line">
+        <label for="join-sql">Pasted SQL</label>
+        <label for="join-profile">Dialect
+          <select id="join-profile">
+            <option value="tsql">T-SQL</option>
+            <option value="postgres">PostgreSQL</option>
+            <option value="db2">DB2</option>
+            <option value="sqlite">SQLite</option>
+          </select>
+        </label>
+      </div>
       <p id="join-help">Select the full parent key. Use schema-qualified tables and aliases. Join one or two children directly with INNER or LEFT JOIN. For COUNT or SUM, group by the parent key.</p>
       <div class="editor">
         <textarea id="join-sql" spellcheck="false" aria-describedby="join-help"

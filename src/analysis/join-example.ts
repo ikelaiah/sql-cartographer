@@ -60,7 +60,7 @@ function exampleColumn(entity: SchemaEntity, name: string): number {
   return entity.columns.findIndex(function(c){return c.name===name;});
 }
 
-function exampleTable(entity: SchemaEntity, join?: QueryJoin): ExampleTable | null {
+function exampleTable(entity: SchemaEntity, join?: Pick<QueryJoin,'rightColumns'|'attachToId'|'joinType'>): ExampleTable | null {
   if(entity.kind!=='table'||entity.reviewLimit||entity.unresolved||
       entity.columns.length>EXAMPLE_COLUMNS) return null;
   var primary=-1, foreign=-1, unique: number[]=[];
@@ -201,6 +201,13 @@ function* searchJoinExamples(schema: SchemaResult, plan: QueryPlan, expectation:
     model.projection.push({table:t,column:c,label:model.tables[t].entity.name+'.'+pick.column});
   }
 
+  return yield* searchBoundExamples(model,expectation,budget);
+}
+
+// Every caller has already bound the exact tables, keys, join types and
+// projected positions. Keep the search state private to this invocation.
+function* searchBoundExamples(source:JoinExample,expectation:RowExpectation,budget=EXAMPLE_BUDGET):Generator<number,JoinExample> {
+  const model={...source};
   var children=model.tables.slice(1);
   var unique=children.map(function(child){return child.unique.includes(child.foreign);});
   var fanout=children.length===2&&unique.every(function(u){return !u;});

@@ -35,7 +35,7 @@ function keyTuple(tokens:Token[],start:number,dialect:ImpactDialect,directed=fal
   return null;
 }
 
-function readConstraint(item:Token[],dialect:ImpactDialect,inline?:string):DeclaredKey {
+function readConstraint(item:Token[],dialect:ImpactDialect,inline?:string,sqliteMain=false):DeclaredKey {
   var i=0,name:string|undefined;
   if(item[i]?.u==='CONSTRAINT'){
     name=comparisonName(item[1],dialect)||undefined;
@@ -60,9 +60,15 @@ function readConstraint(item:Token[],dialect:ImpactDialect,inline?:string):Decla
   if(key.kind==='Foreign key'){
     if(item[i++]?.u!=='REFERENCES') return gap('Missing REFERENCES');
     var schema=comparisonName(item[i],dialect),table=comparisonName(item[i+2],dialect);
-    if(!schema||item[i+1]?.v!=='.'||!table) return gap('Use a schema-qualified target');
-    key.target=schema+'.'+table;
-    i+=3;
+    if(sqliteMain&&dialect==='sqlite'){
+      if(!schema||item[i+1]?.v==='.') return gap('Use an unqualified SQLite reference in main');
+      key.target='main.'+schema;
+      i++;
+    }else{
+      if(!schema||item[i+1]?.v!=='.'||!table) return gap('Use a schema-qualified target');
+      key.target=schema+'.'+table;
+      i+=3;
+    }
     if(item[i]?.v==='('){
       var referenced=keyTuple(item,i,dialect);
       if(!referenced) return gap('Invalid referenced columns');
@@ -99,7 +105,7 @@ function readConstraint(item:Token[],dialect:ImpactDialect,inline?:string):Decla
 
 /* Split only top-level clauses. An inline REFERENCES target may contain
    parentheses and SET NULL or SET DEFAULT belongs to its action. */
-function readColumnKeys(table:ComparisonTable,item:Token[],name:string,dialect:ImpactDialect):ComparisonColumn {
+function readColumnKeys(table:ComparisonTable,item:Token[],name:string,dialect:ImpactDialect,sqliteMain=false):ComparisonColumn {
   var fields:Token[]=[],depth=0,primary=false;
   for(var i=0;i<item.length;){
     var token=item[i];
@@ -122,7 +128,7 @@ function readColumnKeys(table:ComparisonTable,item:Token[],name:string,dialect:I
         if(word===')') depth--;
         i++;
       }
-      var key=readConstraint(item.slice(start,i),dialect,name);
+      var key=readConstraint(item.slice(start,i),dialect,name,sqliteMain);
       table.keys.push(key);
       if(key.kind==='Primary key'&&!key.issue) primary=true;
     }else{

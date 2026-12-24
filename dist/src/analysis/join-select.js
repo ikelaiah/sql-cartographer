@@ -1,8 +1,11 @@
 "use strict";
 const JOIN_INT_MIN = -2147483648, JOIN_INT_MAX = 2147483647;
-function readJoinSelect(sql) {
+function readJoinSelect(sql, dialect = 'tsql') {
     var _a, _b, _c, _d, _e;
-    const tokens = tokenize(sql);
+    const parsed = impactTokens(sql, dialect);
+    if (typeof parsed === 'string')
+        return { message: parsed };
+    const tokens = parsed;
     const diagnostic = (_a = tokens.diagnostics) === null || _a === void 0 ? void 0 : _a[0];
     if (diagnostic)
         return { message: diagnostic.message, span: diagnostic.span || undefined };
@@ -19,7 +22,7 @@ function readJoinSelect(sql) {
         return true;
     }
     function name() {
-        const value = comparisonName(tokens[i], 'tsql');
+        const value = comparisonName(tokens[i], dialect);
         if (value)
             i++;
         return value;
@@ -42,7 +45,7 @@ function readJoinSelect(sql) {
         return alias ? { name: table.qualifier + '.' + table.name, alias: alias, span: impactSpan(tokens.slice(start, i)) } : null;
     }
     if (!take('SELECT'))
-        return stop('Start with one T-SQL SELECT.');
+        return stop('Start with one SELECT.');
     const projections = [];
     const counts = [];
     let sum;
@@ -140,7 +143,7 @@ function readJoinSelect(sql) {
                     return stop('Compare the child column with a whole number.');
                 const value = Number(literal.v) * (negative ? -1 : 1);
                 if (value < JOIN_INT_MIN || value > JOIN_INT_MAX)
-                    return stop('Use an integer in the T-SQL INT range.');
+                    return stop('Use an integer in the signed 32-bit range.');
                 i++;
                 test = { operator, value };
             }
@@ -204,18 +207,20 @@ function joinColumnList(names) {
 function declaredJoinInteger(side, name) {
     var _a, _b;
     const declared = side.table.columns.get(name.toUpperCase());
-    const field = side.entity.columns.find(column => column.name === name);
+    const field = side.entity.columns.find(column => column.name.toUpperCase() === name.toUpperCase());
     return !!field && reviewableInteger(field) && (declared === null || declared === void 0 ? void 0 : declared.name) === name && !declared.issue &&
         ((_a = declared.facts.Nullability) === null || _a === void 0 ? void 0 : _a.value) === 'NOT NULL' && /^(INT|INTEGER)$/.test(((_b = declared.facts.Type) === null || _b === void 0 ? void 0 : _b.value) || '');
 }
 /** Check the complete pasted statement against the current immutable ERD
     snapshot. All evidence addresses the original SQL or DDL, never a plan. */
-function reviewPastedJoin(schema, sql, expectation) {
+function reviewPastedJoin(schema, sql, expectation, dialect = 'tsql') {
     var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
     function stop(state, message, span, source = 'SQL') {
         return { state, message, expectation, findings: [], evidence: span ? [{ source, span, label: 'Inspect ' + source }] : [] };
     }
-    const query = readJoinSelect(sql);
+    if (!['tsql', 'postgres', 'db2', 'sqlite'].includes(dialect))
+        return stop('unsupported', 'Choose a supported SQL profile.');
+    const query = readJoinSelect(sql, dialect);
     if ('message' in query)
         return stop('unsupported', query.message, query.span);
     const { parent, child, projections, kind, sibling } = query;
@@ -233,13 +238,17 @@ function reviewPastedJoin(schema, sql, expectation) {
     }
     // Diagram IDs can fold case or resolve a last-name match. The snapshot
     // reader preserves the declared spelling and validates original key pairs.
-    const job = comparisonSnapshot({ text: schema.text, complete: true, dialect: 'tsql' });
+    const sqlite = dialect === 'sqlite';
+    const job = comparisonSnapshot({ text: schema.text, complete: true, dialect }, sqlite);
     let step = job.next();
     while (!step.done)
         step = job.next();
     const snapshot = step.value;
     if (snapshot.blocked)
         return stop('unresolved', 'Check the DDL. ' + snapshot.blocked);
+    if (sqlite && Array.from(snapshot.tables.values()).some(t => t.schema !== 'main')) {
+        return stop('unsupported', 'Use main for every SQLite table and unqualified names in REFERENCES.');
+    }
     function bind(source) {
         const table = snapshot.tables.get(source.name.toUpperCase());
         if (!table || table.name !== source.name || table.kind !== 'table' || table.issue)
@@ -329,9 +338,13 @@ function reviewPastedJoin(schema, sql, expectation) {
             }
             return stop('unresolved', 'No exact declared foreign key matches this ON equality. Check the complete set of column pairs and the qualified target.', equalities[0].on);
         }
-        const exact = schema.relationships.some(r => r.resolution === 'exact' && r.fromId === parentTable.entity.id && r.toId === target.entity.id &&
+        // The snapshot above already bound exact profile spellings and ruled
+        // out collisions. The diagram retains the original identifier case.
+        const same = (a, b) => a.toUpperCase() === b.toUpperCase();
+        const exact = schema.relationships.some(r => (r.resolution === 'exact' || sqlite && r.resolution === 'heuristic') &&
+            r.fromId === parentTable.entity.id && r.toId === target.entity.id &&
             r.fromColumns.length === pair.columns.length && r.toColumns.length === pair.columns.length &&
-            pair.columns.every((name, i) => r.fromColumns[i] === pair.remote[i] && r.toColumns[i] === name));
+            pair.columns.every((name, i) => same(r.fromColumns[i], pair.remote[i]) && same(r.toColumns[i], name)));
         if (!exact)
             return stop('unresolved', 'Check the exact table and foreign key declaration.', pair.span, 'DDL');
         for (const [side, columns] of [[parentTable, parentKey.columns], [target, pair.columns]]) {
@@ -376,8 +389,9 @@ function reviewPastedJoin(schema, sql, expectation) {
         }
         const primary = childTable.keys.find(k => !k.issue && k.kind === 'Primary key' && k.columns.includes(ref.name));
         const nullability = (_a = column.facts.Nullability) === null || _a === void 0 ? void 0 : _a.value;
-        const nonNull = nullability === 'NOT NULL' || !!primary;
-        if (column.issue || column.facts.Generated || (!nullability && !primary) || (primary && nullability === 'NULL')) {
+        // A SQLite rowid table can admit NULL in a declared primary key.
+        const nonNull = nullability === 'NOT NULL' || !!primary && !sqlite;
+        if (column.issue || column.facts.Generated || (!nullability && !nonNull) || (primary && nullability === 'NULL')) {
             return stop('unresolved', purpose + ' needs a known column type and nullability. Check its declaration.', column.declaration, 'DDL');
         }
         evidence.push({ source: 'DDL', label: purpose + ' column', span: column.declaration });
@@ -397,8 +411,8 @@ function reviewPastedJoin(schema, sql, expectation) {
         }
         // A fixed value can complete a unique (FK, flag) pair or fix an
         // independent child key. Exclude filtered indexes and other opaque keys.
-        const real = joinFilterRange(test, nonNull);
-        const fixedKey = real === 'single-value' && !unique && right.table.keys.find(k => !k.issue &&
+        const real = sqlite && 'value' in test && test.operator !== '=' ? 'some' : joinFilterRange(test, nonNull);
+        const fixedKey = real === 'single-value' && (test.operator !== 'IS NULL' || dialect === 'tsql') && !unique && right.table.keys.find(k => !k.issue &&
             (k.kind === 'Primary key' || k.kind === 'Unique constraint' || k.unique) && k.columns.includes(ref.name) &&
             k.columns.every(name => name === fk || name === ref.name));
         if (fixedKey)
@@ -444,7 +458,7 @@ function reviewPastedJoin(schema, sql, expectation) {
             const bound = childColumn(argument, 'COUNT');
             if ('findings' in bound)
                 return bound;
-            if (((_j = bound.column.facts.Type) === null || _j === void 0 ? void 0 : _j.value) === 'TEXT') {
+            if (dialect === 'tsql' && ((_j = bound.column.facts.Type) === null || _j === void 0 ? void 0 : _j.value) === 'TEXT') {
                 return stop('unsupported', 'T-SQL COUNT does not accept a TEXT argument.', bound.column.declaration, 'DDL');
             }
             // A predicate on this same column narrows the values on real
@@ -456,6 +470,40 @@ function reviewPastedJoin(schema, sql, expectation) {
         if (counts.length)
             bounds.counts = counts;
     }
-    return { key, joinType: kind, siblingType: sibling === null || sibling === void 0 ? void 0 : sibling.kind, expectation, evidence, bounds, findings: pastedJoinFindings(bounds, expectation) };
+    const example = pastedExample(schema, query, bounds, other ? [left, right, other] : [left, right], dialect);
+    return { key, joinType: kind, siblingType: sibling === null || sibling === void 0 ? void 0 : sibling.kind, expectation, evidence, bounds, example, findings: pastedJoinFindings(bounds, expectation) };
+}
+// Carry the verified bindings into the bag model without asking the query
+// planner for another path. Decline every shape the evaluator cannot model.
+function pastedExample(schema, query, bounds, sides, dialect) {
+    var _a, _b, _c;
+    if (query.filter || query.group || bounds.composite || bounds.limited || ((_a = bounds.sibling) === null || _a === void 0 ? void 0 : _a.limited) ||
+        query.projections.length > EXAMPLE_COLUMNS || schema.diagnostics.some(d => dialect !== 'sqlite' || d.code !== 'schema_unresolved_reference'))
+        return;
+    if (!exampleDeclarations(schemaStatements(tokenize(schema.text))))
+        return;
+    const model = { status: 'unsupported', message: '', tried: 0, tables: [], projection: [] };
+    const branches = [bounds, bounds.sibling];
+    for (const [i, side] of sides.entries()) {
+        const branch = branches[i - 1];
+        const fk = branch && side.entity.columns.find(c => c.name.toUpperCase() === branch.fk.toUpperCase());
+        if (branch && !fk)
+            return;
+        const table = exampleTable(side.entity, branch && fk ? {
+            rightColumns: [fk.name], attachToId: sides[0].entity.id, joinType: branch.joinType
+        } : undefined);
+        if (!table || branch && table.unique.includes(table.foreign) !== branch.unique)
+            return;
+        model.tables.push(table);
+    }
+    const aliases = [query.parent.alias, query.child.alias, (_b = query.sibling) === null || _b === void 0 ? void 0 : _b.child.alias];
+    for (const ref of query.projections) {
+        const table = aliases.indexOf(ref.qualifier);
+        const column = (_c = model.tables[table]) === null || _c === void 0 ? void 0 : _c.entity.columns.findIndex(c => c.name.toUpperCase() === ref.name.toUpperCase());
+        if (column === undefined || column < 0)
+            return;
+        model.projection.push({ table, column, label: ref.qualifier + '.' + ref.name });
+    }
+    return model;
 }
 //# sourceMappingURL=join-select.js.map

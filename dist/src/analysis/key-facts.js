@@ -20,8 +20,8 @@ function keyTuple(tokens, start, dialect, directed = false) {
     }
     return null;
 }
-function readConstraint(item, dialect, inline) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q;
+function readConstraint(item, dialect, inline, sqliteMain = false) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r;
     var i = 0, name;
     if (((_a = item[i]) === null || _a === void 0 ? void 0 : _a.u) === 'CONSTRAINT') {
         name = comparisonName(item[1], dialect) || undefined;
@@ -53,11 +53,19 @@ function readConstraint(item, dialect, inline) {
         if (((_d = item[i++]) === null || _d === void 0 ? void 0 : _d.u) !== 'REFERENCES')
             return gap('Missing REFERENCES');
         var schema = comparisonName(item[i], dialect), table = comparisonName(item[i + 2], dialect);
-        if (!schema || ((_e = item[i + 1]) === null || _e === void 0 ? void 0 : _e.v) !== '.' || !table)
-            return gap('Use a schema-qualified target');
-        key.target = schema + '.' + table;
-        i += 3;
-        if (((_f = item[i]) === null || _f === void 0 ? void 0 : _f.v) === '(') {
+        if (sqliteMain && dialect === 'sqlite') {
+            if (!schema || ((_e = item[i + 1]) === null || _e === void 0 ? void 0 : _e.v) === '.')
+                return gap('Use an unqualified SQLite reference in main');
+            key.target = 'main.' + schema;
+            i++;
+        }
+        else {
+            if (!schema || ((_f = item[i + 1]) === null || _f === void 0 ? void 0 : _f.v) !== '.' || !table)
+                return gap('Use a schema-qualified target');
+            key.target = schema + '.' + table;
+            i += 3;
+        }
+        if (((_g = item[i]) === null || _g === void 0 ? void 0 : _g.v) === '(') {
             var referenced = keyTuple(item, i, dialect);
             if (!referenced)
                 return gap('Invalid referenced columns');
@@ -66,11 +74,11 @@ function readConstraint(item, dialect, inline) {
         }
         else
             key.implicit = true;
-        while (((_g = item[i]) === null || _g === void 0 ? void 0 : _g.u) === 'ON') {
-            var event = (_h = item[i + 1]) === null || _h === void 0 ? void 0 : _h.u, action = (_j = item[i + 2]) === null || _j === void 0 ? void 0 : _j.u;
+        while (((_h = item[i]) === null || _h === void 0 ? void 0 : _h.u) === 'ON') {
+            var event = (_j = item[i + 1]) === null || _j === void 0 ? void 0 : _j.u, action = (_k = item[i + 2]) === null || _k === void 0 ? void 0 : _k.u;
             i += 3;
             if (action === 'SET' || action === 'NO')
-                action += ' ' + ((_k = item[i++]) === null || _k === void 0 ? void 0 : _k.u);
+                action += ' ' + ((_l = item[i++]) === null || _l === void 0 ? void 0 : _l.u);
             if (!/^(CASCADE|SET NULL|SET DEFAULT|NO ACTION|RESTRICT)$/.test(action) ||
                 dialect === 'tsql' && action === 'RESTRICT')
                 return gap('Unsupported referential action');
@@ -83,15 +91,15 @@ function readConstraint(item, dialect, inline) {
         }
     }
     if (dialect === 'postgres' || dialect === 'sqlite' && key.kind === 'Foreign key') {
-        if (((_l = item[i]) === null || _l === void 0 ? void 0 : _l.u) === 'NOT' && ((_m = item[i + 1]) === null || _m === void 0 ? void 0 : _m.u) === 'DEFERRABLE') {
+        if (((_m = item[i]) === null || _m === void 0 ? void 0 : _m.u) === 'NOT' && ((_o = item[i + 1]) === null || _o === void 0 ? void 0 : _o.u) === 'DEFERRABLE') {
             key.deferral = 'NOT DEFERRABLE';
             i += 2;
         }
-        else if (((_o = item[i]) === null || _o === void 0 ? void 0 : _o.u) === 'DEFERRABLE') {
+        else if (((_p = item[i]) === null || _p === void 0 ? void 0 : _p.u) === 'DEFERRABLE') {
             key.deferral = 'DEFERRABLE';
             i++;
         }
-        if (((_p = item[i]) === null || _p === void 0 ? void 0 : _p.u) === 'INITIALLY' && /^(IMMEDIATE|DEFERRED)$/.test((_q = item[i + 1]) === null || _q === void 0 ? void 0 : _q.u)) {
+        if (((_q = item[i]) === null || _q === void 0 ? void 0 : _q.u) === 'INITIALLY' && /^(IMMEDIATE|DEFERRED)$/.test((_r = item[i + 1]) === null || _r === void 0 ? void 0 : _r.u)) {
             if (item[i + 1].u === 'DEFERRED' && key.deferral !== 'DEFERRABLE')
                 return gap('Unclear deferral mode');
             key.deferral = (key.deferral ? key.deferral + ' ' : '') + 'INITIALLY ' + item[i + 1].u;
@@ -102,7 +110,7 @@ function readConstraint(item, dialect, inline) {
 }
 /* Split only top-level clauses. An inline REFERENCES target may contain
    parentheses and SET NULL or SET DEFAULT belongs to its action. */
-function readColumnKeys(table, item, name, dialect) {
+function readColumnKeys(table, item, name, dialect, sqliteMain = false) {
     var _a, _b, _c;
     var fields = [], depth = 0, primary = false;
     for (var i = 0; i < item.length;) {
@@ -130,7 +138,7 @@ function readColumnKeys(table, item, name, dialect) {
                     depth--;
                 i++;
             }
-            var key = readConstraint(item.slice(start, i), dialect, name);
+            var key = readConstraint(item.slice(start, i), dialect, name, sqliteMain);
             table.keys.push(key);
             if (key.kind === 'Primary key' && !key.issue)
                 primary = true;

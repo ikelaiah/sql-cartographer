@@ -28,6 +28,10 @@ The separate Join Detective check uses Node's built-in SQLite on current
 Node 22 or newer. It compares synthetic results against fixed queries in
 disposable in-memory databases with foreign keys enabled. The browser
 runtime includes neither the verifier nor a database engine.
+The same command runs the hand-labelled rail holdout from
+`scripts/join-qualification.mjs`. Review profile counts separately from
+the historical release metrics. The [pasted join matrix](ACCURACY.md#pasted-join-qualification)
+documents the assumptions and blocked cases.
 
 The generated `dist/` tree is the browser runtime. Serve the repository root
 and open these pages:
@@ -35,6 +39,8 @@ and open these pages:
 - `tests/index.html` — golden, parity, layout, workspace, catalogue, report,
   scale, realistic-corpus, and the query-builder engine checks.
 - `erd.html` — the schema DDL / entity relationship diagram page.
+- `tests/join-benchmark.html` — first check and 20 warm samples for
+  results, scrolling, evidence and cancelling a pending example.
 - `tests/fuzz.html` — 400 deterministic mutation cases.
 - `tests/ui.html` — browser interaction and large-input responsiveness.
 - `tests/erd-ui.html` — ERD query-builder interaction: query mode, on-card
