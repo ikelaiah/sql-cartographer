@@ -110,13 +110,11 @@ function comparisonColumn(name, item, ordinal, dialect) {
 }
 /* Ordinals are evidence, never identity. Only compare rank in the shared
    subsequence so an added or removed predecessor cannot cause a reorder. */
-function comparisonRanks(table, other) {
-    var _a;
+function comparisonRanks(columns, paired) {
     var ranks = new Map();
-    for (const [id, c] of table.columns) {
-        if (((_a = other.columns.get(id)) === null || _a === void 0 ? void 0 : _a.name) === c.name)
+    for (const id of columns.keys())
+        if (paired.has(id))
             ranks.set(id, ranks.size + 1);
-    }
     return ranks;
 }
 function attributeChanges(a, b, oldRank, newRank) {

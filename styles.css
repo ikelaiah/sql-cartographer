@@ -755,6 +755,25 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .compare-inventory input::placeholder,#compare-filter::placeholder{color:var(--ink-faint);opacity:1}
 #compare-filter{width:min(100%,285px);margin:0 0 0 auto}
 #compare-totals,#compare-key-totals{font-weight:600}
+#compare-renames{border:1px solid var(--rule);border-radius:var(--r);margin:10px 0}
+#compare-renames summary{padding:10px 12px;font-weight:600;cursor:pointer;color:var(--steel);background:var(--toolbar)}
+#compare-renames summary:hover{background:var(--hover)}
+.rename-body{padding:12px}
+#compare-source{max-width:100%;min-width:0;font:13px var(--mono)}
+.rename-body .compare-line label{margin-right:0;font-size:13px}
+.rename-body [data-action=undo]{margin-left:auto}
+.rename-decision{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:8px}
+.rename-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}
+.rename-choices button.btn{
+  display:block;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;
+  text-transform:none;letter-spacing:normal;font:600 13px/1.5 var(--mono);padding:9px 12px
+}
+.rename-choices button span{display:block;font:400 12px/1.5 var(--sans);margin-top:3px}
+.rename-choices button[aria-pressed=true]{background:var(--chosen);color:var(--marigold);border-color:currentColor}
+.rename-preview .compare-pair{margin:12px 0;border:1px solid var(--rule);border-radius:var(--r)}
+.rename-preview .compare-pair section{padding:10px 12px;font-weight:600}
+#compare-dialog .rename-preview pre{margin-bottom:0;max-height:180px;overflow:auto}
+#compare-renames button:focus{outline:2px solid var(--steel);outline-offset:2px}
 #compare-dialog .compare-key-note{white-space:pre-line;color:var(--ink);line-height:1.65}
 #compare-facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #compare-facts button{font:600 13px/1.5 var(--mono);text-transform:none;letter-spacing:0;overflow-wrap:anywhere;min-width:0}

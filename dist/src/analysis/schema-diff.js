@@ -157,17 +157,23 @@ function* comparisonSnapshot(input) {
 }
 /* Fold only for collision detection. A difference requires exact parent
    identity and evidence of absence on the opposite side. */
-function* compareSchemaColumns(left, right, sameScope) {
+function* compareSchemaColumns(left, right, sameScope, decisions = []) {
+    var _a;
     var before = yield* comparisonSnapshot(left);
     var after = yield* comparisonSnapshot(right);
     var groups = [];
     var counts = { matched: 0, retained: 0, added: 0, removed: 0, gaps: 0, tablesAdded: 0, tablesRemoved: 0,
-        modified: 0, attributes: 0, shifted: 0, keysAdded: 0, keysRemoved: 0, keysModified: 0, keysRenamed: 0 };
+        modified: 0, attributes: 0, shifted: 0, keysAdded: 0, keysRemoved: 0, keysModified: 0, keysRenamed: 0,
+        tablesRenamed: 0, columnsRenamed: 0 };
     var blocked = !sameScope ? 'Confirm a shared database scope.' :
         before.dialect !== after.dialect ? 'Choose the same dialect for both snapshots.' :
             before.blocked ? 'Before · ' + before.blocked : after.blocked ? 'After · ' + after.blocked : '';
-    if (!blocked) {
-        var keys = new Set([...before.tables.keys(), ...after.tables.keys()]);
+    var mapping = blocked || validateRenames(before, after, decisions);
+    if (typeof mapping === 'string')
+        blocked = mapping;
+    else {
+        var oldTables = renameLookup(before.tables, mapping.tables);
+        var keys = new Set([...oldTables.keys(), ...after.tables.keys()]);
         var ordered = Array.from(keys).sort(function (x, y) {
             var sx = x.slice(0, x.indexOf('.')), sy = y.slice(0, y.indexOf('.'));
             if (sx !== sy)
@@ -176,7 +182,7 @@ function* compareSchemaColumns(left, right, sameScope) {
         });
         for (const key of ordered) {
             yield;
-            var a = before.tables.get(key), b = after.tables.get(key);
+            var a = oldTables.get(key), b = after.tables.get(key);
             var group = { name: (a || b).name, before: a, after: b, differences: [], keyDifferences: [] };
             groups.push(group);
             if (!(a === null || a === void 0 ? void 0 : a.issue) && !(b === null || b === void 0 ? void 0 : b.issue) && (!a || !b)) {
@@ -195,14 +201,19 @@ function* compareSchemaColumns(left, right, sameScope) {
                 }
                 continue;
             }
-            if ((a === null || a === void 0 ? void 0 : a.issue) || (b === null || b === void 0 ? void 0 : b.issue) || !a || !b || a.name !== b.name) {
+            if ((a === null || a === void 0 ? void 0 : a.issue) || (b === null || b === void 0 ? void 0 : b.issue) || !a || !b || (mapping.tables.get(a.name) || a.name) !== b.name) {
                 group.issue = (a === null || a === void 0 ? void 0 : a.issue) ? 'Before · ' + a.issue : (b === null || b === void 0 ? void 0 : b.issue) ? 'After · ' + b.issue :
                     'Table spelling differs by case. Check both declarations.';
                 counts.gaps++;
                 continue;
             }
             counts.matched++;
-            group.keyDifferences = compareDeclaredKeys(a.keys, b.keys, !!left.keysComplete, !!right.keysComplete);
+            if (a.name !== b.name) {
+                group.renamed = true;
+                group.name = a.name + ' → ' + b.name;
+                counts.tablesRenamed++;
+            }
+            group.keyDifferences = mappedKeyDifferences(a, b, mapping, !!left.keysComplete, !!right.keysComplete);
             for (const change of group.keyDifferences) {
                 if (change.verdict === 'Review')
                     counts.gaps++;
@@ -215,14 +226,24 @@ function* compareSchemaColumns(left, right, sameScope) {
                 else
                     counts.keysAdded += change.after.length - change.before.length;
             }
-            var oldRanks = comparisonRanks(a, b), newRanks = comparisonRanks(b, a);
-            var names = new Set([...a.columns.keys(), ...b.columns.keys()]);
+            var moves = mapping.columns.get(a.name), oldColumns = renameLookup(a.columns, moves);
+            var paired = new Set();
+            for (const [id, c] of oldColumns) {
+                if (((moves === null || moves === void 0 ? void 0 : moves.get(c.name)) || c.name) === ((_a = b.columns.get(id)) === null || _a === void 0 ? void 0 : _a.name))
+                    paired.add(id);
+            }
+            var oldRanks = comparisonRanks(oldColumns, paired), newRanks = comparisonRanks(b.columns, paired);
+            var names = new Set([...oldColumns.keys(), ...b.columns.keys()]);
             for (const name of Array.from(names).sort()) {
-                var oldColumn = a.columns.get(name), newColumn = b.columns.get(name);
+                var oldColumn = oldColumns.get(name), newColumn = b.columns.get(name);
                 var verdict;
                 if (oldColumn && newColumn) {
-                    if (oldColumn.name === newColumn.name) {
-                        counts.retained++;
+                    if (paired.has(name)) {
+                        var renamed = oldColumn.name !== newColumn.name;
+                        if (renamed)
+                            counts.columnsRenamed++;
+                        else
+                            counts.retained++;
                         var changes = attributeChanges(oldColumn, newColumn, oldRanks.get(name), newRanks.get(name));
                         var unknown = oldColumn.issue || newColumn.issue;
                         var shifted = oldColumn.ordinal !== newColumn.ordinal && oldRanks.get(name) === newRanks.get(name);
@@ -234,9 +255,9 @@ function* compareSchemaColumns(left, right, sameScope) {
                             counts.modified++;
                             counts.attributes += changes.length;
                         }
-                        if (changes.length || unknown || shifted)
+                        if (renamed || changes.length || unknown || shifted)
                             group.differences.push({ before: oldColumn, after: newColumn,
-                                changes: changes, verdict: changes.length ? 'Modified' : unknown ? 'Review' : 'Shifted' });
+                                changes: changes, verdict: renamed ? 'Renamed' : changes.length ? 'Modified' : unknown ? 'Review' : 'Shifted' });
                         continue;
                     }
                     verdict = 'Case conflict';

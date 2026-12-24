@@ -297,6 +297,30 @@ clears After. Closing keeps the draft in this tab. Editing either snapshot
 or changing dialect requires fresh confirmation. The diagram, query and DDL
 stay unchanged. See [comparison limits](ACCURACY.md#schema-comparison).
 
+#### Review a possible rename
+
+With both column lists confirmed in the example above, expand **Review
+renames**. Choose `dbo.Student.Fee` under **Before**, then select
+`dbo.Student.Tuition`. Check the two declarations. The review still counts
+one removal and one addition until you choose **Confirm rename**.
+
+- **Confirm rename** replaces those two rows with one confirmed rename.
+  If Tuition also changed to BIGINT, the same row shows the type change.
+- **Reject pair** hides that candidate and leaves the counts alone. Try
+  adding `Charge INT` beside Tuition in After to see competing candidates.
+  **Manual choice** lets you inspect a pair with no matching clues.
+- **Undo last decision** reverses the last confirmation, rejection or
+  removal. **Remove pairing** lets you undo a specific confirmed pair.
+
+For a table rename, confirm the complete table inventory for the same
+schema on both sides. Pair the tables first to review their columns.
+Removing a table pairing clears the column decisions that depend on it.
+Undo restores them together.
+
+Decisions apply only to this comparison. Editing either snapshot, changing
+scope, coverage or dialect, or closing the dialog clears the decisions.
+The After draft can stay in the tab. No DDL or saved query is rewritten.
+
 #### Review a composite foreign key
 
 Try this Before snapshot in **Compare schemas** with T-SQL selected.
