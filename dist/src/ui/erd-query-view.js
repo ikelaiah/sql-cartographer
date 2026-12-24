@@ -27,7 +27,7 @@ function qbViewReview(review, pasted = false) {
             row.className = 'qb-finding' + (finding.warning ? ' risk' : '');
             row.setAttribute('data-rule', finding.rule);
             var title = document.createElement('strong');
-            title.textContent = finding.title + ' · ' + finding.state;
+            title.textContent = finding.rule === 'count' ? finding.title : finding.title + ' · ' + finding.state;
             row.insertBefore(title, row.firstChild);
         });
     }

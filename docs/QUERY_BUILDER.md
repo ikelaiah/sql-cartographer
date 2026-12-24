@@ -159,6 +159,11 @@ WHERE can remove a parent even after a LEFT JOIN. The review explains
 missing keys and possible duplicates separately. Changing the expectation
 updates the warnings and leaves the query intact.
 
+For [grouped counts](USER_GUIDE.md#compare-counts-in-a-grouped-join),
+the expectation applies to output groups. Inspect the grouping key,
+each COUNT expression and the child column declaration to see why a
+missing group differs from a count of zero.
+
 The draft stays in this tab until cleared or the page closes. Editing
 either source invalidates findings immediately. Refresh the diagram
 after changing the DDL if analysis is paused. Returning to the builder
@@ -328,8 +333,9 @@ explicit slot per browser rather than an auto-saved library.
 - No silent cartesian products and no silent row caps.
 - No execution, validation, or connection to a database.
 - No multiple instances of the same table except the explicit self-join copy.
-- No `HAVING`, window functions, or `COUNT(*)`; aggregate support is `GROUP BY`
-  over picked columns only.
+- The builder generates aggregates over picked columns only. It does not
+  generate `HAVING`, window functions or `COUNT(*)`. The separate pasted
+  review can explain grouped `COUNT(*)`.
 - No automatic storage: a query is saved only when you choose Save, and only
   one saved query exists per browser. Layouts and queries are independent
   keys, so forgetting one never drops the other.

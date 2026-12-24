@@ -58,7 +58,7 @@ function createPastedJoinView(current, render) {
         evidence.scrollIntoView({ block: 'nearest' });
     }
     function run() {
-        var _a, _b, _c;
+        var _a, _b, _c, _d;
         const schema = current();
         if (!dialog.open || !schema || check.disabled || pending)
             return;
@@ -70,7 +70,12 @@ function createPastedJoinView(current, render) {
         get('key').textContent = lastKey;
         get('choice').hidden = !lastKey;
         const filter = (_a = review.bounds) === null || _a === void 0 ? void 0 : _a.filter;
-        get('status').textContent = filter ? filter.placement + ' filter on ' + ((_b = review.bounds) === null || _b === void 0 ? void 0 : _b.child) + ' · ' + filter.condition : '';
+        const context = [];
+        if ((_b = review.bounds) === null || _b === void 0 ? void 0 : _b.counts)
+            context.push('Grouped by ' + review.key);
+        if (filter)
+            context.push(filter.placement + ' filter on ' + ((_c = review.bounds) === null || _c === void 0 ? void 0 : _c.child) + ' · ' + filter.condition);
+        get('status').textContent = context.join(' · ');
         const valid = () => ticket === revision && dialog.open && current() === schema && input.value === sql;
         // A different expectation changes warnings only. Avoid parsing a large
         // DDL snapshot a second time when the user makes the first choice.
@@ -95,7 +100,7 @@ function createPastedJoinView(current, render) {
             if (lastKey)
                 choice.focus();
             else
-                (_c = result.querySelector('button')) === null || _c === void 0 ? void 0 : _c.focus();
+                (_d = result.querySelector('button')) === null || _d === void 0 ? void 0 : _d.focus();
             get('heading').scrollIntoView({ block: 'nearest' });
         }
     }

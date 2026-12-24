@@ -312,11 +312,22 @@ can complete a declared unique key together with the join equality.
 This uses T-SQL uniqueness for NULL combinations. SQLite fixture checks
 cover shared join semantics, not that dialect-specific uniqueness rule.
 
+Grouped review requires the selected parent primary key as the only GROUP
+BY column and the only unaggregated projection. Include COUNT(*), COUNT of
+one declared child column, or both. Simple aggregate labels with or without
+AS are supported. Child arguments require known nullability. The review
+describes the rows entering each group and the contribution of NULL values.
+An absent group has no count. The one-row bound applies to the grouped
+output even if several rows enter a group. These are structural statements
+assuming successful execution. Runtime errors such as COUNT overflow are
+outside the review.
+
 This check does not search for an alternative join path. An ambiguous name,
 missing key or name-only diagram match cannot establish the written pair.
 Uncertain uniqueness can leave the match bound unknown even when LEFT
 preservation is established. Parent filters, OR, extra conditions or joins, wildcards,
-expressions, output aliases, sorting, grouping, DISTINCT, limits, subqueries
+other expressions, nonaggregate aliases, sorting, other grouping forms,
+HAVING, global aggregates, windows, DISTINCT, limits, subqueries
 and additional statements prevent a result. The review checks the supported
 structure against supplied declarations without running the SQL.
 

@@ -138,6 +138,52 @@ try {
     if (parents.size < rows.length) assert.equal(repetition.warning, true, sql);
   }
   console.log(`SQLite verified ${cases.length} filter placement and NULL controls.`);
+
+  // Compare exact groups, including the distinction between no group
+  // and a group whose child argument contributes zero non-NULL values.
+  let grouped = 0;
+  function checkGroups(kind, filter, column, expected) {
+    const sql = `SELECT s.StudentId, COUNT(*) AS JoinedRows, COUNT(g.${column}) AS Valued
+      FROM main.Student s ${kind} JOIN main.Guardian g ON g.StudentId = s.StudentId ${filter}
+      GROUP BY s.StudentId`;
+    const rows = school.prepare(sql).all().map(row => [row.StudentId, row.JoinedRows, row.Valued]);
+    assert.deepEqual(rows.sort(), expected.sort(), sql);
+    const review = engine.reviewPastedJoin(schema, sql, "exactly");
+    assert.equal(review.findings.length, 4, review.message || sql);
+    const [inclusion, repetition] = review.findings;
+    const [star, argument] = review.bounds.counts;
+    assert.equal(star.kind, "rows", sql);
+    assert.equal(repetition.state, "proven", sql);
+    assert.equal(new Set(rows.map(row => row[0])).size, rows.length, sql);
+    if (!inclusion.warning) assert.equal(rows.length, school.prepare("SELECT * FROM Student").all().length, sql);
+    if (inclusion.title === "No result rows") assert.equal(rows.length, 0, sql);
+    for (const [, total, valued] of rows) {
+      assert.ok(total >= 1 && valued <= total, sql);
+      if (argument.kind === "null" || review.bounds.filter?.real === "none") assert.equal(valued, 0, sql);
+      if (argument.kind === "non-null" && (kind === "INNER" || filter.startsWith("WHERE") && !review.bounds.filter.acceptsNull)) {
+        assert.equal(valued, total, sql);
+      }
+    }
+    grouped++;
+  }
+  checkGroups("LEFT", "", "GuardianId", [[1,2,2],[2,1,0],[3,1,1]]);
+  checkGroups("INNER", "", "GuardianId", [[1,2,2],[3,1,1]]);
+  checkGroups("LEFT", "AND g.ActiveFlag=1", "GuardianId", [[1,1,1],[2,1,0],[3,1,0]]);
+  checkGroups("LEFT", "WHERE g.ActiveFlag=1", "GuardianId", [[1,1,1]]);
+  checkGroups("LEFT", "WHERE g.GuardianId IS NULL", "GuardianId", [[2,1,0]]);
+  checkGroups("INNER", "WHERE g.GuardianId IS NULL", "GuardianId", []);
+  checkGroups("LEFT", "", "Score", [[1,2,0],[2,1,0],[3,1,1]]);
+  checkGroups("INNER", "", "Score", [[1,2,0],[3,1,1]]);
+  checkGroups("LEFT", "WHERE g.Score IS NULL", "Score", [[1,2,0],[2,1,0]]);
+  checkGroups("LEFT", "AND g.Score IS NOT NULL", "Score", [[1,1,0],[2,1,0],[3,1,1]]);
+  checkGroups("LEFT", "WHERE g.Score IS NOT NULL", "Score", [[3,1,1]]);
+  school.exec("DELETE FROM Guardian");
+  checkGroups("LEFT", "", "GuardianId", [[1,1,0],[2,1,0],[3,1,0]]);
+  checkGroups("INNER", "", "GuardianId", []);
+  school.exec("DELETE FROM Student");
+  checkGroups("LEFT", "", "GuardianId", []);
+  checkGroups("INNER", "", "GuardianId", []);
+  console.log(`SQLite verified ${grouped} grouped count controls.`);
 } finally {
   school.close();
 }
