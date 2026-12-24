@@ -157,11 +157,12 @@ function* comparisonSnapshot(input: ComparisonInput): Generator<void,ComparisonS
 interface ColumnDifference {
   before?: ComparisonColumn;
   after?: ComparisonColumn;
-  verdict: 'Added'|'Removed'|'Only in Before'|'Only in After'|'Case conflict'|'Modified'|'Review'|'Shifted';
+  verdict: 'Added'|'Removed'|'Only in Before'|'Only in After'|'Case conflict'|'Modified'|'Review'|'Shifted'|'Renamed';
   changes?: AttributeChange[];
 }
 interface TableComparison {
   name: string;
+  renamed?:boolean;
   before?: ComparisonTable;
   after?: ComparisonTable;
   issue?: string;
@@ -172,17 +173,21 @@ interface TableComparison {
 
 /* Fold only for collision detection. A difference requires exact parent
    identity and evidence of absence on the opposite side. */
-function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,sameScope: boolean){
+function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,sameScope: boolean,decisions:SchemaRename[]=[]){
   var before=yield* comparisonSnapshot(left);
   var after=yield* comparisonSnapshot(right);
   var groups: TableComparison[]=[];
   var counts={matched:0,retained:0,added:0,removed:0,gaps:0,tablesAdded:0,tablesRemoved:0,
-    modified:0,attributes:0,shifted:0,keysAdded:0,keysRemoved:0,keysModified:0,keysRenamed:0};
+    modified:0,attributes:0,shifted:0,keysAdded:0,keysRemoved:0,keysModified:0,keysRenamed:0,
+    tablesRenamed:0,columnsRenamed:0};
   var blocked=!sameScope?'Confirm a shared database scope.':
     before.dialect!==after.dialect?'Choose the same dialect for both snapshots.':
     before.blocked?'Before · '+before.blocked:after.blocked?'After · '+after.blocked:'';
-  if(!blocked){
-    var keys=new Set([...before.tables.keys(),...after.tables.keys()]);
+  var mapping=blocked||validateRenames(before,after,decisions);
+  if(typeof mapping==='string') blocked=mapping;
+  else{
+    var oldTables=renameLookup(before.tables,mapping.tables);
+    var keys=new Set([...oldTables.keys(),...after.tables.keys()]);
     var ordered=Array.from(keys).sort(function(x,y){
       var sx=x.slice(0,x.indexOf('.')),sy=y.slice(0,y.indexOf('.'));
       if(sx!==sy) return sx<sy?-1:1;
@@ -190,7 +195,7 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
     });
     for(const key of ordered){
       yield;
-      var a=before.tables.get(key),b=after.tables.get(key);
+      var a=oldTables.get(key),b=after.tables.get(key);
       var group: TableComparison={name:(a||b)!.name,before:a,after:b,differences:[],keyDifferences:[]};
       groups.push(group);
       if(!a?.issue&&!b?.issue&&(!a||!b)){
@@ -207,14 +212,19 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
         }
         continue;
       }
-      if(a?.issue||b?.issue||!a||!b||a.name!==b.name){
+      if(a?.issue||b?.issue||!a||!b||(mapping.tables.get(a.name)||a.name)!==b.name){
         group.issue=a?.issue?'Before · '+a.issue:b?.issue?'After · '+b.issue:
           'Table spelling differs by case. Check both declarations.';
         counts.gaps++;
         continue;
       }
       counts.matched++;
-      group.keyDifferences=compareDeclaredKeys(a.keys,b.keys,!!left.keysComplete,!!right.keysComplete);
+      if(a.name!==b.name){
+        group.renamed=true;
+        group.name=a.name+' → '+b.name;
+        counts.tablesRenamed++;
+      }
+      group.keyDifferences=mappedKeyDifferences(a,b,mapping,!!left.keysComplete,!!right.keysComplete);
       for(const change of group.keyDifferences){
         if(change.verdict==='Review') counts.gaps++;
         else if(change.verdict==='Name only') counts.keysRenamed++;
@@ -222,14 +232,21 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
         else if(change.before.length>change.after.length) counts.keysRemoved+=change.before.length-change.after.length;
         else counts.keysAdded+=change.after.length-change.before.length;
       }
-      var oldRanks=comparisonRanks(a,b),newRanks=comparisonRanks(b,a);
-      var names=new Set([...a.columns.keys(),...b.columns.keys()]);
+      var moves=mapping.columns.get(a.name),oldColumns=renameLookup(a.columns,moves);
+      var paired=new Set<string>();
+      for(const [id,c] of oldColumns){
+        if((moves?.get(c.name)||c.name)===b.columns.get(id)?.name) paired.add(id);
+      }
+      var oldRanks=comparisonRanks(oldColumns,paired),newRanks=comparisonRanks(b.columns,paired);
+      var names=new Set([...oldColumns.keys(),...b.columns.keys()]);
       for(const name of Array.from(names).sort()){
-        var oldColumn=a.columns.get(name),newColumn=b.columns.get(name);
+        var oldColumn=oldColumns.get(name),newColumn=b.columns.get(name);
         var verdict: ColumnDifference['verdict'];
         if(oldColumn&&newColumn){
-          if(oldColumn.name===newColumn.name){
-            counts.retained++;
+          if(paired.has(name)){
+            var renamed=oldColumn.name!==newColumn.name;
+            if(renamed) counts.columnsRenamed++;
+            else counts.retained++;
             var changes=attributeChanges(oldColumn,newColumn,oldRanks.get(name)!,newRanks.get(name)!);
             var unknown=oldColumn.issue||newColumn.issue;
             var shifted=oldColumn.ordinal!==newColumn.ordinal&&oldRanks.get(name)===newRanks.get(name);
@@ -239,8 +256,8 @@ function* compareSchemaColumns(left: ComparisonInput,right: ComparisonInput,same
               counts.modified++;
               counts.attributes+=changes.length;
             }
-            if(changes.length||unknown||shifted) group.differences.push({before:oldColumn,after:newColumn,
-              changes:changes,verdict:changes.length?'Modified':unknown?'Review':'Shifted'});
+            if(renamed||changes.length||unknown||shifted) group.differences.push({before:oldColumn,after:newColumn,
+              changes:changes,verdict:renamed?'Renamed':changes.length?'Modified':unknown?'Review':'Shifted'});
             continue;
           }
           verdict='Case conflict';

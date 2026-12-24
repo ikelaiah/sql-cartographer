@@ -42,7 +42,7 @@ try {
     "dist/src/analysis/impact-names.js",
     "dist/src/analysis/assessment.js",
     "dist/src/analysis/column-facts.js", "dist/src/analysis/key-facts.js", "dist/src/analysis/key-diff.js",
-    "dist/src/analysis/schema-diff.js", "dist/src/ui/schema-compare.js",
+    "dist/src/analysis/schema-renames.js", "dist/src/analysis/schema-diff.js", "dist/src/ui/rename-review.js", "dist/src/ui/schema-compare.js",
     "dist/src/analysis/uses.js", "dist/src/analysis/impact-graph.js", "dist/src/analysis/impact.js",
     "dist/src/report.js", "dist/src/ui/impact-view.js",
     "dist/src/analysis/confidence.js", "dist/src/ui/large-input.js",

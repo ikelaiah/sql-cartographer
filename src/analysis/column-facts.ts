@@ -110,11 +110,9 @@ function comparisonColumn(name:string,item:Token[],ordinal:number,dialect:Impact
 
 /* Ordinals are evidence, never identity. Only compare rank in the shared
    subsequence so an added or removed predecessor cannot cause a reorder. */
-function comparisonRanks(table:ComparisonTable,other:ComparisonTable):Map<string,number>{
+function comparisonRanks(columns:Map<string,ComparisonColumn>,paired:Set<string>):Map<string,number>{
   var ranks=new Map<string,number>();
-  for(const [id,c] of table.columns){
-    if(other.columns.get(id)?.name===c.name) ranks.set(id,ranks.size+1);
-  }
+  for(const id of columns.keys()) if(paired.has(id)) ranks.set(id,ranks.size+1);
   return ranks;
 }
 

@@ -579,6 +579,99 @@
                 get('compare-new').querySelector('mark').textContent === 'Tuition' &&
                 !get('compare-old').querySelector('mark'));
             get('compare-return').click();
+            var renames = get('compare-renames');
+            function decision(action, index = 0) {
+                return renames.querySelectorAll('button[data-action="' + action + '"]')[index];
+            }
+            async function decide(action, index = 0) {
+                decision(action, index).click();
+                await until(function () { return !compareRun.hidden; }, POLL_TIMEOUT_MS);
+            }
+            renames.open = true;
+            decision('choose').click();
+            var staleConfirmation = decision('confirm');
+            record('the rename preview preserves both column declarations before deciding', renames.querySelectorAll('pre').length === 2 && renames.querySelector('pre').textContent === 'Fee INT' &&
+                renames.querySelectorAll('pre')[1].textContent === 'Tuition INT' && d.activeElement === staleConfirmation);
+            await decide('confirm');
+            record('a human confirmation replaces two presence rows without changing SQL', compareRows.querySelectorAll('button').length === 1 && compareRows.textContent.includes('Fee → Tuition') &&
+                compareStatus.textContent.includes('0 added · 0 removed · 1 confirmed column rename') &&
+                d.activeElement === decision('undo') && sql() === beforeImpact && editor.value === baseline);
+            compareRows.querySelector('button').click();
+            record('mapped evidence highlights both exact names', get('compare-old').querySelector('mark').textContent === 'Fee' &&
+                get('compare-new').querySelector('mark').textContent === 'Tuition');
+            get('compare-return').click();
+            await decide('undo');
+            record('undo restores the original pair and keyboard focus', compareRows.querySelectorAll('button').length === 2 &&
+                compareStatus.textContent.includes('1 added · 1 removed') && d.activeElement === decision('choose'));
+            reviseDraft(baseline.replace('Fee INT', 'Tuition INT, Charge INT'));
+            get('compare-right').click();
+            await compareDraft();
+            renames.open = true;
+            record('competing candidates stay available for review', !!decision('choose', 1) && !decision('confirm') &&
+                compareStatus.textContent.includes('2 added · 1 removed'));
+            decision('choose').click();
+            await decide('reject');
+            record('reject dismisses only one candidate', !decision('choose', 1) && decision('choose').textContent.includes('Tuition') &&
+                d.activeElement === decision('choose') && compareStatus.textContent.includes('2 added · 1 removed'));
+            await decide('undo');
+            record('undo rejection restores competing candidates', !!decision('choose', 1));
+            decision('choose', 1).click();
+            await decide('confirm');
+            get('compare-right').click();
+            record('coverage invalidates the decision and all evidence', renames.hidden && !renames.children.length && !compareRows.children.length);
+            reviseDraft(baseline.replace('Fee INT', 'Tuition BIGINT'));
+            get('compare-right').click();
+            await compareDraft();
+            renames.open = true;
+            staleConfirmation.click();
+            record('a previous callback cannot apply to revised declarations', decision('choose').textContent.includes('Manual choice') &&
+                !compareRun.hidden && compareStatus.textContent.includes('1 added · 1 removed'));
+            decision('choose').click();
+            await decide('confirm');
+            record('manual pairing preserves independent attribute changes', compareRows.textContent.includes('Fee → Tuition · Type') &&
+                get('compare-totals').textContent.includes('1 modified'));
+            compareRun.click();
+            reviseDraft(baseline.replace('Fee INT', 'Tuition SMALLINT'));
+            await wait(0);
+            record('a pending comparison cannot reapply decisions to a new revision', !compareRows.children.length && !renames.children.length && compareRun.disabled);
+            get('compare-right').click();
+            await compareDraft();
+            renames.open = true;
+            decision('choose').click();
+            await decide('confirm');
+            get('compare-scope').click();
+            record('scope changes clear confirmations', renames.hidden && !compareRows.children.length);
+            var pupil = baseline.replace('dbo.Student', 'dbo.Pupil').replace('Fee', 'Tuition');
+            reviseDraft(pupil);
+            get('compare-right').click();
+            for (const side of ['left', 'right']) {
+                get('compare-' + side + '-schemas').value = 'dbo';
+                get('compare-' + side + '-schemas').dispatchEvent(new Event('input'));
+            }
+            await compareDraft();
+            renames.open = true;
+            decision('choose').click();
+            await decide('confirm');
+            record('a confirmed table enables its child pairing', compareStatus.textContent.includes('1 confirmed table rename') &&
+                decision('choose').textContent.includes('dbo.Pupil.Tuition'));
+            decision('choose').click();
+            await decide('confirm');
+            await decide('remove');
+            record('removing a parent removes dependent decisions', !decision('remove') &&
+                get('compare-totals').textContent.includes('Tables · 1 added · 1 removed'));
+            await decide('undo');
+            record('undo restores the parent and dependent decision', !!decision('remove', 1) &&
+                compareStatus.textContent.includes('1 confirmed column rename') && compareStatus.textContent.includes('1 confirmed table rename'));
+            get('compare-profile').value = 'postgres';
+            get('compare-profile').dispatchEvent(new Event('change'));
+            record('profile changes clear decisions and their evidence', !renames.children.length &&
+                !compareRows.children.length && !get('compare-old').textContent && !get('compare-new').textContent);
+            get('compare-profile').value = 'tsql';
+            get('compare-profile').dispatchEvent(new Event('change'));
+            get('compare-left').click();
+            reviseDraft(baseline.replace('Fee', 'Tuition'));
+            get('compare-right').click();
+            await compareDraft();
             get('compare-close').click();
             record('comparison preserves query and restores its opener', !comparison.open && d.activeElement === compareButton &&
                 sql() === beforeImpact && editor.value === baseline);

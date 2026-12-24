@@ -7,6 +7,8 @@ function createSchemaComparison(){
   var scope=get('scope') as HTMLInputElement,left=get('left') as HTMLInputElement,right=get('right') as HTMLInputElement;
   var file=get('file') as HTMLInputElement, run=get('run') as HTMLButtonElement;
   var status=get('status'),results=get('results'),evidence=get('evidence');
+  var renames=get('renames') as HTMLDetailsElement;
+  var decisions:RenameReview={confirmed:[],rejected:[]};
   var profile=get('profile') as HTMLSelectElement,filter=get('filter') as HTMLInputElement;
   var oldSchemas=get('left-schemas') as HTMLInputElement,newSchemas=get('right-schemas') as HTMLInputElement;
   var oldKeys=get('left-keys') as HTMLInputElement,newKeys=get('right-keys') as HTMLInputElement;
@@ -37,6 +39,10 @@ function createSchemaComparison(){
     trigger=null;
     returnToList();
     results.replaceChildren();
+    decisions={confirmed:[],rejected:[]};
+    renames.replaceChildren();
+    renames.hidden=true;
+    renames.open=false;
     results.removeAttribute('aria-busy');
     get('totals').textContent='';
     get('key-totals').textContent='';
@@ -183,12 +189,12 @@ function createSchemaComparison(){
   function renderGroup(group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,query:string):void {
     var tableMatches=group.name.toLowerCase().includes(query);
     var rows=tableMatches?group.differences:group.differences.filter(function(d){
-      return (d.before?.name||d.after!.name).toLowerCase().includes(query);
+      return d.before?.name.toLowerCase().includes(query)||d.after?.name.toLowerCase().includes(query);
     });
     var keys=tableMatches?group.keyDifferences:group.keyDifferences.filter(function(d){
       return d.before.concat(d.after).some(k=>(keyDescription(k)+' '+k.columns.join(' ')).toLowerCase().includes(query));
     });
-    var total=rows.length+keys.length;
+    var total=rows.length+keys.length+(group.renamed&&tableMatches?1:0);
     if(!tableMatches&&!total) return;
     function row(label:string,name:string,style:string,difference?:ColumnDifference,key?:KeyDifference):HTMLButtonElement {
       var button=document.createElement('button'),badge=document.createElement('span');
@@ -210,6 +216,7 @@ function createSchemaComparison(){
     header.textContent=group.name+' · '+(total?total+' to review':'No differences in checked attributes');
     box.append(header);
     box.open=!!total;
+    if(group.renamed&&tableMatches) box.append(row('Confirmed rename',group.name,'compare-modified'));
     if(!total){
       var names=document.createElement('p');
       names.textContent=Array.from(group.before!.columns.values(),function(c){return c.name;}).join(', ');
@@ -218,13 +225,14 @@ function createSchemaComparison(){
     for(const difference of rows){
       var verdict=difference.verdict;
       var added=verdict==='Added',removed=verdict==='Removed';
-      var verified=verdict==='Modified'||verdict==='Shifted';
-      var badge=added?'+ Added':removed?'− Removed':verified?verdict:verdict+' · Unverified';
+      var verified=verdict==='Modified'||verdict==='Shifted'||verdict==='Renamed';
+      var badge=added?'+ Added':removed?'− Removed':verdict==='Renamed'?'Confirmed rename':verified?verdict:verdict+' · Unverified';
       var name=difference.before?.name||difference.after!.name;
+      if(verdict==='Renamed') name+=' → '+difference.after!.name;
       if(verdict==='Case conflict') name+=' / '+difference.after!.name;
       if(difference.changes?.length) name+=' · '+difference.changes.map(function(c){return c.attribute;}).join(', ');
       if(verdict==='Shifted') name+=' · Position '+difference.before!.ordinal+' → '+difference.after!.ordinal;
-      if(verdict==='Modified'&&(difference.before?.issue||difference.after?.issue)) name+=' · Partial';
+      if(verified&&(difference.before?.issue||difference.after?.issue)) name+=' · Partial';
       box.append(row(badge,name,added?'compare-added':removed?'compare-removed':verified?'compare-modified':'compare-gap',difference));
     }
     for(const edit of keys){
@@ -246,13 +254,15 @@ function createSchemaComparison(){
     var keys=checked.reduce(function(n,t){return n+t.keys.length;},0);
     return checked.length+' of '+tables.length+' tables supported · '+columns+' columns · '+keys+' keys and indexes';
   }
-  function compare(): void {
+  function compare(state:RenameReview,sourceId?:string): void {
     if(ready()||run.hidden) return;
+    var search=filter.value;
     var job=busy('Checking table declarations…');
     var dialect=profile.value as ImpactDialect;
     var work=compareSchemaColumns(
       {text:before.value,complete:left.checked,dialect:dialect,inventory:oldSchemas.value,keysComplete:oldKeys.checked},
-      {text:after.value,complete:right.checked,dialect:dialect,inventory:newSchemas.value,keysComplete:newKeys.checked},scope.checked);
+      {text:after.value,complete:right.checked,dialect:dialect,inventory:newSchemas.value,keysComplete:newKeys.checked},
+      scope.checked,state.confirmed);
     function advance(): void {
       if(job!==revision||!dialog.open) return;
       var deadline=performance.now()+8;
@@ -262,17 +272,25 @@ function createSchemaComparison(){
           var review=step.value,c=review.counts;
           var summary=c.matched?'Column names · '+c.matched+' matched '+(c.matched===1?'table':'tables')+' · '+c.retained+' retained · '+c.added+' added · '+
             c.removed+' removed':'No comparable tables in common';
+          if(c.columnsRenamed) summary+=' · '+c.columnsRenamed+' confirmed column '+(c.columnsRenamed===1?'rename':'renames');
+          if(c.tablesRenamed) summary+=' · '+c.tablesRenamed+' confirmed table '+(c.tablesRenamed===1?'rename':'renames');
           if(c.gaps) summary+=' · '+c.gaps+' unverified overall';
-          else if(c.matched&&!c.added&&!c.removed) summary+=' · No column name differences in the matched tables.';
+          else if(c.matched&&!c.added&&!c.removed&&!c.columnsRenamed) summary+=' · No column name differences in the matched tables.';
           reset(review.blocked||summary);
           get('left-note').textContent=note(review.before);
           get('right-note').textContent=(draftName?draftName+' · ':'')+note(review.after);
           if(!review.blocked){
+            decisions=state;
+            var current=revision;
+            renderRenameReview(renames,review.groups,review.before,review.after,state,sourceId||'',function(next,id){
+              if(dialog.open&&current===revision) compare(next,id);
+            });
             get('totals').textContent='Tables · '+c.tablesAdded+' added · '+c.tablesRemoved+' removed   |   Columns · '+
               c.modified+' modified · '+c.attributes+' attribute changes · '+c.shifted+' position shifts';
             get('key-totals').textContent='Keys and indexes · '+c.keysAdded+' added · '+c.keysRemoved+' removed · '+
               c.keysModified+' modified · '+c.keysRenamed+' name only';
             filter.hidden=false;
+            filter.value=search;
             function draw():void {
               results.replaceChildren();
               var query=filter.value.trim().toLowerCase();
@@ -282,8 +300,15 @@ function createSchemaComparison(){
             filter.oninput=draw;
             draw();
           }
-          run.focus({preventScroll:true});
-          status.scrollIntoView({block:'nearest'});
+          if(sourceId!==undefined&&!renames.hidden){
+            renames.open=true;
+            var focus=renames.querySelector<HTMLElement>('[data-action="choose"]')||
+              renames.querySelector<HTMLElement>('[data-action="undo"]')||renames.querySelector('summary')!;
+            focus.focus();
+          }else{
+            run.focus({preventScroll:true});
+            status.scrollIntoView({block:'nearest'});
+          }
           return;
         }
       }while(performance.now()<deadline);
@@ -292,7 +317,7 @@ function createSchemaComparison(){
     timer=window.setTimeout(advance,0);
   }
 
-  run.onclick=compare;
+  run.onclick=function(){compare(decisions);};
   oldSchemas.oninput=newSchemas.oninput=function(){reset();};
   profile.onchange=function(){
     oldSchemas.value=newSchemas.value='';

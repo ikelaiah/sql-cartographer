@@ -83,6 +83,25 @@ columns. An unverified attribute can coexist with verified differences.
   displayed position without changing that rank. Position never identifies
   a column.
 
+### Rename decisions
+
+Only a reviewer can confirm a table or column rename. A candidate must
+already be an unmatched removal and addition with reliable identities.
+Tables require the same schema and complete inventories for that schema.
+Columns require a matched or explicitly paired table and complete column
+lists. Each endpoint can participate in one pair. Case conflicts, swaps,
+cross-schema moves and reuse of retained names are outside scope.
+
+Shared column names, declared types, key roles and nearby positions are
+clues. They cannot establish intent. The review offers other eligible
+pairs for manual selection. Suggestions and rejections do not affect totals.
+
+Confirmation aligns the names for comparison, including column ranks,
+key tuples and incoming foreign-key references. Both original declarations
+remain available. Changed attributes or referential actions still count
+independently. A confirmed rename can therefore also be a modified column.
+Decisions are temporary and are never saved to a workspace or query file.
+
 ### Declared keys and relationships
 
 Within matched tables the review reads inline and table-level PRIMARY KEY,
@@ -112,8 +131,8 @@ Keys belonging to an unmatched table do not contribute to these counts.
   separate declaration kind from a UNIQUE constraint.
 
 An unchanged result covers only checked declarations. No SQL is run.
-The review cannot establish a rename, conversion safety, actual data loss
-or the effect on consumers.
+The review cannot independently establish rename intent, conversion
+safety, actual data loss or the effect on consumers.
 
 ## Direct impact
 

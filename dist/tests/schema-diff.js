@@ -19,6 +19,39 @@ function runSchemaComparisonFixtures(record) {
     }
     record('only dbo.Student changes, without an inferred rename', !review.groups[0].differences.length && review.groups[1].name === 'dbo.Student' &&
         differences(before, after) === '|Removed,Added' && differences(after, before) === '|Added,Removed');
+    function mapped(a, b, decisions, complete = true) {
+        var job = compareSchemaColumns({ text: a, complete: complete, inventory: 'dbo,archive', keysComplete: true }, { text: b, complete: complete, inventory: 'dbo,archive', keysComplete: true }, true, decisions);
+        var step = job.next();
+        while (!step.done)
+            step = job.next();
+        return step.value;
+    }
+    var fee = { from: 'dbo.Student', to: 'dbo.Student', column: 'Fee', replacement: 'Tuition' };
+    var confirmed = mapped(before, after, [fee]);
+    record('confirmation pairs one column and retains both declarations', confirmed.counts.columnsRenamed === 1 &&
+        !confirmed.counts.removed && !confirmed.counts.added && confirmed.groups[1].differences[0].before.name === 'Fee' &&
+        confirmed.groups[1].differences[0].after.name === 'Tuition' && confirmed.before.text === before && confirmed.after.text === after);
+    var bigger = after.replace('Tuition INT', 'Tuition BIGINT');
+    var renamedAndEdited = mapped(before, bigger, [fee]);
+    record('a manual rename keeps type changes', renamedAndEdited.counts.modified === 1 &&
+        renamedAndEdited.counts.columnsRenamed === 1 && renamedAndEdited.groups[1].differences[0].changes[0].attribute === 'Type');
+    var competing = after.replace('Tuition INT', 'Tuition INT, Charge INT');
+    var choices = renameSources(compare(before, competing).groups);
+    record('equal candidates do not pick a winner', choices.length === 1 && choices[0].targets.length === 2 &&
+        choices[0].targets.every(t => renameReasons(choices[0], t).length > 0) && !compare(before, competing).counts.columnsRenamed);
+    record('reused source, reused target, retained names and incomplete coverage cannot be mapped', !!mapped(before, competing, [fee, Object.assign(Object.assign({}, fee), { replacement: 'Charge' })]).blocked &&
+        !!mapped(before.replace('Fee INT', 'Fee INT, Due INT'), after, [fee, Object.assign(Object.assign({}, fee), { column: 'Due' })]).blocked &&
+        !!mapped(before, after, [Object.assign(Object.assign({}, fee), { replacement: 'Id' })]).blocked && !!mapped(before, after, [fee], false).blocked);
+    var students = { from: 'dbo.Student', to: 'dbo.Pupil' };
+    var tuition = Object.assign(Object.assign({}, fee), { to: students.to });
+    var pupil = bigger.replace('dbo.Student', 'dbo.Pupil');
+    var parentOnly = mapped(before, pupil, [students]), nested = mapped(before, pupil, [students, tuition]);
+    record('parent pairing opens child review and rejects orphan decisions', parentOnly.counts.tablesRenamed === 1 &&
+        parentOnly.counts.removed === 1 && parentOnly.counts.added === 1 && nested.counts.columnsRenamed === 1 &&
+        nested.counts.modified === 1 && !nested.counts.tablesAdded && !nested.counts.tablesRemoved && !!mapped(before, pupil, [tuition]).blocked);
+    record('no moves, swaps or ambiguous identities', !!mapped(school, archive, [Object.assign(Object.assign({}, students), { to: 'archive.Student' })]).blocked &&
+        !!mapped(before, before, [Object.assign(Object.assign({}, fee), { replacement: 'Id' }), Object.assign(Object.assign({}, fee), { column: 'Id', replacement: 'Fee' })]).blocked &&
+        !!mapped(school + school, after, [fee]).blocked && !!mapped(school, school.replace('Fee', 'fee'), [Object.assign(Object.assign({}, fee), { replacement: 'fee' })]).blocked);
     record('a skipped DROP cannot establish absence', !!compare(before, after + ' DROP TABLE dbo.Student;').blocked);
     for (const bad of ['', '-- no declarations', school + 'EXEC(@sql);', 'USE School;' + school,
         school + 'ALTER TABLE dbo.Student DROP COLUMN Fee;', school + '/* open', school.slice(0, -2),
@@ -72,6 +105,22 @@ function runSchemaComparisonFixtures(record) {
     var link = 'CONSTRAINT FK_Student FOREIGN KEY (SchoolId, StudentId) REFERENCES dbo.Student (SchoolId, Id)';
     var child = 'CREATE TABLE dbo.Fee (SchoolId INT, StudentId INT, ' + link + ');';
     var schoolKeys = parent + child;
+    var studentId = Object.assign(Object.assign({}, students), { column: 'Id', replacement: 'PupilId' });
+    var movedKeys = schoolKeys.replace(/dbo\.Student/g, 'dbo.Pupil').replace(/\bId\b/g, 'PupilId');
+    var mappedKeys = mapped(schoolKeys, movedKeys, [students, studentId]);
+    record('parent and column renames carry through ordered keys and incoming references', !mappedKeys.counts.gaps && !mappedKeys.counts.keysModified && !mappedKeys.counts.keysAdded && !mappedKeys.counts.keysRemoved &&
+        mappedKeys.counts.columnsRenamed === 1 && mappedKeys.counts.tablesRenamed === 1, mappedKeys.counts);
+    var changedFK = mapped(schoolKeys, movedKeys.replace('PupilId));', 'PupilId) ON UPDATE CASCADE);'), [students, studentId]);
+    var foreignEdit = changedFK.groups[0].keyDifferences[0];
+    record('an independent action remains visible with the original names on both sides', changedFK.counts.keysModified === 1 && foreignEdit.detail === 'ON UPDATE' &&
+        foreignEdit.before[0].target === 'dbo.Student' && foreignEdit.before[0].remote[1] === 'Id' &&
+        foreignEdit.after[0].target === 'dbo.Pupil' && foreignEdit.after[0].remote[1] === 'PupilId', changedFK.counts);
+    var movedFee = mapped(school, 'CREATE TABLE dbo.Student (Tuition INT, Id INT PRIMARY KEY);', [fee]);
+    record('reordered renamed columns stay in the shared rank calculation', movedFee.counts.columnsRenamed === 1 &&
+        movedFee.counts.modified === 2 && !movedFee.counts.shifted && movedFee.groups[0].differences.some(d => d.verdict === 'Renamed' && d.changes[0].attribute === 'Order'));
+    var manual = renameSources(compare(before, bigger).groups)[0];
+    record('manual choices use no positional match alone and do not cross scopes', !renameReasons(manual, manual.targets[0]).length &&
+        !renameSources(mapped(school, archive, []).groups).length && !renameSources(compare(before, after, false, true).groups).length);
     var swapped = schoolKeys.replace('REFERENCES dbo.Student (SchoolId, Id)', 'REFERENCES dbo.Student (Id, SchoolId)');
     var paired = compare(schoolKeys, swapped);
     record('compare a composite reference in declaration order', paired.counts.matched === 2 &&
