@@ -1,5 +1,36 @@
 # Browser benchmarks
 
+## Schema comparison
+
+Build and serve the checkout as described below. Open
+`http://127.0.0.1:8000/tests/comparison-benchmark.html` in the foreground.
+The page prints raw JSON. Measurements below used headless Chrome
+159.0.8154.113 on Windows x64 build 26300. Each cell gives the first
+run in a fresh frame, then the median and p95 of 20 warm runs, in ms.
+The diagram was already parsed. Overview includes both comparison parses,
+matching and layout of the first results. Standalone steps overlap it.
+
+| Operation | 100 tables | 500 tables | 1,000 tables |
+| --- | ---: | ---: | ---: |
+| Parse Before | 13 / 3.3 / 5.7 | 36.3 / 23.1 / 37.7 | 77.8 / 70.3 / 79.2 |
+| Parse After | 10 / 3 / 6.1 | 26.9 / 23.4 / 38.5 | 71.2 / 65.6 / 91.8 |
+| Match | 6.7 / 1.3 / 2.3 | 21.1 / 8.2 / 12.1 | 27.8 / 16.6 / 22.5 |
+| Overview | 92 / 27.3 / 38.5 | 128.6 / 88.7 / 107.3 | 320.4 / 242.8 / 280.1 |
+| Search | 8.9 / 5.3 / 6.8 | 8.8 / 7 / 9.5 | 10 / 9.6 / 13.8 |
+| Expand candidate | 5.3 / 2.3 / 3.8 | 2.8 / 2.1 / 3 | 3.4 / 2.3 / 3.7 |
+| Confirm | 32.2 / 17.4 / 24.2 | 85.4 / 74.6 / 87.1 | 222.2 / 206.8 / 223.5 |
+| Open impact | 28.1 / 7 / 9.6 | 9.6 / 8.9 / 11.2 | 11.1 / 10.7 / 12.8 |
+| Undo | 28.1 / 29.4 / 34.8 | 93.8 / 89.2 / 110.6 | 227.1 / 226.2 / 284 |
+| Prepare both exports | 12.9 / 6.2 / 8 | 42.5 / 31.7 / 35.5 | 77.8 / 67.4 / 79.6 |
+| Cancel after first yield | 11.7 / 21.6 / 28.4 | 24.9 / 36.2 / 50 | 48.9 / 50.9 / 60.6 |
+
+All sizes showed 40 result buttons and 243 dialog descendants. Peak
+sampled browser JS heap was 54.2, 93.2 and 160.7 MiB respectively,
+including the harness and retained snapshots. These samples depend on
+garbage collection. Undo reruns comparison and reached 290.4 ms at
+1,000 tables. Opening impact excludes the consumer scan. Export excludes
+disk I/O. Timing is advisory and varies by browser and workload.
+
 ## Change impact analysis
 
 Run `npm run build`, serve this checkout on loopback with

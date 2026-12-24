@@ -92,7 +92,7 @@ function provenanceComment(graph: Graph): string {
   return lines.join('\n');
 }
 
-function toMermaid(graph: Graph, dir?: DiagramDirection): string {
+function toMermaid(graph: Graph, dir?: DiagramDirection, light=false): string {
   var L: string[]=['flowchart '+(dir||'TD')];
   var wrap: Record<string, [string, string]>={rect:['["','"]'], diamond:['{"','"}'], hex:['{{"','"}}'],
             round:['(["','"])'], marker:['>"','"]'], io:['[("','")]'], call:['[["','"]]']};
@@ -118,7 +118,7 @@ function toMermaid(graph: Graph, dir?: DiagramDirection): string {
   var dataIdx: number[]=[];
   graph.edges.forEach(function(e,i){ if(e.kind==='data') dataIdx.push(i); });
   if(dataIdx.length)
-    L.push('  linkStyle '+dataIdx.join(',')+' stroke:'+CANONICAL_EDGE_COLOR.data+
+    L.push('  linkStyle '+dataIdx.join(',')+' stroke:'+(light?'#116249':CANONICAL_EDGE_COLOR.data)+
            ',stroke-width:'+CANONICAL_EDGE_WIDTH.data+'px;');
   /* Provenance metadata as a Mermaid comment block. */
   L.push(provenanceComment(graph));
@@ -129,7 +129,9 @@ function toMermaid(graph: Graph, dir?: DiagramDirection): string {
     var box=CANONICAL_NODE_STYLE[c];
     if(!box) return;
     var safe='pf'+c.charAt(0).toUpperCase()+c.slice(1);   /* 'call', 'class', 'end' are reserved */
-    L.push('  classDef '+safe+' '+box.mermaid+',stroke-width:1px;');
+    var style=light?box.mermaid.replace(/^fill:#[\da-f]+,stroke:#[\da-f]+,color:#[\da-f]+/i,
+      'fill:'+box.fill+',stroke:'+box.stroke+',color:'+box.font):box.mermaid;
+    L.push('  classDef '+safe+' '+style+',stroke-width:1px;');
     L.push('  class '+byClass[c].join(',')+' '+safe+';');
   });
   return L.join('\n');

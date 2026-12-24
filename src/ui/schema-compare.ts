@@ -1,6 +1,6 @@
 /* Keep both the draft and its confirmation state local to this ERD tab.
    Any input change invalidates pending reads, analysis and evidence links. */
-function createSchemaComparison(){
+function createSchemaComparison(impact:ReturnType<typeof createImpactView>){
   function get(id:string): HTMLElement {return document.getElementById('compare-'+id)!;}
   var dialog=get('dialog') as HTMLDialogElement;
   var before=get('before') as HTMLTextAreaElement, after=get('after') as HTMLTextAreaElement;
@@ -16,8 +16,71 @@ function createSchemaComparison(){
   var trigger: HTMLButtonElement|null=null;
   var retry: File|null=null;
   var draftName='',unpaired=false;
+  var schema:SchemaResult;
+  var currentReview:SchemaReview|undefined,attached:ComparisonImpactSummary|undefined;
+  var changes:ComparisonChange[]=[];
+  var handoff=false,listScroll=0;
+  var investigate=get('impact') as HTMLButtonElement;
+  function configureImpact(group:TableComparison,column?:ColumnDifference,key?:KeyDifference):void {
+    var item=changes.find(c=>c.group===group&&c.column===column&&c.key===key);
+    const proposal=item&&currentReview?comparisonProposal(schema,currentReview,changes,item,revision):'Choose a current difference.';
+    investigate.onclick=null;
+    investigate.disabled=typeof proposal==='string';
+    if(typeof proposal==='string'){
+      get('impact-note').textContent=proposal;
+      return;
+    }
+    get('impact-note').textContent='Selected change only · Check unchanged consumers against Before. '+
+      (proposal.excluded.length?proposal.excluded.length+' other differences excluded.':'');
+    investigate.onclick=function(){
+      if(!dialog.open||proposal.revision!==revision||evidence.hidden) return;
+      attached=undefined;
+      get('attached').textContent='';
+      handoff=true;
+      dialog.close();
+      impact.investigate(schema,proposal,function(summary){
+        if(!handoff||proposal.revision!==revision) return;
+        handoff=false;
+        attached=summary;
+        if(summary){
+          var c=summary.counts;
+          get('attached').textContent='Selected change only · '+summary.changeId+' · '+c.direct+' direct · '+
+            c.downstream+' downstream · '+c.constraints+' constraints · '+c.unknown+' unknown';
+        }
+        dialog.showModal();
+        returnToList();
+        dialog.scrollTop=listScroll;
+      });
+    };
+  }
+  function enableExports(review:SchemaReview,current:number):void {
+    get('share').hidden=false;
+    get('coverage').textContent=(partialComparison(review)?'Partial coverage':'Confirmed coverage')+
+      ' · Downloads include all results, even when filtered. Object names may be sensitive.';
+    function save(markdown:boolean):void {
+      if(current!==revision||!dialog.open||currentReview!==review||review.blocked) return;
+      var report=comparisonAssessment(review,decisions,current,attached);
+      var body=markdown?comparisonMarkdown(report):JSON.stringify(report,null,2);
+      var anchor=document.createElement('a');
+      var url=URL.createObjectURL(new Blob([body],{type:markdown?'text/markdown;charset=utf-8':'application/json'}));
+      try{
+        anchor.href=url;
+        anchor.download='sql-cartographer-comparison.'+(markdown?'md':'json');
+        document.body.appendChild(anchor);
+        anchor.click();
+        get('download').textContent='Full '+(markdown?'Markdown':'JSON')+' download requested.';
+      }finally{
+        anchor.remove();
+        window.setTimeout(function(){URL.revokeObjectURL(url);},1000);
+      }
+    }
+    get('json').onclick=function(){save(false);};
+    get('markdown').onclick=function(){save(true);};
+  }
 
   function returnToList(): void {
+    investigate.onclick=null;
+    get('impact-note').textContent='';
     evidence.hidden=true;
     get('review').hidden=false;
     get('facts').replaceChildren();
@@ -34,11 +97,21 @@ function createSchemaComparison(){
     return '';
   }
   function reset(message=''): void {
+    if(handoff){
+      handoff=false;
+      impact.invalidate();
+    }
     revision++;
     window.clearTimeout(timer);
     trigger=null;
     returnToList();
     results.replaceChildren();
+    currentReview=attached=undefined;
+    changes=[];
+    get('json').onclick=get('markdown').onclick=null;
+    get('download').textContent=get('attached').textContent='';
+    get('share').hidden=get('pages').hidden=true;
+    get('pages').replaceChildren();
     decisions={confirmed:[],rejected:[]};
     renames.replaceChildren();
     renames.hidden=true;
@@ -158,6 +231,8 @@ function createSchemaComparison(){
   function inspect(button:HTMLButtonElement,group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,
                    title:string,difference?:ColumnDifference,keys?:KeyDifference):void {
     if(!button.isConnected||!dialog.open) return;
+    listScroll=dialog.scrollTop;
+    configureImpact(group,difference,keys);
     trigger=button;
     get('object').textContent=group.name+' · '+title;
     var facts=get('facts');
@@ -186,7 +261,9 @@ function createSchemaComparison(){
     get('return').focus();
   }
 
-  function renderGroup(group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,query:string):void {
+  const pageSize=40;
+  function renderGroup(group:TableComparison,a:ComparisonSnapshot,b:ComparisonSnapshot,query:string,
+                       page:{offset:number;total:number}):void {
     var tableMatches=group.name.toLowerCase().includes(query);
     var rows=tableMatches?group.differences:group.differences.filter(function(d){
       return d.before?.name.toLowerCase().includes(query)||d.after?.name.toLowerCase().includes(query);
@@ -196,6 +273,9 @@ function createSchemaComparison(){
     });
     var total=rows.length+keys.length+(group.renamed&&tableMatches?1:0);
     if(!tableMatches&&!total) return;
+    var start=page.offset-page.total,end=start+pageSize;
+    page.total+=Math.max(1,total);
+    if(end<=0||start>=Math.max(1,total)) return;
     function row(label:string,name:string,style:string,difference?:ColumnDifference,key?:KeyDifference):HTMLButtonElement {
       var button=document.createElement('button'),badge=document.createElement('span');
       badge.textContent=label;
@@ -216,10 +296,17 @@ function createSchemaComparison(){
     header.textContent=group.name+' · '+(total?total+' to review':'No differences in checked attributes');
     box.append(header);
     box.open=!!total;
-    if(group.renamed&&tableMatches) box.append(row('Confirmed rename',group.name,'compare-modified'));
+    if(group.renamed&&tableMatches){
+      if(start<=0) box.append(row('Confirmed rename',group.name,'compare-modified'));
+      start--;
+      end--;
+    }
+    keys=keys.slice(Math.max(0,start-rows.length),Math.max(0,end-rows.length));
+    rows=rows.slice(Math.max(0,start),Math.max(0,end));
     if(!total){
       var names=document.createElement('p');
-      names.textContent=Array.from(group.before!.columns.values(),function(c){return c.name;}).join(', ');
+      var columns=Array.from(group.before!.columns.values());
+      names.textContent=columns.slice(0,pageSize).map(c=>c.name).join(', ')+(columns.length>pageSize?' … ('+columns.length+' columns)':'');
       box.append(names);
     }
     for(const difference of rows){
@@ -282,6 +369,9 @@ function createSchemaComparison(){
           if(!review.blocked){
             decisions=state;
             var current=revision;
+            currentReview=review;
+            changes=comparisonChanges(review);
+            enableExports(review,current);
             renderRenameReview(renames,review.groups,review.before,review.after,state,sourceId||'',function(next,id){
               if(dialog.open&&current===revision) compare(next,id);
             });
@@ -291,13 +381,33 @@ function createSchemaComparison(){
               c.keysModified+' modified · '+c.keysRenamed+' name only';
             filter.hidden=false;
             filter.value=search;
-            function draw():void {
+            function draw(offset=0):void {
+              if(revision!==current) return;
               results.replaceChildren();
               var query=filter.value.trim().toLowerCase();
-              for(const group of review.groups) renderGroup(group,review.before,review.after,query);
+              var page={offset:offset,total:0},pager=get('pages');
+              for(const group of review.groups) renderGroup(group,review.before,review.after,query,page);
+              pager.replaceChildren();
+              pager.hidden=page.total<=pageSize;
+              if(!pager.hidden){
+                function move(label:string,next:number):HTMLButtonElement {
+                  var button=document.createElement('button');
+                  button.className='btn';
+                  button.textContent=label;
+                  button.disabled=next<0||next>=page.total;
+                  button.onclick=function(){
+                    if(!button.isConnected) return;
+                    draw(next);
+                    pager.querySelector<HTMLElement>('button:enabled')?.focus();
+                  };
+                  return button;
+                }
+                pager.append(move('Previous',offset-pageSize),(offset+1)+'–'+Math.min(offset+pageSize,page.total)+' of '+page.total,
+                  move('Next',offset+pageSize));
+              }
               if(!results.children.length) results.textContent='No matching differences. Clear the filter to see all tables.';
             }
-            filter.oninput=draw;
+            filter.oninput=function(){draw();};
             draw();
           }
           if(sourceId!==undefined&&!renames.hidden){
@@ -358,13 +468,16 @@ function createSchemaComparison(){
   };
   dialog.oncancel=handleEscape;
   return {
-    open:function(text:string){
-      before.value=text;
+    inImpact:function(){return handoff;},
+    open:function(source:SchemaResult){
+      schema=source;
+      before.value=source.text;
       reset();
       dialog.showModal();
       dialog.scrollTop=0;
     },
     invalidate:function(){
+      if(handoff) reset();
       unpaired=!!after.value;
       oldSchemas.value=newSchemas.value='';
       left.checked=right.checked=scope.checked=oldKeys.checked=newKeys.checked=false;

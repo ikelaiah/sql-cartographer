@@ -33,6 +33,11 @@
         frame.__sqlCartographerRan = true;
         var w = frame.contentWindow, d = frame.contentDocument, results = [];
         var get = function (id) { return d.getElementById(id); };
+        var preview = { nodes: [{ id: 'n1', label: 'Review', shape: 'rect', cls: 'opaque' }], edges: [] };
+        var renderSource = w.toMermaid;
+        results.push({ name: 'light and dark chart palettes retain the opaque boundary',
+            pass: renderSource(preview, 'TD', true).includes('fill:#fff7ed,stroke:#f59e0b,color:#451a03,stroke-dasharray:5 3') &&
+                renderSource(preview, 'TD', false).includes('fill:#332b1f,stroke:#f59e0b,color:#fef3c7,stroke-dasharray:5 3') });
         results.push({ name: 'compact local-processing header',
             pass: !!d.querySelector('.top .privacy-disclosure') &&
                 !d.querySelector('.privacy-note') &&
@@ -91,6 +96,17 @@
             pass: /ActiveOrders/.test(get('sql').value) && /CustomerTotals/.test(get('sql').value) &&
                 get('opt-view').value === 'query' &&
                 /named query steps/.test(get('guided-lesson-goal').textContent) });
+        var colored = "SELECT @name, 99, '<img>' FROM t; -- comment";
+        get('sql').value = colored;
+        get('sql').dispatchEvent(new Event('input'));
+        var mirror = get('sql').previousElementSibling;
+        results.push({ name: 'SQL highlighting uses text nodes and preserves source and selection',
+            pass: mirror.textContent === colored && get('sql').value === colored && get('sql').selectionStart === colored.length &&
+                !mirror.querySelector('img') && ['keyword', 'variable', 'number', 'string', 'comment'].every(k => !!mirror.querySelector('.sql-' + k)) });
+        get('sql').value = "DO $$ BEGIN SELECT $$";
+        get('sql').dispatchEvent(new Event('input'));
+        results.push({ name: 'routine bodies keep SQL highlighting inside dollar quotes',
+            pass: mirror.textContent === get('sql').value && mirror.querySelectorAll('.sql-keyword').length === 3 });
         get('sql').value = 'SELECT 99;';
         get('sql').dispatchEvent(new Event('input'));
         get('btn-sample').click();

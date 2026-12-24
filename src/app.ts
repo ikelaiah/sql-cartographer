@@ -26,7 +26,10 @@
       currentReportDiagnostics: Diagnostic[]=[];
 
 
+  var refreshHighlight=sqlHighlight(sql);
+  var lightMode=window.matchMedia('(prefers-color-scheme: light)');
   function drawGutter(): void {
+    refreshHighlight();
     var n=sql.value.split('\n').length, s='';
     for(var i=1;i<=n;i++) s+=i+'\n';
     gutter.textContent=s;
@@ -469,6 +472,7 @@
 
 
   function run(): void {
+    refreshHighlight();
     var text=sql.value;
     updateLargeInputNotice();
     var opts=analysisOptions(), object, result, scope=$('opt-scope').value;
@@ -502,17 +506,15 @@
       var reportGraph=buildReportGraph(currentReport,
         {catalogue:currentCatalogue||undefined});
       var filteredReport=filterReportGraph(reportGraph,currentReportFilter());
-      var reportCode=toMermaid(filteredReport,opts.dir||'TD');
       $('proc-name').textContent='Reports · '+currentReport.reportCount+' report'+(currentReport.reportCount===1?'':'s');
       setStats('report',reportGraph.stats);
       setAnalysisHealth(0,0,currentReportDiagnostics.filter(function(d){
         return d.severity!=='info';}).length);
       setConstructCoverage(null);
       showDiagnostics(currentReportDiagnostics);
-      out.textContent=reportCode;
-      lastCode=reportCode; lastGraph=filteredReport; lastResult=null;
+      lastGraph=filteredReport; lastResult=null;
       lastTitle='sql-cartographer-report'; lastDirection=opts.dir||'TD';
-      render(reportCode,filteredReport);
+      render(filteredReport);
       return;
     }
 
@@ -548,7 +550,6 @@
          view at render time without touching estate.graph, so toggling a
          filter or clearing the focus never changes the analysis. */
       var filtered=filterDependencyGraph(estate.graph,currentFilter());
-      var dependencyCode=toMermaid(filtered,opts.dir||'TD');
       $('opt-view').disabled=true;
       $('lbl-group').style.display='none';
       $('lbl-number').style.display='none';
@@ -564,10 +565,9 @@
       });
       setConstructCoverage(estateCoverage);
       showDiagnostics(estate.diagnostics);
-      out.textContent=dependencyCode;
-      lastCode=dependencyCode; lastGraph=filtered; lastResult=null;
+      lastGraph=filtered; lastResult=null;
       lastTitle='sql-cartographer-estate'; lastDirection=opts.dir||'TD';
-      render(dependencyCode,filtered);
+      render(filtered);
       return;
     }
 
@@ -595,14 +595,12 @@
     setAnalysisHealth(result.confidence,result.coverage,
       result.diagnostics.filter(function(d){return d.severity!=='info';}).length);
     setConstructCoverage(result.constructCoverage||null);
-    out.textContent=result.mermaid;
-    lastCode=result.mermaid;
     lastDialect=result.dialect;
     lastGraph=result.graph;
     lastResult=result;
     lastTitle=result.header.name||'sql-cartographer';
     lastDirection=opts.dir||'TD';
-    render(result.mermaid,result.graph);
+    render(result.graph,result.mermaid);
   }
 
   function selectFlowNode(node: GraphNode, graph: Graph): void {
@@ -654,21 +652,23 @@
     });
   }
 
-  function render(code: string, graph?: Graph | null): void {
+  function render(graph: Graph, darkSource?:string): void {
+    var code=lightMode.matches||!darkSource?toMermaid(graph,lastDirection,lightMode.matches):darkSource;
+    out.textContent=lastCode=code;
     if(typeof mermaid==='undefined'){
       showMsg('Mermaid could not be loaded. The Mermaid tab still holds your diagram source.');
       return;
     }
     var ticket=++renderSeq;
-    flowDiagramRender(stage,code,graph||lastGraph,mermaid,
+    flowDiagramRender(stage,code,graph,mermaid,
       function(){return ticket===renderSeq;},function(){
-        attachNodeLinks(graph||lastGraph);
-        flowDiagramRenderLegend($('flow-legend'),$('flow-legend-items'),graph||lastGraph);
+        attachNodeLinks(graph);
+        flowDiagramRenderLegend($('flow-legend'),$('flow-legend-items'),graph);
         if(selectedFlowNodeId){
-          var selected=(graph||lastGraph).nodes.filter(function(node){
+          var selected=graph.nodes.filter(function(node){
             return node.id===selectedFlowNodeId;
           })[0];
-          if(selected) selectFlowNode(selected,graph||lastGraph);
+          if(selected) selectFlowNode(selected,graph);
           else clearFlowFocus();
         }
         if(!selectedFlowNodeId) fit(viewportMode);
@@ -1007,17 +1007,27 @@
   updateReportStatus();
   populateReportDatasets();
 
-  if(typeof mermaid!=='undefined'){
+  function configureChart():void {
+    if(typeof mermaid==='undefined') return;
+    var light=lightMode.matches;
     mermaid.initialize({
       startOnLoad:false, theme:'base', securityLevel:'strict',
       flowchart:{htmlLabels:true, curve:'basis', nodeSpacing:34, rankSpacing:44, useMaxWidth:false},
       themeVariables:{
-        background:'#111a21', primaryColor:'#1e2b35', primaryTextColor:'#e7eef3',
-        primaryBorderColor:'#516878', lineColor:'#7c93a5', tertiaryColor:'#18232c',
+        background:light?'#fafbfc':'#111a21', primaryColor:light?'#f8fafc':'#1e2b35',
+        primaryTextColor:light?'#1c2b36':'#e7eef3',textColor:light?'#1c2b36':'#e7eef3',
+        edgeLabelBackground:light?'#fafbfc':'#18232c',
+        primaryBorderColor:'#516878', lineColor:light?'#516878':'#7c93a5',
+        tertiaryColor:light?'#f1f5f9':'#18232c',
         fontFamily:'IBM Plex Sans, system-ui, sans-serif', fontSize:'13px'
       }
     });
   }
+  configureChart();
+  lightMode.addEventListener('change',function(){
+    configureChart();
+    if(lastGraph&&lastCode) render(lastGraph);
+  });
   drawGutter();
   updateWsStatus();
   /* Local-only guarantee (v1.8.0): persistence is opt-in only — nothing is

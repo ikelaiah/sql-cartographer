@@ -26,6 +26,17 @@ function createImpactView() {
     var proposedName = get('name');
     var confirmed = get('confirm');
     var defaultSupport = get('support').textContent;
+    var selected;
+    var previousDialect = '';
+    var summaryResult;
+    var resume;
+    function lockSelection(locked) {
+        for (const id of ['subject', 'uses', 'drop', 'rename', 'discard', 'dialect', 'confirm', 'name']) {
+            get(id).disabled = locked;
+        }
+        get('selected').hidden = !locked;
+        get('back').textContent = locked ? 'Back to comparison' : 'Back to diagram';
+    }
     function profile() { return dialect.value; }
     function clearProposal() {
         proposedName.value = '';
@@ -145,6 +156,7 @@ function createImpactView() {
     }
     function reset(message) {
         revision++;
+        summaryResult = undefined;
         reviewed = false;
         finish();
         trigger = null;
@@ -168,7 +180,7 @@ function createImpactView() {
         var renaming = operation === 'rename';
         var valid = !renaming || !!impactNewName(proposedName.value, profile());
         proposedName.setAttribute('aria-invalid', String(!valid && !!proposedName.value));
-        confirmed.disabled = !valid;
+        confirmed.disabled = !!selected || !valid;
         get('support').textContent = profile() === 'tsql' ? defaultSupport :
             'Use schema-qualified names. Procedure calls, RDL, catalogue evidence and foreign keys require T-SQL.';
         get('name-help').textContent = (!valid && proposedName.value ? 'Invalid name. ' : '') + 'Enter one name without the schema. Use ' +
@@ -362,6 +374,10 @@ function createImpactView() {
             return card;
         }
         var lookup = impactIndex(result);
+        if (selected) {
+            summaryResult = { revision: selected.revision, changeId: selected.changeId, operation: selected.operation,
+                impactRevision: revision, counts: lookup.counts };
+        }
         var graph = false, listPage = 0;
         var route = [];
         var pages = [0];
@@ -587,12 +603,28 @@ function createImpactView() {
             reset();
     }
     function invalidate() {
+        if (selected) {
+            dialect.value = previousDialect;
+            lockSelection(false);
+            get('selected').replaceChildren();
+            clearProposal();
+            selected = undefined;
+            resume = undefined;
+        }
+        catalogueRevision++;
+        readingCatalogue = false;
+        attachments = attachments.filter(f => f.state !== 'Reading');
         target = null;
         if (dialog.open)
             dialog.close();
         reset();
     }
-    get('back').onclick = invalidate;
+    function leave() {
+        var callback = resume, summary = summaryResult;
+        invalidate();
+        callback === null || callback === void 0 ? void 0 : callback(summary);
+    }
+    get('back').onclick = leave;
     get('return').onclick = backToResults;
     dialog.oncancel = function (event) {
         if (!evidence.hidden) {
@@ -600,7 +632,7 @@ function createImpactView() {
             backToResults();
         }
         else
-            invalidate();
+            leave();
     };
     dialog.onkeydown = function (event) {
         event.stopPropagation();
@@ -664,7 +696,8 @@ function createImpactView() {
                 updateCatalogue('Catalogue file could not be read. Retry or remove it.');
         }
     };
-    dialect.onchange = scope.onchange = function () { confirmed.checked = false; reset(); };
+    dialect.onchange = scope.onchange = function () { if (!selected)
+        confirmed.checked = false; reset(); };
     get('import').onclick = function () { files.click(); };
     get('add-report').onclick = function () { reports.click(); };
     function attach(input) {
@@ -682,13 +715,42 @@ function createImpactView() {
     get('clear').onclick = function () {
         editor.value = '';
         attachments = [];
-        clearProposal();
+        if (!selected)
+            clearProposal();
         catalogue.value = '';
         updateCatalogue();
         editor.focus();
     };
     return {
         invalidate: invalidate,
+        investigate: function (schema, proposal, back) {
+            previousDialect = dialect.value;
+            selected = proposal;
+            resume = back;
+            target = { schema: schema, table: proposal.table, column: proposal.column || '' };
+            subject.value = proposal.column === null ? 'table' : 'column';
+            dialect.value = proposal.dialect;
+            mode(proposal.operation);
+            proposedName.value = proposal.proposed || '';
+            confirmed.checked = !!proposal.proposed;
+            lockSelection(true);
+            var note = get('selected');
+            note.replaceChildren();
+            add(note, 'strong', 'Selected change only · ' + proposal.changeId + ' · Before revision ' + proposal.revision);
+            add(note, 'div', 'Checks unchanged consumers against this operation on Before. The combined After schema is not assessed.');
+            if (proposal.excluded.length) {
+                var details = add(note, 'details', '');
+                add(details, 'summary', 'Excluded differences (' + proposal.excluded.length + ')');
+                for (const text of proposal.excluded.slice(0, 25))
+                    add(details, 'div', text);
+                if (proposal.excluded.length > 25)
+                    add(details, 'div', 'See the comparison for the remaining differences.');
+            }
+            reset();
+            dialog.showModal();
+            dialog.scrollTop = 0;
+            editor.focus({ preventScroll: true });
+        },
         open: function (schema, table, column) {
             target = { schema: schema, table: table, column: column };
             subject.value = 'column';

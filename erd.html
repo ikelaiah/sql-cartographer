@@ -303,7 +303,17 @@
         <div id="compare-key-totals"></div>
       </div>
       <button class="btn" id="compare-retry" hidden>Retry import</button>
+      <div id="compare-share" hidden>
+        <p id="compare-coverage"></p>
+        <div class="compare-line">
+          <button class="btn" id="compare-json">Download JSON</button>
+          <button class="btn" id="compare-markdown">Download Markdown</button>
+          <span role="status" id="compare-download"></span>
+        </div>
+        <p id="compare-attached" role="status"></p>
+      </div>
       <details id="compare-renames" hidden></details>
+      <div id="compare-pages" class="compare-line" hidden></div>
       <div id="compare-results"></div>
     </section>
   </div>
@@ -312,6 +322,8 @@
       <button class="btn" id="compare-return">Back to differences</button>
       <h3 id="compare-object">Column declarations</h3>
       <div id="compare-facts"></div>
+      <p id="compare-impact-note"></p>
+      <button class="btn" id="compare-impact" aria-describedby="compare-impact-note">Investigate impact</button>
     </div>
     <div class="compare-pair">
       <section><h3>Before</h3><p id="compare-old-note"></p><pre id="compare-old"></pre></section>
@@ -326,6 +338,7 @@
     <button type="button" class="btn" id="impact-back">Back to diagram</button>
   </header>
   <div id="impact-review">
+    <div id="impact-selected" hidden></div>
     <div class="impact-modes" role="group" aria-label="Review mode">
       <label>Target <select id="impact-subject"><option value="column">Column</option><option value="table">Whole table</option></select></label>
       <button class="btn" id="impact-uses" aria-pressed="true" autofocus>Show uses</button>
@@ -431,6 +444,7 @@
 <footer>Declared constraints only — relationships come from PRIMARY KEY / UNIQUE / FOREIGN KEY declarations in the DDL, never inferred from queries. Unresolved references stay explicit.</footer>
 
 <script src="dist/src/tokenizer.js"></script>
+<script src="dist/src/ui/sql-highlight.js"></script>
 <script src="dist/src/catalogue.js"></script>
 <script src="dist/src/report.js"></script>
 <script src="dist/src/schema.js"></script>
@@ -462,6 +476,7 @@
 <script src="dist/src/analysis/key-diff.js"></script>
 <script src="dist/src/analysis/schema-renames.js"></script>
 <script src="dist/src/analysis/schema-diff.js"></script>
+<script src="dist/src/analysis/schema-assessment.js"></script>
 <script src="dist/src/ui/rename-review.js"></script>
 <script src="dist/src/ui/schema-compare.js"></script>
 <script src="dist/src/ui/erd-page.js"></script>

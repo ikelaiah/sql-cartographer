@@ -18,9 +18,9 @@
   var relCounts: Record<string, number>={};
   var selectedId: string | null=null;
   var impact=createImpactView();
-  var comparison=createSchemaComparison();
+  var comparison=createSchemaComparison(impact);
   $('btn-compare').onclick=function(){
-    if(result&&sql.value===result.text) comparison.open(result.text);
+    if(result&&sql.value===result.text) comparison.open(result);
   };
   var renderSeq=0;
   var compactMode=false, compactTouched=false;
@@ -52,8 +52,10 @@
   var stageWidth=0, stageHeight=0;
   var overlayRaf=0;
 
+  var refreshHighlight=sqlHighlight(sql);
   function drawGutter(): void {
     if(!gutter||!sql) return;
+    refreshHighlight();
     var lines=sql.value.split('\n').length, out='';
     for(var i=1;i<=lines;i++) out+=(i>1?'\n':'')+i;
     gutter.textContent=out; gutter.scrollTop=sql.scrollTop;
@@ -866,10 +868,11 @@
   }
 
   function render(): void {
+    drawGutter();
     if(!sql) return;
     impact.invalidate();
     var text=sql.value;
-    if(result?.text!==text) comparison.invalidate();
+    if(result?.text!==text||comparison.inImpact()) comparison.invalidate();
     $('btn-compare').disabled=false;
     $('btn-compare').textContent='Compare schemas';
     result=parseSchema(text);
@@ -956,6 +959,7 @@
   var evidenceTrigger: HTMLElement | null=null;
   if(sql){
     sql.value='';
+    sql.addEventListener('input',drawGutter);
     sql.addEventListener('input',schedule);
     sql.addEventListener('scroll',function(){ if(gutter) gutter.scrollTop=sql.scrollTop; });
     sql.addEventListener('keydown',function(event: KeyboardEvent){

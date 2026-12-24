@@ -18,6 +18,12 @@ dependencies, column lineage, report dependencies, and entity relationship
 diagrams from schema DDL. It runs locally in the browser: no backend, database
 connection, sign-in, or installation is required.
 
+In the development build, the Flowchart and ERD source editors highlight
+SQL in both themes. Flowchart colors follow the system theme. In ERD,
+**Compare schemas** reviews Before and After DDL, then lets you
+[investigate a selected change](docs/USER_GUIDE.md#investigate-a-selected-change)
+and download the review.
+
 In the development build, select a table in ERD and choose **Investigate
 impact** to trace reads, writes and dependent views before a drop or rename.
 The [school walkthrough](docs/USER_GUIDE.md#trace-a-column-to-a-report)

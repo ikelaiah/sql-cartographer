@@ -9,6 +9,7 @@
   "files": [
     "src/types.d.ts",
     "src/tokenizer.ts",
+    "src/ui/sql-highlight.ts",
     "src/catalogue.ts",
     "src/analysis/uses.ts",
     "src/analysis/impact-names.ts",
@@ -20,6 +21,7 @@
     "src/analysis/key-diff.ts",
     "src/analysis/schema-renames.ts",
     "src/analysis/schema-diff.ts",
+    "src/analysis/schema-assessment.ts",
     "src/ui/rename-review.ts",
     "src/ui/schema-compare.ts",
     "src/analysis/confidence.ts",
