@@ -184,6 +184,74 @@ try {
   checkGroups("LEFT", "", "GuardianId", []);
   checkGroups("INNER", "", "GuardianId", []);
   console.log(`SQLite verified ${grouped} grouped count controls.`);
+
+  const campus = "CREATE TABLE main.Pupil(SchoolId INT NOT NULL, PupilId INT NOT NULL, PRIMARY KEY(SchoolId,PupilId));" +
+    "CREATE TABLE main.Contact(Id INT NOT NULL PRIMARY KEY, School INT NOT NULL, Pupil INT NOT NULL," +
+    "FOREIGN KEY(School,Pupil) REFERENCES main.Pupil(SchoolId,PupilId));";
+  school.exec(campus.replace("REFERENCES main.", "REFERENCES "));
+  school.exec("INSERT INTO Pupil VALUES(1,7),(2,7); INSERT INTO Contact VALUES(11,1,7),(22,2,7)");
+  const partial = "SELECT p.SchoolId, p.PupilId, c.Id FROM main.Pupil p LEFT JOIN main.Contact c ON p.PupilId=c.Pupil";
+  const complete = partial + " AND c.School=p.SchoolId";
+  const pairs = sql => school.prepare(sql).all().map(row => [row.SchoolId,row.Id]).sort();
+  assert.deepEqual(pairs(complete), [[1,11],[2,22]]);
+  assert.deepEqual(pairs(partial), [[1,11],[1,22],[2,11],[2,22]]);
+  const campusSchema = engine.parseSchema(campus);
+  assert.equal(engine.reviewPastedJoin(campusSchema, complete, "exactly").findings.length, 2);
+  assert.equal(engine.reviewPastedJoin(campusSchema, partial, "exactly").findings.length, 0);
+  console.log("SQLite verified complete and partial school keys.");
+
+  const ledgerDDL = "CREATE TABLE main.Account(Id INT NOT NULL PRIMARY KEY, Fee INT NOT NULL);" +
+    "CREATE TABLE main.Guard(Id INT NOT NULL PRIMARY KEY, Aid INT NOT NULL REFERENCES main.Account(Id));" +
+    "CREATE TABLE main.Payment(Id INT NOT NULL PRIMARY KEY, Aid INT NOT NULL REFERENCES main.Account(Id), Amount INT NOT NULL);";
+  school.exec(ledgerDDL.replaceAll("REFERENCES main.", "REFERENCES "));
+  school.exec("INSERT INTO Account VALUES(1,5000),(2,5000),(3,5000),(4,5000);" +
+    "INSERT INTO Guard VALUES(11,1),(12,1),(13,2);" +
+    "INSERT INTO Payment VALUES(21,1,20),(22,1,30),(23,1,50),(24,3,40),(25,3,40)");
+  const ledger = engine.parseSchema(ledgerDDL);
+  const branches = (a,b) => ` FROM main.Account s ${a} JOIN main.Guard g ON g.Aid=s.Id ${b} JOIN main.Payment p ON p.Aid=s.Id`;
+  for (const [a,b,expected] of [
+    ["LEFT","LEFT",[6,1,2,1]], ["LEFT","INNER",[6,0,2,0]],
+    ["INNER","LEFT",[6,1,0,0]], ["INNER","INNER",[6,0,0,0]]
+  ]) {
+    const sql = "SELECT s.Id" + branches(a,b);
+    const review = engine.reviewPastedJoin(ledger, sql, "exactly");
+    assert.equal(review.findings.length, 2, review.message || sql);
+    const rows = school.prepare(sql).all();
+    assert.deepEqual(expected.map((_,i) => rows.filter(row => row.Id === i+1).length), expected, sql);
+    const {joinType,sibling} = review.bounds;
+    assert.deepEqual([[2,3],[1,0],[0,2],[0,0]].map(([x,y]) =>
+      engine.branchRows(joinType,x) * engine.branchRows(sibling.joinType,y)), expected, sql);
+  }
+  console.log("SQLite verified independent child products for all four join combinations.");
+  // Check individual source keys separately from sums. Payments 24 and
+  // 25 have equal amounts and must both contribute for account 3.
+  const amounts = [
+    ["p.Amount","p.Id",[[1,200],[2,null],[3,80],[4,null]],[[21,2],[22,2],[23,2],[24,1],[25,1]]],
+    ["s.Fee","s.Id",[[1,30000],[2,5000],[3,10000],[4,5000]],[[1,6],[2,1],[3,2],[4,1]]]
+  ];
+  const from = branches("LEFT","LEFT");
+  const original = school.prepare("SELECT SUM(Amount) AS Total FROM Payment WHERE Aid=1").get();
+  assert.equal(original.Total, 100);
+  for (const [measure, sourceKey, totals, frequencies] of amounts) {
+    const sql = `SELECT s.Id, SUM(${measure}) AS Total${from} GROUP BY s.Id`;
+    const review = engine.reviewPastedJoin(ledger, sql, "exactly");
+    assert.equal(review.findings[2]?.rule, "contribution", review.message || sql);
+    assert.deepEqual(school.prepare(sql).all().map(row => [row.Id,row.Total]).sort(), totals, sql);
+    const keys = school.prepare(`SELECT s.Id, ${sourceKey} AS SourceId${from}`).all();
+    const actual = new Map();
+    for (const {SourceId} of keys) {
+      if (SourceId !== null) actual.set(SourceId, (actual.get(SourceId) || 0) + 1);
+    }
+    assert.deepEqual([...actual].sort(), frequencies, sql);
+    const {bounds} = review;
+    for (const [i,matches] of [[2,3],[1,0],[0,2],[0,0]].entries()) {
+      const model = engine.joinContributions([bounds,bounds.sibling], bounds.sum.source, matches);
+      const group = keys.filter(row => row.Id === i+1);
+      assert.equal(model.rows, group.length, sql);
+      for (const row of group) assert.equal(model.copies, actual.get(row.SourceId) || 0, sql);
+    }
+  }
+  console.log("SQLite verified grouped sums and per-key contributions independently.");
 } finally {
   school.close();
 }

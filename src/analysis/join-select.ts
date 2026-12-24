@@ -22,18 +22,20 @@ interface JoinCount {
   alias:string;
   span:SourceSpan;
 }
-interface JoinSelect {
-  parent:JoinSource;
+interface JoinBranch {
   child:JoinSource;
-  projections:JoinReference[];
   kind:'left'|'inner';
   join:SourceSpan;
-  on:SourceSpan;
-  a:JoinReference;
-  b:JoinReference;
+  equalities:{a:JoinReference;b:JoinReference;on:SourceSpan}[];
   filter?:JoinFilter;
-  group?:{key:JoinReference;span:SourceSpan;counts:JoinCount[]};
 }
+interface JoinSelect extends JoinBranch {
+  sibling?:JoinBranch;
+  parent:JoinSource;
+  projections:JoinReference[];
+  group?:{key:JoinReference;span:SourceSpan;counts:JoinCount[];sum?:JoinSum};
+}
+interface JoinSum {argument:JoinReference;alias:string;span:SourceSpan}
 
 const JOIN_INT_MIN=-2147483648, JOIN_INT_MAX=2147483647;
 
@@ -73,19 +75,26 @@ function readJoinSelect(sql:string):JoinSelect|{message:string;span?:SourceSpan}
   if(!take('SELECT')) return stop('Start with one T-SQL SELECT.');
   const projections:JoinReference[]=[];
   const counts:JoinCount[]=[];
+  let sum:JoinSum|undefined;
   do{
-    if(tokens[i]?.u==='COUNT'&&tokens[i+1]?.v==='('){
+    const aggregate=tokens[i]?.u;
+    if((aggregate==='COUNT'||aggregate==='SUM')&&tokens[i+1]?.v==='('){
+      if(sum||(aggregate==='SUM'&&counts.length)) return stop('Review one SUM without other aggregates.');
       const start=i;
       i+=2;
-      const star=take('*'),argument=star?null:pair();
-      if(!star&&!argument) return stop('Use COUNT(*) or COUNT of one child column.');
-      if(!take(')')) return stop('Only a single child column or * can appear inside COUNT.');
+      const star=aggregate==='COUNT'&&take('*'),argument=star?null:pair();
+      if(!star&&!argument) return stop('Use one alias-qualified column or COUNT(*).');
+      if(!take(')')) return stop('Only one simple argument is supported.');
       const span=impactSpan(tokens.slice(start,i));
       let alias='';
       if(take('AS')||(tokens[i]?.type==='word'&&tokens[i].u!=='FROM')){
         const label=name();
-        if(!label) return stop('Use a plain name for the COUNT label.');
+        if(!label) return stop('Use a plain name for the aggregate label.');
         alias=label;
+      }
+      if(aggregate==='SUM'&&argument){
+        sum={argument,alias,span};
+        continue;
       }
       if(counts.some(c=>!!c.argument===!!argument)){
         return {message:'Use at most one COUNT(*) and one COUNT of a child column.',span};
@@ -100,64 +109,73 @@ function readJoinSelect(sql:string):JoinSelect|{message:string;span?:SourceSpan}
   if(!take('FROM')) return stop('Expected FROM after the selected columns.');
   const parent=source();
   if(!parent) return stop('Use a schema-qualified parent and an alias, such as dbo.Student AS s.');
-  const joinStart=i,kind=take('LEFT')?'left':'inner';
-  if(kind==='left') take('OUTER');
-  else take('INNER');
-  if(!take('JOIN')) return stop('Use one INNER JOIN or LEFT JOIN.');
-  const child=source();
-  if(!child) return stop('Use a schema-qualified child and an alias, such as dbo.Guardian AS g.');
-  // Read each complete term before deciding which one binds the FK. The
-  // equality may be on either side of AND, but it must occur inside ON.
-  let equality:{a:JoinReference;b:JoinReference;on:SourceSpan}|undefined;
-  let filter:JoinFilter|undefined;
-  const joinEnd=i;
-  if(tokens[i]?.u!=='ON') return stop('Expected ON and one column equality.');
-  do{
-    const start=i,placement=tokens[i].u==='WHERE'?'WHERE':'ON';
-    if(filter&&(placement==='WHERE'||equality)) return stop('Only one child condition is supported, in ON or WHERE.');
-    i++;
-    const ref=pair();
-    if(!ref) return stop('Use an alias-qualified column without functions or nested expressions.');
-    let test:JoinFilterTest;
-    if(take('IS')){
-      const negate=take('NOT');
-      if(!take('NULL')) return stop('Use IS NULL or IS NOT NULL.');
-      test={operator:negate?'IS NOT NULL':'IS NULL'};
-    }else{
-      const operator=tokens[i]?.v;
-      if(!['=','<>','!=','<','<=','>','>='].includes(operator)) return stop('Use an integer comparison or a NULL test.');
+  function branch():JoinBranch|ReturnType<typeof stop>{
+    const joinStart=i,kind=take('LEFT')?'left':'inner';
+    if(kind==='left') take('OUTER');
+    else take('INNER');
+    if(!take('JOIN')) return stop('Use one INNER JOIN or LEFT JOIN.');
+    const child=source();
+    if(!child) return stop('Use a schema-qualified child and an alias, such as dbo.Guardian AS g.');
+    const equalities:JoinBranch['equalities']=[];
+    let filter:JoinFilter|undefined;
+    const joinEnd=i;
+    if(tokens[i]?.u!=='ON') return stop('Expected ON and a column equality.');
+    do{
+      const start=i,placement=tokens[i].u==='WHERE'?'WHERE':'ON';
+      if(filter&&(placement==='WHERE'||equalities.length)) return stop('Only one child condition is supported, in ON or WHERE.');
       i++;
-      if(operator==='='&&tokens[i]?.type==='word'){
-        if(placement!=='ON'||equality) return stop('Only the ON key equality can compare two columns.');
-        const b=pair();
-        if(!b) return stop('Expected alias.column after the equality.');
-        equality={a:ref,b,on:impactSpan(tokens.slice(start,i))};
-        continue;
+      const ref=pair();
+      if(!ref) return stop('Use an alias-qualified column without functions or nested expressions.');
+      let test:JoinFilterTest;
+      if(take('IS')){
+        const negate=take('NOT');
+        if(!take('NULL')) return stop('Use IS NULL or IS NOT NULL.');
+        test={operator:negate?'IS NOT NULL':'IS NULL'};
+      }else{
+        const operator=tokens[i]?.v;
+        if(!['=','<>','!=','<','<=','>','>='].includes(operator)) return stop('Use an integer comparison or a NULL test.');
+        i++;
+        if(operator==='='&&tokens[i]?.type==='word'){
+          if(placement!=='ON') return stop('Only ON key equalities can compare two columns.');
+          const b=pair();
+          if(!b) return stop('Expected alias.column after the equality.');
+          equalities.push({a:ref,b,on:impactSpan(tokens.slice(start,i))});
+          continue;
+        }
+        const negative=take('-');
+        if(!negative) take('+');
+        const literal=tokens[i];
+        if(literal?.type!=='num'||!/^\d+$/.test(literal.v)) return stop('Compare the child column with a whole number.');
+        const value=Number(literal.v)*(negative?-1:1);
+        if(value<JOIN_INT_MIN||value>JOIN_INT_MAX) return stop('Use an integer in the T-SQL INT range.');
+        i++;
+        test={operator,value};
       }
-      const negative=take('-');
-      if(!negative) take('+');
-      const literal=tokens[i];
-      if(literal?.type!=='num'||!/^\d+$/.test(literal.v)) return stop('Compare the child column with a whole number.');
-      const value=Number(literal.v)*(negative?-1:1);
-      if(value<JOIN_INT_MIN||value>JOIN_INT_MAX) return stop('Use an integer in the T-SQL INT range.');
-      i++;
-      test={operator,value};
-    }
-    if(filter) return stop('Use one ON key equality and at most one child condition.');
-    filter={placement,ref,test,span:impactSpan(tokens.slice(start,i))};
-  }while(tokens[i]?.u==='AND'||tokens[i]?.u==='WHERE');
-  if(!equality) return stop('The ON clause needs one equality between the parent and child columns.');
+      if(filter) return stop('Use one ON key equality and at most one child condition.');
+      filter={placement,ref,test,span:impactSpan(tokens.slice(start,i))};
+    }while(tokens[i]?.u==='AND'||tokens[i]?.u==='WHERE');
+    if(!equalities.length) return stop('The ON clause needs an equality between parent and child columns.');
+    return {child,kind,equalities,filter,join:impactSpan(tokens.slice(joinStart,joinEnd))};
+  }
+  const first=branch();
+  if('message' in first) return first;
+  let sibling:JoinBranch|undefined;
+  if(['JOIN','INNER','LEFT'].includes(tokens[i]?.u)){
+    const second=branch();
+    if('message' in second) return second;
+    sibling=second;
+  }
   let group:JoinSelect['group'];
-  if(counts.length){
+  if(counts.length||sum){
     const start=i;
-    if(!take('GROUP')||!take('BY')) return stop('COUNT requires GROUP BY on the projected parent key.');
+    if(!take('GROUP')||!take('BY')) return stop('Group the aggregate by the projected parent key.');
     const key=pair();
     if(!key) return stop('Group by the alias-qualified parent key.');
-    group={key,span:impactSpan(tokens.slice(start,i)),counts};
+    group={key,span:impactSpan(tokens.slice(start,i)),counts,sum};
   }
   take(';');
   if(i!==tokens.length) return stop('Unsupported clause or extra input. Review stops at '+tokens[i].v.slice(0,40)+'.');
-  return {parent,child,kind,projections,...equality,filter,group,join:impactSpan(tokens.slice(joinStart,joinEnd))};
+  return {parent,projections,...first,sibling,group};
 }
 
 // Compare the set of real child rows with the separate NULL-filled row.
@@ -177,20 +195,39 @@ function joinFilterRange(test:JoinFilterTest,nonNull:boolean):JoinFilterBounds['
   return count===JOIN_INT_MAX-JOIN_INT_MIN+1?'all':'some';
 }
 
+function joinColumnList(names:string[]):string {
+  return names.length===1?names[0]:'('+names.join(', ')+')';
+}
+
+interface BoundJoinSource { table:ComparisonTable; entity:SchemaEntity }
+
+function declaredJoinInteger(side:BoundJoinSource,name:string):boolean {
+  const declared=side.table.columns.get(name.toUpperCase());
+  const field=side.entity.columns.find(column=>column.name===name);
+  return !!field&&reviewableInteger(field)&&declared?.name===name&&!declared.issue&&
+    declared.facts.Nullability?.value==='NOT NULL'&&/^(INT|INTEGER)$/.test(declared.facts.Type?.value||'');
+}
+
 /** Check the complete pasted statement against the current immutable ERD
     snapshot. All evidence addresses the original SQL or DDL, never a plan. */
-function reviewPastedJoin(schema:SchemaResult,sql:string,expectation:RowExpectation):JoinReview & {bounds?:DirectJoinBounds} {
+function reviewPastedJoin(schema:SchemaResult,sql:string,expectation:RowExpectation):JoinReview & {bounds?:PastedJoinBounds} {
   function stop(state:'unresolved'|'unsupported',message:string,span?:SourceSpan,source:'SQL'|'DDL'='SQL'):JoinReview {
     return {state,message,expectation,findings:[],evidence:span?[{source,span,label:'Inspect '+source}]:[]};
   }
   const query=readJoinSelect(sql);
   if('message' in query) return stop('unsupported',query.message,query.span);
-  const {parent,child,projections,a,b,kind,on,join}=query;
-  if(parent.alias.toUpperCase()===child.alias.toUpperCase()){
-    return stop('unresolved','Give the two tables distinct aliases.',child.span);
+  const {parent,child,projections,kind,sibling}=query;
+  const sources=sibling?[parent,child,sibling.child]:[parent,child];
+  if(new Set(sources.map(s=>s.alias.toUpperCase())).size!==sources.length){
+    return stop('unresolved','Give every table a distinct alias.',sources[sources.length-1].span);
   }
-  if(parent.name.toUpperCase()===child.name.toUpperCase()){
-    return stop('unsupported','Self joins are outside this check.',child.span);
+  if(new Set(sources.map(s=>s.name.toUpperCase())).size!==sources.length){
+    return stop('unsupported','Self joins and repeated tables are outside this check.',sources[sources.length-1].span);
+  }
+  if(query.group?.sum&&query.filter) return stop('unsupported','Use SUM without filters.',query.filter.span);
+  if(sibling&&(query.filter||sibling.filter||query.group?.counts.length)){
+    return stop('unsupported','Use two independent joins without filters or grouped counts.',
+      query.filter?.span||sibling.filter?.span||query.group?.span);
   }
 
   // Diagram IDs can fold case or resolve a last-name match. The snapshot
@@ -211,56 +248,107 @@ function reviewPastedJoin(schema:SchemaResult,sql:string,expectation:RowExpectat
     const missing=left?child:parent;
     return stop('unresolved','Check the exact schema, spelling and declaration of '+missing.name+'.',missing.span);
   }
-  for(const ref of [...projections,a,b]){
-    const table=ref.qualifier===parent.alias?left.table:ref.qualifier===child.alias?right.table:null;
+  const other=sibling&&bind(sibling.child);
+  if(sibling&&!other) return stop('unresolved','Check the second child declaration.',sibling.child.span);
+  if(other&&[right,other].some(side=>side.table.keys.some(k=>k.kind==='Foreign key'&&k.target!==parent.name))){
+    return stop('unsupported','Additional child relationships may constrain these matches.',sibling?.join);
+  }
+  for(const ref of projections){
+    const table=ref.qualifier===parent.alias?left.table:ref.qualifier===child.alias?right.table:
+      ref.qualifier===sibling?.child.alias?other?.table:null;
     if(!table||table.columns.get(ref.name.toUpperCase())?.name!==ref.name){
       return stop('unresolved','Cannot bind '+ref.qualifier+'.'+ref.name+' to one declared column.',ref.span);
     }
   }
   const pk=left.table.keys.find(k=>k.kind==='Primary key');
   if(!pk||pk.issue) return stop('unresolved','Declare one primary key on '+parent.name+'.',left.table.span,'DDL');
-  if(pk.columns.length!==1) return stop('unsupported','Composite keys are outside this check.',pk.span,'DDL');
-  const base=pk.columns[0],key=parent.name+'.'+base;
-  const projected=projections.find(p=>p.qualifier===parent.alias&&p.name===base);
-  if(!projected) return stop('unresolved','Select '+parent.alias+'.'+base+' to identify the result key.',pk.span,'DDL');
+  const composite=pk.columns.length>1;
+  const base=pk.columns[0],key=parent.name+(composite?' ':'.')+joinColumnList(pk.columns);
+  const evidence:JoinReview['evidence']=[];
+  for(const name of pk.columns){
+    const ref=projections.find(p=>p.qualifier===parent.alias&&p.name===name);
+    if(!ref) return stop('unresolved','Select '+parent.alias+'.'+name+' to identify the complete result key.',pk.span,'DDL');
+    evidence.push({source:'SQL',label:composite?'Projected '+name:'Projected key',span:ref.span});
+  }
+  if(composite&&(query.group||query.filter||sibling)){
+    return stop('unsupported','Composite joins support one unfiltered, ungrouped branch.',pk.span,'DDL');
+  }
   if(query.group){
     const {key:groupKey,span}=query.group;
     if(groupKey.qualifier!==parent.alias||groupKey.name!==base){
       return stop('unsupported','Group only by the selected parent primary key.',span);
     }
-    const extra=projections.find(ref=>ref!==projected);
-    if(extra) return stop('unsupported','Select only the grouped parent key and the supported counts.',extra.span);
+    const extra=projections.find(ref=>ref.qualifier!==parent.alias||ref.name!==base)||projections[1];
+    if(extra) return stop('unsupported','Select only the grouped parent key and the supported aggregates.',extra.span);
   }
-  const [p,c]=a.qualifier===parent.alias?[a,b]:[b,a];
-  if(p.qualifier!==parent.alias||p.name!==base||c.qualifier!==child.alias){
-    return stop('unsupported','The equality must join the projected parent key to its child.',on);
-  }
-  const fk=c.name;
-  const pair=right.table.keys.find(k=>k.kind==='Foreign key'&&!k.issue&&k.target===parent.name&&
-    k.columns.length===1&&k.columns[0]===fk&&k.remote?.[0]===base);
-  const exact=schema.relationships.some(r=>r.resolution==='exact'&&r.fromId===left.entity.id&&r.toId===right.entity.id&&
-    r.fromColumns.length===1&&r.fromColumns[0]===base&&r.toColumns[0]===fk);
-  if(!pair||!exact) return stop('unresolved','No exact declared foreign key matches this ON equality. Check both columns and the qualified target.',on);
-  for(const [side,column] of [[left,base],[right,fk]] as const){
-    const declared=side.table.columns.get(column.toUpperCase())!;
-    const field=side.entity.columns.find(col=>col.name===column);
-    if(!field||!reviewableInteger(field)||declared.issue||declared.facts.Nullability?.value!=='NOT NULL'||
-       !/^(INT|INTEGER)$/.test(declared.facts.Type?.value||'')){
-      return stop('unsupported','Both join columns must explicitly declare INT or INTEGER and NOT NULL.',declared.declaration,'DDL');
+  const parentKey=pk,parentTable=left;
+  function checkBranch(branch:JoinBranch,target:BoundJoinSource,prefix:string):DirectJoinBounds|JoinReview {
+    const {child,join,equalities}=branch;
+    const written=new Map<string,string>();
+    const used=new Set<string>();
+    for(const {a,b,on} of equalities){
+      const [p,c]=a.qualifier===parent.alias?[a,b]:[b,a];
+      if(p.qualifier!==parent.alias||c.qualifier!==child.alias||!parentKey.columns.includes(p.name)){
+        return stop('unsupported','Each equality must connect the parent key to this child.',on);
+      }
+      if(written.has(p.name)||used.has(c.name)) return stop('unsupported','Repeated or conflicting ON pair for '+p.name+' and '+c.name+'.',on);
+      written.set(p.name,c.name);
+      used.add(c.name);
     }
+    // Normalize by parent column, never by independently sorting the two
+    // sides. Every pair must belong to the same exact declared relationship.
+    const candidates=target.table.keys.filter(k=>k.kind==='Foreign key'&&!k.issue&&k.target===parent.name&&
+      k.remote?.length===parentKey.columns.length&&k.remote.every(name=>parentKey.columns.includes(name)));
+    const matches=candidates.filter(k=>k.columns.every((name,i)=>written.get(k.remote![i])===name));
+    const pair=matches[0];
+    if(!pair){
+      const compatible=candidates.filter(k=>k.columns.every((name,i)=>!written.has(k.remote![i])||written.get(k.remote![i])===name));
+      const expected=compatible.length===1?compatible[0]:candidates.length===1?candidates[0]:undefined;
+      if(composite&&expected){
+        const index=expected.columns.findIndex((name,i)=>written.get(expected.remote![i])!==name);
+        const column=expected.remote![index],term=equalities.find(({a,b})=>(a.qualifier===parent.alias?a:b).name===column);
+        const reason=term?'Mismatched':'Missing';
+        const result=stop('unresolved',reason+' pair relative to the declared FK. Expected '+parent.alias+'.'+column+
+          ' = '+child.alias+'.'+expected.columns[index]+'.',term?.on||equalities[0].on);
+        result.evidence.push({source:'DDL',label:'Foreign key',span:expected.span});
+        return result;
+      }
+      return stop('unresolved','No exact declared foreign key matches this ON equality. Check the complete set of column pairs and the qualified target.',equalities[0].on);
+    }
+    const exact=schema.relationships.some(r=>r.resolution==='exact'&&r.fromId===parentTable.entity.id&&r.toId===target.entity.id&&
+      r.fromColumns.length===pair.columns.length&&r.toColumns.length===pair.columns.length&&
+      pair.columns.every((name,i)=>r.fromColumns[i]===pair.remote![i]&&r.toColumns[i]===name));
+    if(!exact) return stop('unresolved','Check the exact table and foreign key declaration.',pair.span,'DDL');
+    for(const [side,columns] of [[parentTable,parentKey.columns],[target,pair.columns]] as const){
+      for(const column of columns){
+        if(!declaredJoinInteger(side,column)){
+          return stop('unsupported','All join columns must explicitly declare INT or INTEGER and NOT NULL.',
+            side.table.columns.get(column.toUpperCase())?.declaration,'DDL');
+        }
+      }
+    }
+    const unique=target.table.keys.find(k=>!k.issue&&(k.kind==='Primary key'||k.kind==='Unique constraint'||k.unique)&&
+      k.columns.length>0&&k.columns.every(name=>used.has(name)));
+    const limit=target.entity.reviewLimit||parentTable.entity.reviewLimit||target.table.keys.find(k=>k.issue)?.span;
+    evidence.push({source:'SQL',label:prefix+'Join',span:join});
+    equalities.forEach(({on},i)=>{
+      evidence.push({source:'SQL',label:prefix+'ON equality'+(composite?' '+(i+1):''),span:on});
+    });
+    if(branch===query) evidence.push({source:'DDL',label:'Parent key',span:parentKey.span});
+    evidence.push({source:'DDL',label:prefix+'Foreign key',span:pair.span},
+      {source:'DDL',label:prefix+(limit?'Key limitation':unique?'Child key':'Child declaration'),span:limit||unique?.span||target.table.span});
+    return {parent:parent.name,child:child.name,key,fk:joinColumnList(pair.columns),joinType:branch.kind,
+      unique:!!unique,limited:!!limit,composite};
   }
-  const unique=right.table.keys.find(k=>!k.issue&&(k.kind==='Primary key'||k.kind==='Unique constraint'||k.unique)&&
-    k.columns.length===1&&k.columns[0]===fk);
-  const limit=right.entity.reviewLimit||left.entity.reviewLimit||right.table.keys.find(k=>k.issue)?.span;
-  const evidence:JoinReview['evidence']=[
-    {source:'SQL',label:'Projected key',span:projected.span},
-    {source:'SQL',label:'Join',span:join},
-    {source:'SQL',label:'ON equality',span:on},
-    {source:'DDL',label:'Parent key',span:pk.span},
-    {source:'DDL',label:'Foreign key',span:pair.span},
-    {source:'DDL',label:limit?'Key limitation':unique?'Child key':'Child declaration',span:limit||unique?.span||right.table.span}
-  ];
-  const bounds:DirectJoinBounds={parent:parent.name,child:child.name,key,fk,joinType:kind,unique:!!unique,limited:!!limit};
+  const first=checkBranch(query,right,sibling?'First ':'');
+  if('findings' in first) return first;
+  const bounds:PastedJoinBounds=first;
+  if(sibling&&other){
+    const second=checkBranch(sibling,other,'Second ');
+    if('findings' in second) return second;
+    bounds.sibling=second;
+  }
+  const {fk,unique}=bounds;
   const childTable=right.table;
   function childColumn(ref:JoinReference,purpose:'Filter'|'COUNT'){
     if(ref.qualifier===parent.alias) return stop('unsupported',purpose+' requires a child column.',ref.span);
@@ -300,13 +388,38 @@ function reviewPastedJoin(schema:SchemaResult,sql:string,expectation:RowExpectat
   }
   if(query.group){
     evidence.push({source:'SQL',label:'Group key',span:query.group.span});
-    bounds.counts=[];
+    const sum=query.group.sum;
+    if(sum){
+      const {argument,alias,span}=sum;
+      const owner=argument.qualifier===parent.alias?left:argument.qualifier===child.alias?right:
+        argument.qualifier===sibling?.child.alias?other:undefined;
+      const amount=owner?.table.columns.get(argument.name.toUpperCase());
+      if(!owner||!amount||amount.name!==argument.name){
+        return stop('unresolved','Bind SUM to one declared amount column.',argument.span);
+      }
+      const sourceKey=owner.table.keys.find(k=>k.kind==='Primary key'&&!k.issue);
+      if(!sourceKey||sourceKey.columns.length!==1){
+        return stop('unsupported','SUM needs one declared single-column primary key on its source.',owner.table.span,'DDL');
+      }
+      const sourceId=sourceKey.columns[0];
+      for(const name of [sourceId,argument.name]){
+        if(!declaredJoinInteger(owner,name)){
+          return stop('unsupported','SUM requires an explicit NOT NULL integer measure and source key.',
+            owner.table.columns.get(name.toUpperCase())?.declaration,'DDL');
+        }
+      }
+      const expression='SUM('+argument.qualifier+'.'+argument.name+')';
+      bounds.sum={source:owner.table.name,key:owner.table.name+'.'+sourceId,title:alias?alias+' · '+expression:expression};
+      evidence.push({source:'SQL',label:expression,span},{source:'DDL',label:'Amount',span:amount.declaration},
+        {source:'DDL',label:'Contribution key',span:sourceKey.span});
+    }
+    const counts:JoinCountBound[]=[];
     for(const {argument,alias,span} of query.group.counts){
       const expression='COUNT('+(argument?argument.qualifier+'.'+argument.name:'*')+')';
       const title=alias?alias+' · '+expression:expression;
       evidence.push({source:'SQL',label:expression,span});
       if(!argument){
-        bounds.counts.push({title,kind:'rows'});
+        counts.push({title,kind:'rows'});
         continue;
       }
       const bound=childColumn(argument,'COUNT');
@@ -318,8 +431,9 @@ function reviewPastedJoin(schema:SchemaResult,sql:string,expectation:RowExpectat
       // surviving matches. Outer padding is handled independently.
       const tested=query.filter?.ref.name===argument.name;
       const kind=tested&&bounds.filter?.acceptsNull?'null':bound.nonNull||tested?'non-null':'nullable';
-      bounds.counts.push({title,kind});
+      counts.push({title,kind});
     }
+    if(counts.length) bounds.counts=counts;
   }
-  return {key,joinType:kind,expectation,evidence,bounds,findings:directJoinFindings(bounds,expectation)};
+  return {key,joinType:kind,siblingType:sibling?.kind,expectation,evidence,bounds,findings:pastedJoinFindings(bounds,expectation)};
 }

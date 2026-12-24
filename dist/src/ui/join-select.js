@@ -9,6 +9,7 @@ function createPastedJoinView(current, render) {
     const highlight = sqlHighlight(input);
     const check = get('check');
     const choice = get('expectation');
+    const once = get('once');
     const result = get('result'), evidence = get('evidence'), excerpt = evidence.querySelector('pre');
     let trigger;
     let lastKey = '', revision = 0, ddlRevision = 0;
@@ -26,6 +27,10 @@ function createPastedJoinView(current, render) {
         hideEvidence();
         result.replaceChildren();
         choice.onchange = null;
+        once.onchange = null;
+        once.checked = false;
+        get('contributor').hidden = true;
+        get('source-key').textContent = '';
         get('choice').hidden = true;
         get('key').textContent = '';
         const schema = current();
@@ -58,7 +63,7 @@ function createPastedJoinView(current, render) {
         evidence.scrollIntoView({ block: 'nearest' });
     }
     function run() {
-        var _a, _b, _c, _d;
+        var _a, _b, _c, _d, _e;
         const schema = current();
         if (!dialog.open || !schema || check.disabled || pending)
             return;
@@ -71,10 +76,12 @@ function createPastedJoinView(current, render) {
         get('choice').hidden = !lastKey;
         const filter = (_a = review.bounds) === null || _a === void 0 ? void 0 : _a.filter;
         const context = [];
-        if ((_b = review.bounds) === null || _b === void 0 ? void 0 : _b.counts)
+        const sum = (_b = review.bounds) === null || _b === void 0 ? void 0 : _b.sum;
+        get('source-key').textContent = (sum === null || sum === void 0 ? void 0 : sum.key) || '';
+        if (((_c = review.bounds) === null || _c === void 0 ? void 0 : _c.counts) || sum)
             context.push('Grouped by ' + review.key);
         if (filter)
-            context.push(filter.placement + ' filter on ' + ((_c = review.bounds) === null || _c === void 0 ? void 0 : _c.child) + ' · ' + filter.condition);
+            context.push(filter.placement + ' filter on ' + ((_d = review.bounds) === null || _d === void 0 ? void 0 : _d.child) + ' · ' + filter.condition);
         get('status').textContent = context.join(' · ');
         const valid = () => ticket === revision && dialog.open && current() === schema && input.value === sql;
         // A different expectation changes warnings only. Avoid parsing a large
@@ -84,7 +91,8 @@ function createPastedJoinView(current, render) {
                 return;
             hideEvidence();
             const expectation = choice.value;
-            const findings = review.bounds ? directJoinFindings(review.bounds, expectation) : [];
+            get('contributor').hidden = !sum || !expectation;
+            const findings = review.bounds ? pastedJoinFindings(review.bounds, expectation, once.checked) : [];
             result.replaceChildren(render(Object.assign(Object.assign({}, review), { expectation, findings }), true));
             for (const button of Array.from(result.querySelectorAll('button[data-evidence]'))) {
                 const item = review.evidence[Number(button.getAttribute('data-evidence'))];
@@ -95,12 +103,13 @@ function createPastedJoinView(current, render) {
             }
         }
         choice.onchange = show;
+        once.onchange = show;
         show();
         if (document.activeElement !== choice) {
             if (lastKey)
                 choice.focus();
             else
-                (_d = result.querySelector('button')) === null || _d === void 0 ? void 0 : _d.focus();
+                (_e = result.querySelector('button')) === null || _e === void 0 ? void 0 : _e.focus();
             get('heading').scrollIntoView({ block: 'nearest' });
         }
     }

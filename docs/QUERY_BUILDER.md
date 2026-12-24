@@ -164,6 +164,13 @@ the expectation applies to output groups. Inspect the grouping key,
 each COUNT expression and the child column declaration to see why a
 missing group differs from a count of zero.
 
+For composite keys, select every parent key column and join every declared
+pair with AND. For two independent children of a single-column parent,
+inspect **First Join** and **Second Join** to trace the rows entering a
+group. With one SUM, choose **Check for one contribution per** to check
+the amount's source key independently of the group count. Changing the
+SQL clears this choice. See the [payment example](USER_GUIDE.md#trace-repeated-payments).
+
 The draft stays in this tab until cleared or the page closes. Editing
 either source invalidates findings immediately. Refresh the diagram
 after changing the DDL if analysis is paused. Returning to the builder

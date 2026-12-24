@@ -4,7 +4,7 @@ type RowExpectation = '' | 'exactly' | 'at-most';
 type ReviewState = 'proven' | 'possible' | 'unresolved' | 'unsupported';
 
 interface RowFinding {
-  rule: 'inclusion' | 'repetition' | 'count';
+  rule: 'inclusion' | 'repetition' | 'count' | 'contribution';
   state: ReviewState;
   warning: boolean;
   title: string;
@@ -66,19 +66,7 @@ function reviewJoin(schema: SchemaResult, plan: QueryPlan, expectation: RowExpec
     first.evidence[0].label='Show first join';
     second.evidence[0].label='Show second join';
     first.evidence.push(...second.evidence.filter(function(e){return e.label!=='Show primary key';}));
-    if(b.joinType==='inner') first.findings[0]=second.findings[0];
-    first.findings[0].reason=a.joinType==='left'&&b.joinType==='left'
-      ?'Each LEFT JOIN preserves unmatched base rows.'
-      :'A base row disappears if any INNER JOIN has no match.';
-    const left=first.findings[1], right=second.findings[1];
-    if(right.state==='unsupported') first.findings[1]=right;
-    else if(left.state!=='unsupported'){
-      if(left.warning&&right.warning){
-        left.title='Independent child fan-out';
-        left.reason='Two matches in the first child and three in the second would produce six rows for one base key.';
-      } else if(right.warning) first.findings[1]=right;
-      else if(!left.warning) left.reason='Both child join columns have single-column keys.';
-    }
+    first.findings=siblingFindings(first.findings,second.findings,a.joinType,b.joinType);
     return first;
   }
   var join=plan.joins[0];
@@ -154,8 +142,99 @@ interface DirectJoinBounds {
   joinType:'inner'|'left';
   unique:boolean;
   limited:boolean;
+  composite?:boolean;
   filter?:JoinFilterBounds;
   counts?:JoinCountBound[];
+}
+
+interface PastedJoinBounds extends DirectJoinBounds {
+  sibling?:DirectJoinBounds;
+  sum?:{source:string;key:string;title:string};
+}
+
+function branchRows(type:QueryJoinType,matches:number):number {
+  return type==='left'?Math.max(1,matches):matches;
+}
+
+// Independent children combine only through the same parent. An empty
+// LEFT branch supplies one padded row before the product is formed.
+function siblingFindings(first:RowFinding[],second:RowFinding[],a:QueryJoinType,b:QueryJoinType):RowFinding[] {
+  const inclusion={...(b==='inner'?second:first)[0]};
+  inclusion.reason=a==='left'&&b==='left'
+    ?'Each LEFT JOIN preserves unmatched base rows.'
+    :'A base row disappears if any INNER JOIN has no match.';
+  const left=first[1],right=second[1];
+  if(left.state==='unsupported'||right.state==='unsupported'){
+    return [inclusion,right.state==='unsupported'?right:left];
+  }
+  const repeated={...(right.warning?right:left)};
+  if(left.warning&&right.warning){
+    repeated.title='Independent child fan-out';
+    repeated.reason='Two matches in the first child and three in the second would produce six rows for one base key.';
+  }else if(!repeated.warning) repeated.reason='Both child join columns have single-column keys.';
+  return [inclusion,repeated];
+}
+
+// A real source row is fixed while counting its copies. Only the other
+// branches can multiply it. A padded source row has no amount to contribute.
+function joinContributions(branches:DirectJoinBounds[],source:string,matches:number[]) {
+  let rows=1,copies=1;
+  branches.forEach((side,i)=>{
+    const size=branchRows(side.joinType,matches[i]);
+    rows*=size;
+    if(side.child!==source) copies*=size;
+    else if(!matches[i]) copies=0;
+  });
+  return {rows,copies};
+}
+
+function pastedJoinFindings(bounds:PastedJoinBounds,expectation:RowExpectation,checkOnce=false):RowFinding[] {
+  if(!expectation) return [];
+  const first=directJoinFindings(bounds,expectation);
+  const {sibling, sum}=bounds;
+  if(!sibling&&!sum) return first;
+  const branches=sibling?[bounds,sibling]:[bounds];
+  const [inclusion,repetition]=sibling?
+    siblingFindings(first,directJoinFindings(sibling,expectation),bounds.joinType,sibling.joinType):first;
+  const label=(side:DirectJoinBounds)=>side.child+' ('+side.joinType.toUpperCase()+')';
+  if(sibling){
+    inclusion.reason+=' Multiply rows from '+branches.map(label).join(' and ')+
+      '. With no match, LEFT supplies one NULL-filled row and INNER supplies zero rows.';
+  }
+  const matches=branches.map((side,i)=>side.unique?1:i+2);
+  const example=joinContributions(branches,sum?.source||bounds.parent,matches);
+  const known=branches.every(side=>!side.limited);
+  const product=matches.join(' × ')+' = '+example.rows;
+  if(!sum){
+    if(known){
+      const zero=branches.map(side=>branchRows(side.joinType,0));
+      repetition.reason='For example, '+product+' rows per key. With both branches empty, '+
+        zero.join(' × ')+' = '+zero[0]*zero[1]+'.';
+    }
+    return [inclusion,repetition];
+  }
+
+  const group:RowFinding={rule:'repetition',state:'proven',warning:false,title:'One row per group',
+    reason:'GROUP BY returns one row per surviving '+bounds.key+'. SUM uses every input row in that group.'};
+  const owner=branches.find(side=>side.child===sum.source);
+  const multiplier=branches.find(side=>side.child!==sum.source&&(side.limited||!side.unique));
+  let reason:string;
+  if(multiplier?.limited){
+    reason='A key limitation on '+multiplier.child+' leaves the contribution count unknown.';
+  }else if(multiplier){
+    reason=multiplier.child+' is the first join that can repeat an amount from '+sum.key+'.';
+  }else{
+    reason='Each surviving '+sum.key+' contributes once. No other branch can multiply it.';
+  }
+  if(known&&multiplier){
+    reason+=' For example, '+(sibling?product:example.rows)+' input rows give '+example.copies+
+      ' contributions per '+sum.key+'.';
+  }
+  if(owner?.joinType==='left') reason+=' Without a matching '+owner.child+', SUM returns NULL in a surviving group.';
+  if(branches.some(side=>side.joinType==='inner')) reason+=' A missing INNER match leaves no group.';
+  const title=multiplier?.limited?'Contribution count unknown':multiplier?'Repeated contributions':'One contribution per surviving key';
+  return [inclusion,group,{rule:'contribution',title:sum.title+' · '+title,reason,
+    state:multiplier?.limited?'unsupported':multiplier?'possible':'proven',warning:checkOnce&&!!multiplier&&!multiplier.limited}];
 }
 
 interface JoinCountBound {
@@ -235,7 +314,7 @@ function groupedJoinFindings(bounds:DirectJoinBounds,counts:JoinCountBound[],emp
 function directJoinFindings(bounds:DirectJoinBounds,expectation:RowExpectation):RowFinding[] {
   if(!expectation) return [];
   var {parent,child,key,fk,joinType,unique,limited,filter}=bounds;
-  var childKey=child+'.'+fk;
+  var childKey=child+(bounds.composite?' ':'.')+fk;
   var preserved=joinType==='left'&&filter?.placement!=='WHERE',required=expectation==='exactly';
   const empty=filter?.real==='none'&&!preserved&&!(joinType==='left'&&filter.acceptsNull);
   var findings:RowFinding[]=[];
@@ -263,10 +342,13 @@ function directJoinFindings(bounds:DirectJoinBounds,expectation:RowExpectation):
       title:'Repetition unknown',reason:'A constraint, index or alteration is outside this check. No unconditional match bound is assumed.'});
   } else if(unique){
     findings.push({rule:'repetition',state:'proven',warning:false,
-      title:'At most one match',reason:childKey+' is a declared single-column key. Two child rows cannot match the same '+key+'.'});
+      title:'At most one match',reason:bounds.composite?
+        'The paired columns '+childKey+' cover a declared child key. At most one row can match '+key+'.':
+        childKey+' is a declared single-column key. Two child rows cannot match the same '+key+'.'});
   } else {
     findings.push({rule:'repetition',state:'possible',warning:true,
       title:'Repeated rows',reason:filter?'Multiple child rows can still pass the '+filter.placement+' condition for the same '+key+'.':
+        bounds.composite?'The paired columns '+childKey+' do not cover a declared child key. Multiple rows can match '+key+'.':
         'No single-column key limits '+childKey+'. Two matches would return two rows for the same '+key+'.'});
   }
   return findings;
