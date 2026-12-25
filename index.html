@@ -142,6 +142,24 @@
             <option value="query">Query structure</option>
           </select>
         </label>
+        <div class="diagram-find" role="search" aria-label="Find in visible graph">
+          <label class="opt">Find
+            <input type="search" id="flow-find" placeholder="step or object" spellcheck="false"
+              aria-controls="flow-find-results" aria-keyshortcuts="Enter Shift+Enter ArrowDown ArrowUp Escape"
+              aria-label="Find in visible graph" autocomplete="off">
+          </label>
+          <span id="flow-find-count" role="status" aria-live="polite"></span>
+          <div class="find-controls" hidden>
+            <button class="btn" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+            <button class="btn" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
+            <button class="btn" type="button" hidden>Back</button>
+            <button class="btn" type="button" aria-label="Clear Find" title="Clear Find (Escape)">Clear</button>
+          </div>
+          <div class="find-panel" id="flow-find-results" hidden>
+            <strong></strong>
+            <ol aria-label="Search results"></ol>
+          </div>
+        </div>
       </div>
       <div class="command-menus">
         <details class="command-menu" id="view-settings-menu">
@@ -322,6 +340,7 @@
 <script src="dist/src/workspace.js"></script>
 <script src="dist/src/analysis/confidence.js"></script>
 <script src="dist/src/ui/large-input.js"></script>
+<script src="dist/src/ui/diagram-find.js"></script>
 <script src="dist/src/ui/splitter.js"></script>
 <script src="dist/src/ui/flow-diagram.js"></script>
 <script src="dist/src/ui/diagnostics.js"></script>

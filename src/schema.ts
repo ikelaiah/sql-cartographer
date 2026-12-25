@@ -551,6 +551,7 @@ function schemaParseCreateTable(ctx: SchemaCtx, toks: Token[]): boolean {
   }
   var entity: SchemaEntity={
     id:schemaNormName(id.parts),
+    ...(id.parts.some(part=>part.includes('.'))?{nameParts:id.parts}:{}),
     name:id.parts.join('.'),
     schema:id.parts.length>1?id.parts.slice(0,-1).join('.'):null,
     kind:'table',
@@ -622,6 +623,7 @@ function schemaParseCreateView(ctx: SchemaCtx, toks: Token[]): boolean {
   }
   var entity: SchemaEntity={
     id:schemaNormName(id.parts),
+    ...(id.parts.some(part=>part.includes('.'))?{nameParts:id.parts}:{}),
     name:id.parts.join('.'),
     schema:id.parts.length>1?id.parts.slice(0,-1).join('.'):null,
     kind:'view',

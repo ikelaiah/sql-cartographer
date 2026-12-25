@@ -264,7 +264,7 @@ function filterDependencyGraph(graph: Graph, filter?: WorkspaceFilter): Graph {
   var keep: Record<string, 1|undefined>={};
   graph.nodes.forEach(function(n){
     if(n.provenance==='external'&&!f.external) return;
-    if(n.provenance==='synthetic'&&!f.temp) return;
+    if(n.provenance==='synthetic'&&!n.ambiguous&&!f.temp) return;
     keep[n.id]=1;
   });
 

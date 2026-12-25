@@ -69,6 +69,7 @@
         var body = frame.contentWindow;
         body.onerror = function (message) { record('no runtime errors: ' + message, false); };
         (async function () {
+            var _a, _b, _c;
             var tries = 0;
             while (!ready(d) && tries++ < 150)
                 await wait(100);
@@ -460,8 +461,14 @@
             record('narrow builder keeps diagram picks reachable above the review', builderBounds.top >= diagramBounds.bottom && diagramBounds.height > 0 &&
                 review.scrollWidth <= review.clientWidth);
             frame.style.width = '1280px';
+            findBox.value = 'id';
+            findBox.dispatchEvent(new Event('input'));
+            record('find has live matches before a large edit', !!d.querySelector('#erd-cards .match'));
             editor.value += ' '.repeat(100001);
             editor.dispatchEvent(new Event('input'));
+            record('paused large input clears Find before refresh', !d.querySelector('#erd-cards .match') && get('erd-find-count').textContent.includes('Refresh'));
+            findBox.value = '';
+            findBox.dispatchEvent(new Event('input'));
             record('paused large input immediately invalidates join evidence', !review.querySelector('[data-evidence]') && !riskCount() && review.textContent.includes('Refresh'));
             get('btn-qb-clear').click();
             record('clearing the builder resets review state', !expectation.value && review.hidden);
@@ -1585,6 +1592,58 @@
             get('join-clear').click();
             record('clear removes the draft, intent and findings', !draftSQL.value && !intentSQL.value && !resultSQL.textContent && checkSQL.disabled);
             get('join-close').click();
+            get('btn-qb-close').click();
+            editor.value = 'CREATE TABLE dbo.Student(Id INT PRIMARY KEY,Email VARCHAR(80));\n' +
+                'CREATE TABLE archive.Student(Id INT PRIMARY KEY,Email VARCHAR(80));\n' +
+                'CREATE TABLE dbo.Enrolment(StudentId INT,BackupStudentId INT);\n' +
+                'CREATE TABLE dbo.[A.B]([C.D] INT);';
+            get('btn-erd-draw').click();
+            function searchFor(value) {
+                findBox.value = value;
+                findBox.dispatchEvent(new Event('input'));
+                return d.querySelectorAll('#erd-find-results button');
+            }
+            function findKey(key, shiftKey = false) {
+                findBox.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+            }
+            record('unqualified search finds both schemas', searchFor('Email').length === 2);
+            record('owner hits do not imply every column matches', searchFor('Student').length === 4);
+            record('no fallback from a missing qualified name', !searchFor('missing.Student.Email').length);
+            record('quoted dots preserve identifier boundaries', searchFor('dbo.[A.B].[C.D]').length === 1 &&
+                !searchFor('dbo.A.B.C.D').length);
+            if (!get('erd-compact').checked)
+                get('erd-compact').click();
+            searchFor('dbo.student.email');
+            findKey('Enter');
+            const declaration = d.querySelector('.find-declaration button');
+            declaration === null || declaration === void 0 ? void 0 : declaration.click();
+            record('compact Find selects the right schema and declaration', !d.querySelector('#erd-cards li.col-match') && !!declaration &&
+                editor.selectionStart === editor.value.indexOf('Email') &&
+                editor.value.slice(editor.selectionStart, editor.selectionEnd) === 'Email VARCHAR(80)' &&
+                ((_a = get('impact-column')) === null || _a === void 0 ? void 0 : _a.value) === 'Email');
+            findKey('Escape');
+            if (get('erd-compact').checked)
+                get('erd-compact').click();
+            const cols = searchFor('StudentId');
+            findKey('Enter');
+            record('exact column precedes substring on same card', cols.length === 2 &&
+                ((_b = d.querySelector('.find-current')) === null || _b === void 0 ? void 0 : _b.getAttribute('data-column')) === 'StudentId');
+            findKey('Enter', true);
+            record('reverse traversal wraps to second column on same card', ((_c = d.querySelector('.find-current')) === null || _c === void 0 ? void 0 : _c.getAttribute('data-column')) === 'BackupStudentId');
+            const staleJump = d.querySelector('.find-declaration button');
+            editor.value = 'CREATE TABLE other(Code INT);';
+            editor.dispatchEvent(new Event('input'));
+            staleJump === null || staleJump === void 0 ? void 0 : staleJump.click();
+            record('stale results cannot act even during debounce', !d.querySelector('.find-current') &&
+                !d.querySelector('#erd-find-results button') && editor.selectionStart === editor.selectionEnd);
+            editor.value = 'CREATE TABLE dbo.Many(' + Array.from({ length: 51 }, (_, i) => 'Field' + i + ' INT').join(',') + ');';
+            get('btn-erd-draw').click();
+            const page = searchFor('Field');
+            record('broad results bound the list without truncating its total', page.length === 25 && get('erd-find-count').textContent.includes('51 hits'));
+            findKey('ArrowUp');
+            record('arrow navigation reaches the last page from the first result', d.activeElement === d.querySelector('#erd-find-results button:last-child') &&
+                d.activeElement.textContent.includes('Field9'));
+            findKey('Escape');
             finish();
         })().catch(function (err) {
             record('suite completed without exceptions', false, String(err && err.stack || err));

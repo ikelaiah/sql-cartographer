@@ -38,8 +38,6 @@
     }
     sql.addEventListener('scroll', function () { gutter.scrollTop = sql.scrollTop; });
     sql.addEventListener('input', function () {
-        if (selectedFlowNodeId)
-            clearFlowFocus();
         workspaceFiles = null;
         estate = null;
         activeObjectId = null;
@@ -48,6 +46,11 @@
         schedule(true);
     });
     sql.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && beforeFind) {
+            e.preventDefault();
+            flowFind.back();
+            return;
+        }
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             e.preventDefault();
             run();
@@ -62,9 +65,8 @@
     });
     var timer = null;
     function schedule(fromEditor) {
-        if (timer !== null)
-            clearTimeout(timer);
-        if (fromEditor && largeInputPolicy(sql.value.length).large) {
+        invalidateFlow('Refresh SQL first');
+        if (fromEditor === true && largeInputPolicy(sql.value.length).large) {
             timer = null;
             return;
         }
@@ -335,9 +337,13 @@
                     showMsg('Refresh the edited SQL before navigating to its source.');
                     return;
                 }
+                if (span.start < 0 || span.end > object.source.length || span.start >= span.end)
+                    return;
                 activeObjectId = object.id;
                 if (sql.value !== object.source)
-                    loadObjectSource(object);
+                    loadObjectSource(object, !!beforeFind);
+                else
+                    $('object-select').value = object.id;
                 diagnosticSelectSource(sql, gutter, span);
             } };
     }
@@ -369,9 +375,10 @@
             return ['report', 'dsembedded', 'dsshared', 'dsunresolved'].indexOf(node.cls) >= 0
                 ? auxiliarySource('report-text', 'report-menu', currentReportText) : null;
         }
-        var owner = $('opt-scope').value === 'dependencies'
-            ? estate && estate.objects.filter(function (object) { return object.id === node.objectId; })[0]
-            : activeObject();
+        if ($('opt-scope').value === 'dependencies' && node.provenance !== 'source')
+            return null;
+        const owner = $('opt-scope').value === 'dependencies'
+            ? estate === null || estate === void 0 ? void 0 : estate.objects.find(object => object.id === node.objectId) : activeObject();
         return owner ? objectSource(owner) : null;
     }
     function showDiagnostics(list, extra) {
@@ -439,6 +446,7 @@
             total += r.totalTokens;
             diagnostics += r.diagnostics.filter(function (d) { return d.severity !== 'info'; }).length;
         });
+        diagnostics += currentEstate.diagnostics.filter(d => d.code === 'ambiguous_definition').length;
         return { confidence: confidence, coverage: total ? consumed / total : 1, diagnostics: diagnostics };
     }
     function populateObjects() {
@@ -459,15 +467,17 @@
             return null;
         return estate.objects.filter(function (o) { return o.id === activeObjectId; })[0] || estate.objects[0];
     }
-    function loadObjectSource(object) {
+    function loadObjectSource(object, keepFocus = false) {
         if (!object)
             return;
-        clearFlowFocus();
+        if (!keepFocus)
+            clearFlowFocus();
         sql.value = object.source;
         drawGutter();
         $('object-select').value = object.id;
     }
     function run() {
+        invalidateFlow('No diagram');
         refreshHighlight();
         var text = sql.value;
         updateLargeInputNotice();
@@ -538,7 +548,8 @@
         try {
             if (!workspaceFiles)
                 workspaceFiles = [{ name: 'Pasted SQL', text: text }];
-            estate = analyseEstate(workspaceFiles, opts);
+            // Textareas normalise CRLF. Analyse the same unit buffer the editor displays.
+            estate = analyseEstate(workspaceFiles.map(file => ({ name: file.name, text: file.text.replace(/\r\n?/g, '\n') })), opts);
             if (!activeObjectId || !estate.objects.some(function (o) { return o.id === activeObjectId; }))
                 activeObjectId = estate.objects.length ? estate.objects[0].id : null;
             populateObjects();
@@ -547,6 +558,7 @@
                 loadObjectSource(object);
         }
         catch (err) {
+            flowFind.set([], 'Visible graph', 'Analysis failed');
             showMsg('Could not read that SQL: ' + err.message);
             return;
         }
@@ -607,6 +619,90 @@
         lastDirection = opts.dir || 'TD';
         render(result.graph, result.mermaid);
     }
+    const flowElements = new Map();
+    const flowMatches = new Set();
+    let beforeFind = null;
+    const flowFind = createDiagramFind('flow', {
+        mark(nodes) {
+            for (const element of flowMatches)
+                element.classList.remove('find-match');
+            flowMatches.clear();
+            for (const node of nodes) {
+                const element = flowElements.get(node.id);
+                if (!element)
+                    continue;
+                element.classList.add('find-match');
+                flowMatches.add(element);
+            }
+        },
+        reveal(node) {
+            if (!lastGraph)
+                return;
+            if (!beforeFind)
+                beforeFind = {
+                    object: activeObject(), selected: selectedFlowNodeId, viewport: Object.assign({}, viewport),
+                    chart: $('view-chart').classList.contains('active'),
+                    start: sql.selectionStart, end: sql.selectionEnd, scroll: sql.scrollTop
+                };
+            tab('chart');
+            selectFlowNode(node, lastGraph);
+        },
+        restore() {
+            var _a;
+            const previous = beforeFind;
+            if (!previous || !lastGraph)
+                return;
+            beforeFind = null;
+            if (previous.object && (estate === null || estate === void 0 ? void 0 : estate.objects.includes(previous.object)) && sql.value === ((_a = activeObject()) === null || _a === void 0 ? void 0 : _a.source)) {
+                activeObjectId = previous.object.id;
+                loadObjectSource(previous.object);
+            }
+            sql.setSelectionRange(previous.start, previous.end);
+            sql.scrollTop = previous.scroll;
+            const selected = lastGraph.nodes.find(node => node.id === previous.selected);
+            if (selected)
+                selectFlowNode(selected, lastGraph);
+            else
+                clearFlowFocus();
+            ({ scale, panX, panY } = previous.viewport);
+            apply();
+            tab(previous.chart ? 'chart' : 'code');
+        }
+    });
+    flowFind.set([], 'Visible graph', 'No diagram');
+    function invalidateFlow(message) {
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        if (selectedFlowNodeId)
+            clearFlowFocus();
+        beforeFind = null;
+        lastGraph = null;
+        flowElements.clear();
+        flowFind.set([], 'Visible graph', message);
+        return ++renderSeq;
+    }
+    function indexFlow(graph) {
+        var _a;
+        const scope = $('opt-scope').value;
+        const owners = new Map(((estate === null || estate === void 0 ? void 0 : estate.objects) || []).map(object => [object.id, object]));
+        const activeFile = scope === 'internal' ? (_a = activeObject()) === null || _a === void 0 ? void 0 : _a.file : '';
+        const items = graph.nodes.map(node => {
+            const definition = scope === 'dependencies' && node.provenance === 'source' && owners.get(node.objectId);
+            const name = definition ? definition.name : node.ambiguous ? node.lines[0] : node.resolvedName || node.text;
+            const owner = definition ? definition.file + ' · ' + definition.id :
+                activeFile ? activeFile + ' · ' + node.id : node.id;
+            return { value: node, name: name.replace(/\s+/g, ' '), kind: definition ? definition.kind :
+                    node.ambiguous ? 'Ambiguous' : node.provenance === 'external' ? 'external' : node.cls,
+                owner, label: scope === 'internal' ? node.text.replace(/\s+/g, ' ') : undefined };
+        });
+        const filter = scope === 'dependencies' ? currentFilter() : scope === 'report' ? currentReportFilter() : null;
+        const hidden = filter ? Object.keys(filter).filter(k => filter[k] === false) : [];
+        const description = [$('opt-scope').selectedOptions[0].textContent, 'visible graph',
+            hidden.length ? 'hidden ' + hidden.join(', ') : '', (filter === null || filter === void 0 ? void 0 : filter.focus) ? 'focus ' + filter.focus : ''].filter(Boolean).join(' · ');
+        flowFind.set(items, description, items.length ? '' : 'No visible nodes');
+    }
     function selectFlowNode(node, graph) {
         if (!selectedFlowNodeId) {
             viewportBeforeFocus = { scale: viewport.scale, panX: viewport.panX, panY: viewport.panY };
@@ -620,12 +716,16 @@
         scale = viewport.scale;
         panX = viewport.panX;
         panY = viewport.panY;
-        var objectIsHere = !!(node.objectId && estate && estate.objects.some(function (object) {
-            return object.id === node.objectId;
-        }));
+        const definition = $('opt-scope').value === 'dependencies' && node.provenance === 'source'
+            ? estate === null || estate === void 0 ? void 0 : estate.objects.find(object => object.id === node.objectId) : null;
         var source = nodeSource(node);
-        flowDiagramRenderInspector(panel, graph, node, source ? source.length : 0, source ? source.select : function () { }, objectIsHere
+        flowDiagramRenderInspector(panel, graph, node, source ? source.length : 0, source ? span => {
+            if (lastGraph === graph && node.id === selectedFlowNodeId)
+                source.select(span);
+        } : function () { }, definition
             ? function () {
+                if (lastGraph !== graph || node.id !== selectedFlowNodeId)
+                    return;
                 clearFlowFocus();
                 activeObjectId = node.objectId || null;
                 var object = activeObject();
@@ -633,7 +733,13 @@
                 $('opt-scope').value = 'internal';
                 run();
             }
-            : null);
+            : null, definition);
+        if (!$('flow-source-actions').querySelector('[data-action="source"]')) {
+            const note = document.createElement('p');
+            note.className = 'flow-inspector-evidence';
+            note.textContent = 'Source location unavailable';
+            $('flow-inspector-body').append(note);
+        }
     }
     function clearFlowFocus() {
         selectedFlowNodeId = null;
@@ -653,9 +759,14 @@
         }
     }
     function attachNodeLinks(graph) {
+        flowElements.clear();
         flowDiagramAttachNodes(stage, graph, function (node) {
+            if (lastGraph !== graph)
+                return;
+            beforeFind = null;
+            flowFind.release();
             selectFlowNode(node, graph);
-        });
+        }, flowElements);
     }
     function render(graph, darkSource) {
         var code = lightMode.matches || !darkSource ? toMermaid(graph, lastDirection, lightMode.matches) : darkSource;
@@ -664,9 +775,16 @@
             showMsg('Mermaid could not be loaded. The Mermaid tab still holds your diagram source.');
             return;
         }
+        const recolour = flowElements.size > 0;
+        if (!recolour)
+            flowFind.set([], 'Visible graph', 'Drawing…');
         var ticket = ++renderSeq;
         flowDiagramRender(stage, code, graph, mermaid, function () { return ticket === renderSeq; }, function () {
             attachNodeLinks(graph);
+            if (recolour)
+                flowFind.repaint();
+            else
+                indexFlow(graph);
             flowDiagramRenderLegend($('flow-legend'), $('flow-legend-items'), graph);
             if (selectedFlowNodeId) {
                 var selected = graph.nodes.filter(function (node) {
@@ -680,6 +798,7 @@
             if (!selectedFlowNodeId)
                 fit(viewportMode);
         }, function (message) {
+            flowFind.set([], 'Visible graph', 'Drawing failed');
             showMsg('Mermaid could not draw this chart: ' + message +
                 '\n\nThe Mermaid tab still holds the source.');
         });
@@ -697,7 +816,11 @@
     $('z-in').onclick = function () { scale = Math.min(4, scale * 1.2); apply(); };
     $('z-out').onclick = function () { scale = Math.max(0.1, scale / 1.2); apply(); };
     $('z-fit').onclick = function () { fit('overview'); };
-    $('flow-clear-focus').onclick = clearFlowFocus;
+    $('flow-clear-focus').onclick = function () {
+        beforeFind = null;
+        flowFind.release();
+        clearFlowFocus();
+    };
     var dragging = false, didDrag = false, dragStartX = 0, dragStartY = 0, dragPanX = 0, dragPanY = 0;
     canvas.addEventListener('mousedown', function (e) {
         didDrag = false;
@@ -795,14 +918,22 @@
         var files = Array.prototype.slice.call(this.files || []);
         if (!files.length)
             return;
+        const ticket = invalidateFlow('Reading files…');
         Promise.all(files.map(function (file) {
             return file.text().then(function (text) { return { name: file.name, text: text }; });
         })).then(function (loaded) {
+            if (ticket !== renderSeq)
+                return;
             workspaceFiles = loaded;
             estate = null;
             activeObjectId = null;
             run();
-        }).catch(function (err) { showMsg('Could not read those files: ' + err.message); });
+        }).catch(function (err) {
+            if (ticket !== renderSeq)
+                return;
+            invalidateFlow('Import failed');
+            showMsg('Could not read those files: ' + err.message);
+        });
         this.value = '';
     };
     lessonPickerAttach({
@@ -992,14 +1123,29 @@
         updateWsStatus();
         flash($('btn-ws-forget'), 'Forgotten');
     };
+    // A later edit or another import supersedes pending file reads.
+    function readInput(file, applyInput, kind) {
+        const ticket = invalidateFlow('Reading ' + kind + '…');
+        file.text().then(text => {
+            if (ticket !== renderSeq)
+                return;
+            applyInput(text);
+        }).catch(error => {
+            if (ticket !== renderSeq)
+                return;
+            invalidateFlow('Import failed');
+            showMsg('Could not read that ' + kind + ' file: ' + error.message);
+        });
+    }
     $('btn-ws-import').onclick = function () { $('ws-file-input').click(); };
     $('ws-file-input').onchange = function () {
         var file = (this.files && this.files[0]);
         if (!file)
             return;
-        file.text().then(function (text) {
+        readInput(file, function (text) {
             var parsed = parseWorkspace(text);
             if (parsed.error || !parsed.snapshot) {
+                invalidateFlow('Import failed · refresh SQL');
                 showMsg(parsed.error === 'future_workspace_version'
                     ? 'This workspace was created by a newer unsupported SQL Cartographer version. It was not imported or changed; upgrade SQL Cartographer before opening it.'
                     : 'That file is not a valid SQL Cartographer workspace export.');
@@ -1007,7 +1153,7 @@
             }
             applySnapshot(parsed.snapshot);
             updateWsStatus();
-        }).catch(function (err) { showMsg('Could not read that workspace file: ' + err.message); });
+        }, 'workspace');
         this.value = '';
     };
     /* v1.9.0 — catalogue import (paste or file), Apply, and Clear. Apply parses
@@ -1018,10 +1164,10 @@
         var file = (this.files && this.files[0]);
         if (!file)
             return;
-        file.text().then(function (text) {
+        readInput(file, function (text) {
             $('catalogue-text').value = text;
             applyCatalogue();
-        }).catch(function (err) { showMsg('Could not read that catalogue file: ' + err.message); });
+        }, 'catalogue');
         this.value = '';
     };
     $('btn-catalogue-apply').onclick = applyCatalogue;
@@ -1043,10 +1189,10 @@
         var file = (this.files && this.files[0]);
         if (!file)
             return;
-        file.text().then(function (text) {
+        readInput(file, function (text) {
             $('report-text').value = text;
             applyReport();
-        }).catch(function (err) { showMsg('Could not read that report file: ' + err.message); });
+        }, 'report');
         this.value = '';
     };
     $('btn-report-apply').onclick = applyReport;

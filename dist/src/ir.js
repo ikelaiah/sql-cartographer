@@ -1052,8 +1052,10 @@ function splitSqlObjects(sql, fileName) {
             sql: sql.slice(start, end) };
     });
 }
-function dependencyGraph(objects, opts) {
-    var nodes = [], edges = [], ids = {}, ext = {}, seq = 0;
+function dependencyGraph(objects, opts, diagnostics = []) {
+    const definitions = new Map();
+    const ambiguousTargets = new Map();
+    var nodes = [], edges = [], ext = {}, seq = 0;
     function add(text, cls, source, objectId, provenance, lines, reason, resolution, resolvedName) {
         var id = 'd' + (++seq);
         var structured = lines && lines.length
@@ -1072,14 +1074,30 @@ function dependencyGraph(objects, opts) {
         nodes.push(node);
         return id;
     }
-    objects.forEach(function (o) {
+    objects.forEach(function (o, index) {
         var cls = o.kind === 'VIEW' ? 'cte' : (o.kind === 'SCRIPT' ? 'final' : 'call');
-        ids[o.name.toUpperCase()] = add(o.name, cls, o.span, o.id, undefined, [o.name, o.kind]);
+        const key = o.name.toUpperCase();
+        if (!definitions.has(key))
+            definitions.set(key, []);
+        definitions.get(key).push(index);
+        add(o.name, cls, o.span, o.id, undefined, [o.name, o.kind]);
     });
     function target(name, type) {
-        var known = ids[name.toUpperCase()];
-        if (known)
-            return known;
+        const keyName = name.toUpperCase();
+        const known = definitions.get(keyName);
+        if ((known === null || known === void 0 ? void 0 : known.length) === 1)
+            return nodes[known[0]].id;
+        if (known) {
+            if (!ambiguousTargets.has(keyName)) {
+                const candidates = known.map(index => objects[index].file + ' (' + objects[index].id + ')');
+                const message = 'Ambiguous definition of ' + name + ' in ' + candidates.join(', ');
+                diagnostics.push({ severity: 'warning', code: 'ambiguous_definition', message, span: null, scope: 'document' });
+                const id = add(name, 'src', null, null, 'synthetic', [name, 'Ambiguous'], message);
+                nodes[nodes.length - 1].ambiguous = true;
+                ambiguousTargets.set(keyName, id);
+            }
+            return ambiguousTargets.get(keyName);
+        }
         var key = type + ':' + name.toUpperCase();
         if (!ext[key]) {
             /* Conservative external nodes: an unmatched three-/four-part name keeps
@@ -1108,8 +1126,9 @@ function dependencyGraph(objects, opts) {
         }
         return ext[key];
     }
-    objects.forEach(function (o) {
-        var from = ids[o.name.toUpperCase()];
+    objects.forEach(function (o, index) {
+        // The first nodes are definitions in input order. A name is not an actor ID.
+        var from = nodes[index].id;
         [{ items: o.reads, label: 'reads', type: 'read' },
             { items: o.writes, label: 'writes', type: 'write' },
             { items: o.calls, label: 'calls', type: 'call' }].forEach(function (group) {
@@ -1138,8 +1157,9 @@ function analyseEstate(files, opts) {
     /* v1.11.0 — same-script column flow: definitions (view/table column lists)
        from objects analysed earlier in the same script cross object boundaries,
        so consumers resolve by definition instead of staying opaque. */
-    var scriptDefs = {};
-    var objects = units.map(function (unit, index) {
+    const scriptDefs = {};
+    const seen = new Set(), conflicts = new Set();
+    function analyseUnit(unit, index) {
         unit.id = 'object-' + (index + 1);
         var oopts = Object.assign({}, opts, { define: scriptDefs });
         var result = analyse(unit.sql, oopts);
@@ -1151,17 +1171,33 @@ function analyseEstate(files, opts) {
                 var o = result.columnFlow.objects[k];
                 if (!o || o.name.charAt(0) === '#')
                     return; /* temps are object-local */
-                if (!scriptDefs[String(k).toUpperCase()])
-                    scriptDefs[String(k).toUpperCase()] = o;
+                const key = k.toUpperCase();
+                if (!conflicts.has(key) && !scriptDefs[key])
+                    scriptDefs[key] = o;
             });
         }
         return ir;
-    });
-    var graph = dependencyGraph(objects, opts);
+    }
+    var objects = units.map(analyseUnit);
+    // A later duplicate invalidates any column inference seeded by the first
+    // definition, including intervening consumers. Replay only on collisions.
+    for (const object of objects) {
+        const key = object.name.toUpperCase();
+        if (seen.has(key))
+            conflicts.add(key);
+        seen.add(key);
+    }
+    if (conflicts.size) {
+        for (const key of Object.keys(scriptDefs))
+            delete scriptDefs[key];
+        objects = units.map(analyseUnit);
+    }
+    const ambiguous = [];
+    var graph = dependencyGraph(objects, opts, ambiguous);
     var catDiags = (opts && opts.catalogueDiagnostics) || [];
     return { objects: objects, graph: graph, stats: graph.stats,
         diagnostics: objects.reduce(function (a, o) { return a.concat(o.diagnostics); }, [])
-            .concat(catDiags) };
+            .concat(catDiags, ambiguous) };
 }
 function unresolvedControlTargets(ast) {
     var allLabels = {};
