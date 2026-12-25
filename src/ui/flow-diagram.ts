@@ -39,6 +39,7 @@ function flowDiagramCloneForExport(svg: SVGSVGElement): SVGSVGElement {
     element.removeAttribute('tabindex');
     element.removeAttribute('role');
   });
+  clone.querySelectorAll('[data-edge-index]').forEach(path=>{path.removeAttribute('data-edge-index');});
   return clone;
 }
 
@@ -69,13 +70,26 @@ function flowDiagramHighlightSource(sql: HTMLTextAreaElement, gutter: HTMLElemen
 }
 
 function flowDiagramFindNode(element: Element, graph: Graph): GraphNode | null {
-  return (graph.nodes||[]).filter(function(node){
-    return element.id===node.id||element.id.indexOf('-'+node.id+'-')>=0;
-  })[0]||null;
+  const match=/^flowchart-(.+)-\d+$/.exec(element.id);
+  const id=match?match[1]:element.id;
+  return graph.nodes.find(node=>node.id===id)||null;
 }
 
 function flowDiagramAttachNodes(stage: HTMLElement, graph: Graph,
                                 onAction: FlowDiagramNodeAction, elements?:Map<string,Element>): void {
+  // Mermaid numbers parallel edges per ordered pair in declaration order.
+  const counts=new Map<string,number>();
+  const paths=new Map<string,number>();
+  graph.edges.forEach(({from,to},index)=>{
+    const pair='L-'+from+'-'+to+'-';
+    const ordinal=counts.get(pair)||0;
+    paths.set(pair+ordinal,index);
+    counts.set(pair,ordinal+1);
+  });
+  stage.querySelectorAll('.edgePaths path,.flowchart-link').forEach(path=>{
+    const index=paths.get(path.id);
+    if(index!==undefined) path.setAttribute('data-edge-index',String(index));
+  });
   Array.prototype.forEach.call(stage.querySelectorAll('.node'),function(element: Element){
     var node=flowDiagramFindNode(element,graph);
     if(!node) return;
@@ -104,20 +118,18 @@ function flowDiagramAttachNodes(stage: HTMLElement, graph: Graph,
 }
 
 function flowDiagramEdgeForElement(element: Element, graph: Graph): GraphEdge | null {
-  return (graph.edges||[]).filter(function(edge){
-    return (element.id||'').indexOf('-'+edge.from+'-'+edge.to+'-')>=0;
-  })[0]||null;
+  const index=element.getAttribute('data-edge-index');
+  return index===null?null:graph.edges[Number(index)]||null;
 }
 
 function flowDiagramSetFocus(stage: HTMLElement, graph: Graph,
-                             selectedId: string | null): void {
-  var relatedNodes: Record<string, 1>={}, relatedEdges: Record<string, 1>={};
+                             selectedId: string | null, trail?:EstateSlice): void {
+  var relatedNodes: Record<string, 1>={};
   if(selectedId){
     relatedNodes[selectedId]=1;
     (graph.edges||[]).forEach(function(edge){
       if(edge.from===selectedId||edge.to===selectedId){
         relatedNodes[edge.from]=1; relatedNodes[edge.to]=1;
-        relatedEdges[edge.from+'\u001f'+edge.to]=1;
       }
     });
   }
@@ -126,13 +138,14 @@ function flowDiagramSetFocus(stage: HTMLElement, graph: Graph,
     if(!node) return;
     var selected=node.id===selectedId;
     element.classList.toggle('flow-node-selected',selected);
-    element.classList.toggle('flow-node-muted',!!selectedId&&!relatedNodes[node.id]);
+    element.classList.toggle('flow-node-muted',!!selectedId&&!relatedNodes[node.id]&&!trail?.trailIds.has(node.id));
     element.setAttribute('data-selected',String(selected));
     element.setAttribute('aria-pressed',String(selected));
   });
   Array.prototype.forEach.call(stage.querySelectorAll('.edgePath,.edgePaths path,.flowchart-link'),function(element: Element){
     var edge=flowDiagramEdgeForElement(element,graph);
-    var connected=!!(selectedId&&edge&&relatedEdges[edge.from+'\u001f'+edge.to]);
+    const pinned=trail?.trailEdges.has(trail.edges[Number(element.getAttribute('data-edge-index'))]);
+    var connected=!!(selectedId&&edge&&(pinned||edge.from===selectedId||edge.to===selectedId));
     element.classList.toggle('flow-edge-connected',connected);
     element.classList.toggle('flow-edge-muted',!!selectedId&&!connected);
   });

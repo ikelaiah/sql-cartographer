@@ -736,7 +736,38 @@
                   get('canvas').getBoundingClientRect().left,
               detail:{scrollLeft:get('canvas').scrollLeft}});
             overflowProbe.remove();
-            finish(results);
+            get('btn-clear').click();
+            get('opt-scope').value='dependencies';
+            get('sql').value=['CREATE VIEW dbo.Base AS SELECT Id FROM dbo.Other;',
+              'CREATE PROC dbo.Sync AS BEGIN SELECT Id FROM dbo.Base; UPDATE dbo.Base SET Id=1; END;',
+              ...Array.from({length:61},(_,i)=>'CREATE VIEW dbo.V'+i+' AS SELECT Id FROM dbo.Base;')].join('\nGO\n');
+            get('sql').dispatchEvent(new Event('input'));
+            get('btn-draw').click();
+            results.push({name:'large dependency graphs defer SVG and diagram source until reveal',
+              pass:!!get('estate-start-search')&&!d.querySelector('#stage svg')&&
+                !get('mermaid-out').textContent.includes('flowchart ')});
+            search.value='dbo.Sync';
+            search.dispatchEvent(new Event('input'));
+            search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+            let attempts=0;
+            function checkWindow(){
+              if(!d.querySelector('#stage svg')&&attempts++<80){setTimeout(checkWindow,50);return;}
+              const paths=Array.from(d.querySelectorAll('#stage path.flowchart-link'));
+              results.push({name:'parallel dependencies retain exact identities in the revealed diagram',
+                pass:paths.length===2&&new Set(paths.map(p=>p.getAttribute('data-edge-index'))).size===2&&
+                  d.querySelectorAll('#stage .node').length===2&&get('mermaid-out').textContent.includes('omitted')});
+              search.value='dbo.Base';
+              search.dispatchEvent(new Event('input'));
+              search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+              get('sql').value='SELECT 1'.padEnd(100000,' ');
+              get('sql').dispatchEvent(new Event('input'));
+              setTimeout(()=>{
+                results.push({name:'an edit cancels an outstanding neighbourhood render',
+                  pass:!d.querySelector('#stage svg')&&d.querySelector<HTMLElement>('.neighbourhood').hidden});
+                finish(results);
+              },500);
+            }
+            checkWindow();
           },700);
         },700);
       }

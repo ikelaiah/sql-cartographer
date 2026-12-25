@@ -762,6 +762,19 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
   padding:0;border:1px solid var(--rule);border-radius:6px;color:var(--ink);
   background:var(--panel);font-size:13px;overflow-wrap:anywhere
 }
+.estate-start{width:100%;max-height:none;flex:1;min-height:0;border:0;border-radius:0}
+.estate-grouped>:not(.estate-start){display:none!important}
+.neighbourhood:not([hidden]){
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;
+  background:var(--toolbar);border-bottom:1px solid var(--rule);font-size:12px;
+  max-height:40%;overflow:auto;flex-shrink:0
+}
+.neighbourhood .btn{padding:6px 8px}
+.neighbourhood select{min-width:0;max-width:min(100%,178px);text-overflow:ellipsis}
+.neighbourhood select:first-of-type{font-weight:600}
+.neighbourhood [role=status]{width:100%;color:var(--ink-dim);line-height:1.5}
+.neighbourhood :focus-visible{outline:2px solid var(--steel);outline-offset:1px}
+.neighbourhood .btn:disabled{opacity:.55;cursor:default}
 .estate::backdrop,#join-dialog::backdrop,#compare-dialog::backdrop{background:#081017c9}
 .estate[open]{display:flex;flex-direction:column;width:min(1070px,96vw);max-width:none}
 .estate-header,.estate-controls,.estate-pager{

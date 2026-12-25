@@ -108,6 +108,28 @@ when its source range is available.
 Counts describe the supplied input. A name-only match, missing definition
 or ambiguous target stays unverified and cannot join two components.
 
+#### Follow neighbours in large diagrams
+
+ERD and Object dependencies start with the grouped overview when the
+drawing would exceed 60 objects or 120 links. Smaller diagrams open as
+usual. Choose **Show in diagram** to explore one hop. **Find** can reach
+any object in the current input or filtered graph, including later pages.
+
+- Choose a relationship and direction. **Previous** and **Next** page
+  through neighbours in qualified name order. Parallel links stay together
+  when they fit. The status line counts matching links separately from
+  unique neighbours and shows how much of the graph is omitted.
+- Pick a link and choose **Pin & follow** to keep it on the trail. The
+  diagram reserves room for up to 30 trail steps, including their connecting
+  links, even when you change direction. Choose an earlier step in the
+  trail to move the visible section. **Back** restores the preceding view
+  and zoom. **Overview** returns to the groups.
+- The inspector, Fit, Mermaid tab and SVG show the current diagram.
+  **Copy full Mermaid** and draw.io use the complete input within the
+  active dependency filters. Query builder, impact analysis and comparison
+  still use the full schema. Layout files record positions for visited or
+  imported cards. Unvisited cards are arranged when first opened.
+
 ### Explore schema DDL
 
 For schema DDL, open `erd.html`, paste or import `CREATE TABLE` / `ALTER TABLE`
@@ -128,8 +150,8 @@ entities and foreign keys. Highlights:
   **Layout** offers Auto arrange, declaration order, LR/TB/Auto direction,
   Compact/Normal/Roomy spacing, position pinning, opt-in save/restore in this
   browser, and versioned layout files keyed by a schema fingerprint.
-- **Navigate large estates:** zoom controls or **Fit** frame the whole schema;
-  with a table selected, **Fit** frames it and its declared neighbours.
+- **Navigate large estates:** zoom controls or **Fit** frame the displayed
+  diagram. With a table selected, **Fit** frames it and its visible neighbours.
   Auto-draw pauses above the shared large-input threshold until **Refresh**,
   and large estates switch to compact boxes automatically.
 - **Query:** toggle **Query builder** to tick columns on the table cards. A
