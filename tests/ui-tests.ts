@@ -619,6 +619,21 @@
         get('object-select').selectedIndex=0;
         get('object-select').dispatchEvent(new Event('change'));
         setTimeout(function(){
+          const search=get('flow-find');
+          search.value='dbo.owner_second';
+          search.dispatchEvent(new Event('input'));
+          const hit=d.querySelector<HTMLButtonElement>('#flow-find-results button');
+          results.push({name:'Find locates the second definition without replacing the editor',
+            pass:hit?.textContent.includes('owner_second')&&get('sql').value===firstSource});
+          hit?.click();
+          const jump=d.querySelector<HTMLButtonElement>('#flow-source-actions [data-action="source"]');
+          jump?.click();
+          results.push({name:'Find opens the second source unit and marks one node',
+            pass:!!jump&&get('sql').value.startsWith('CREATE PROC dbo.owner_second')&&
+            d.querySelectorAll('#stage .find-match').length===1});
+          search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+          results.push({name:'Find returns to the first source and clears search marks',
+            pass:!search.value&&!d.querySelector('#stage .find-match')&&get('sql').value===firstSource});
           var otherNode=Array.prototype.filter.call(d.querySelectorAll('#stage .node'),
             function(element:Element){return /owner_second/.test(element.textContent||'');})[0];
           if(otherNode) otherNode.dispatchEvent(new MouseEvent('click',{bubbles:true}));
@@ -630,6 +645,14 @@
           get('sql').setSelectionRange(0,0);
           get('sql').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
           var tabEdited=get('sql').value;
+          search.value='owner_second';
+          search.dispatchEvent(new Event('input'));
+          hit?.click();
+          results.push({name:'an edit invalidates the old Find list synchronously',
+            pass:!d.querySelector('#flow-find-results button')&&
+              get('flow-find-count').textContent.includes('Refresh')&&get('flow-inspector').hidden});
+          search.value='';
+          search.dispatchEvent(new Event('input'));
           if(objectAction) objectAction.click();
           results.push({name:'a stale source action cannot overwrite a Tab edit',
             pass:tabEdited.slice(0,4)==='    '&&get('sql').value===tabEdited});
@@ -662,6 +685,15 @@
             results.push({name:'unapplied report edits suppress stale XML navigation without replacement',
               pass:!!datasetAction&&get('report-text').value===unappliedReport&&
                 get('report-text').selectionStart===0&&get('report-text').selectionEnd===0});
+            search.value='StudentId';
+            search.dispatchEvent(new Event('input'));
+            const columnHit=Array.from(d.querySelectorAll<HTMLButtonElement>('#flow-find-results button'))
+              .find(button=>button.textContent.includes('repcol'));
+            columnHit?.click();
+            results.push({name:'Find labels report columns with no XML owner as unavailable',
+              pass:!!columnHit&&get('flow-inspector-body').textContent.includes('Source location unavailable')&&
+                !d.querySelector('#flow-source-actions [data-action="source"]')});
+            search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
             var columnNode=Array.prototype.filter.call(d.querySelectorAll('#stage .node'),
               function(element:Element){return /^StudentId$/.test((element.textContent||'').trim());})[0];
             if(columnNode) columnNode.dispatchEvent(new MouseEvent('click',{bubbles:true}));

@@ -97,11 +97,24 @@
         <button class="tab" id="tab-erd-mermaid" role="tab" aria-selected="false" aria-controls="view-erd-mermaid">Mermaid ERD</button>
       </div>
       <div class="command-menus">
-        <label class="opt erd-find-label">Find
-          <input type="search" id="erd-find" placeholder="table or column" spellcheck="false"
-                 aria-label="Find a table or column">
-          <span class="erd-find-count" id="erd-find-count" aria-live="polite"></span>
-        </label>
+        <div class="diagram-find" role="search" aria-label="Find in current DDL">
+          <label class="opt">Find
+            <input type="search" id="erd-find" placeholder="table or column" spellcheck="false"
+              aria-controls="erd-find-results" aria-keyshortcuts="Enter Shift+Enter ArrowDown ArrowUp Escape"
+              aria-label="Find in current DDL" autocomplete="off">
+          </label>
+          <span id="erd-find-count" role="status" aria-live="polite"></span>
+          <div class="find-controls" hidden>
+            <button class="btn" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+            <button class="btn" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
+            <button class="btn" type="button" hidden>Back</button>
+            <button class="btn" type="button" aria-label="Clear Find" title="Clear Find (Escape)">Clear</button>
+          </div>
+          <div class="find-panel" id="erd-find-results" hidden>
+            <strong></strong>
+            <ol aria-label="Search results"></ol>
+          </div>
+        </div>
         <label class="opt"><input type="checkbox" id="erd-compact"> Compact boxes</label>
         <details class="command-menu" id="erd-layout-menu">
           <summary class="btn">Layout</summary>
@@ -514,6 +527,7 @@
 <script src="dist/src/token-utils.js"></script>
 <script src="dist/src/workspace.js"></script>
 <script src="dist/src/ui/large-input.js"></script>
+<script src="dist/src/ui/diagram-find.js"></script>
 <script src="dist/src/ui/splitter.js"></script>
 <script src="dist/src/ui/clipboard.js"></script>
 <script src="dist/src/ui/diagnostics.js"></script>

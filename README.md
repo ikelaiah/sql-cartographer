@@ -70,6 +70,24 @@ alongside the graph before sharing a JSON or Markdown assessment. See
 
 ![SQL Cartographer analysing a T-SQL procedure: the source editor on the left, the control-flow diagram on the right, and the confidence, coverage, diagnostics, and cyclomatic-complexity strip below](docs/assets/flow-analysis.png)
 
+### Find and follow a definition
+
+In the current source build, **Find** searches the visible Flowchart graph
+after filtering. Choose **Object dependencies** to search across the loaded
+SQL units. A result identifies its owning file and unit when available.
+Conflicting definitions remain separate. An ambiguous reference lists the
+candidates in its inspector and cannot open an arbitrary definition.
+
+On either page, type a literal name or part of a label. Press **Enter** or
+**Shift+Enter** to move between hits, or use the arrow keys to browse the
+result list and Enter to select. The list shows up to 25 items at once.
+**Go to source** selects the verified range in the owning editor. **Back**
+returns to the previous view. **Escape** in Find clears the search.
+Editing the input invalidates navigation immediately. Refresh large inputs
+to search again. Searches stay in the current page and are never saved.
+
+### Explore schema DDL
+
 For schema DDL, open `erd.html`, paste or import `CREATE TABLE` / `ALTER TABLE`
 statements (T-SQL, PostgreSQL, DB2, or SQLite), and review the declared
 entities and foreign keys. Highlights:
@@ -79,7 +97,10 @@ entities and foreign keys. Highlights:
 - **Explore:** drag the canvas to pan, drag cards to declutter relationship
   lines, and select a table to highlight and list its declared foreign keys
   with column mappings and cardinality (**Clear** or Escape deselects).
-  **Find** highlights tables and columns and jumps between matches with Enter.
+  **Find** locates tables, views and individual columns. Search for
+  `dbo.Student.Email` to distinguish it from `archive.Student.Email`.
+  Compact boxes keep the column declaration available in the inspector.
+  For a declared table column, choose **Investigate impact** to review it.
 - **Arrange:** a freshly parsed schema auto-arranges; edges anchor at the
   referenced column row and route orthogonally through card-free gutters.
   **Layout** offers Auto arrange, declaration order, LR/TB/Auto direction,

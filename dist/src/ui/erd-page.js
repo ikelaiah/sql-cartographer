@@ -7,7 +7,7 @@
     if (typeof document === 'undefined')
         return;
     var $ = function (id) { return document.getElementById(id); };
-    var sql = $('erd-sql'), gutter = $('erd-gutter'), cardsHost = $('erd-cards'), overlay = $('erd-overlay'), canvas = $('erd-canvas'), space = $('erd-space'), empty = $('erd-empty'), mermaidOut = $('erd-mermaid-out'), inspector = $('erd-inspector'), largeNotice = $('erd-large-notice'), findInput = $('erd-find'), findCount = $('erd-find-count'), compactInput = $('erd-compact');
+    var sql = $('erd-sql'), gutter = $('erd-gutter'), cardsHost = $('erd-cards'), overlay = $('erd-overlay'), canvas = $('erd-canvas'), space = $('erd-space'), empty = $('erd-empty'), mermaidOut = $('erd-mermaid-out'), inspector = $('erd-inspector'), largeNotice = $('erd-large-notice'), compactInput = $('erd-compact');
     var result = null;
     var cardEls = {};
     var adjacency = {};
@@ -30,7 +30,6 @@
             ? window.erdQueryPanelState() : null;
         return !!(decoration && decoration.active && decoration.teaching);
     }
-    var findMatches = [], findIndex = 0;
     var panning = false, panStartX = 0, panStartY = 0, panStartViewX = 0, panStartViewY = 0, didPan = false;
     var panOffsetX = 0, panOffsetY = 0;
     var dragMode = null, dragCardId = null, dragBaseX = 0, dragBaseY = 0, dragLastDx = 0, dragLastDy = 0;
@@ -92,7 +91,14 @@
             toggleSelection: function (id) { selectEntity(selectedId === id ? null : id); }
         });
     }
-    function selectEntity(id) {
+    function selectEntity(id, fromFind = false) {
+        var _a;
+        if (!fromFind && found) {
+            (_a = markedRows.get(found.column)) === null || _a === void 0 ? void 0 : _a.classList.remove('find-current');
+            found = null;
+            beforeFind = null;
+            erdFind.release();
+        }
         selectedId = id;
         var related = {};
         if (selectedId) {
@@ -107,66 +113,118 @@
         renderInspector();
         drawOverlay();
     }
-    /* Find matches tables and columns; column hits are marked on the exact
-       rows, so a wide estate can be searched by attribute name. */
-    function applyFind(jump) {
-        Object.keys(cardEls).forEach(function (id) {
-            cardEls[id].classList.remove('match');
-            var rows = cardEls[id].querySelectorAll('.erd-cols li[data-column]');
-            for (var i = 0; i < rows.length; i++)
-                rows[i].classList.remove('col-match');
-        });
-        findMatches = [];
-        var query = (findInput ? String(findInput.value || '') : '').trim().toUpperCase();
-        if (!query || !result) {
-            if (findCount)
-                findCount.textContent = '';
-            return;
-        }
-        var columnHits = 0;
-        result.entities.forEach(function (entity) {
-            var nameMatch = entity.name.toUpperCase().indexOf(query) >= 0 ||
-                entity.id.indexOf(query) >= 0;
-            var matchedColumns = [];
-            entity.columns.forEach(function (column) {
-                if (column.name.toUpperCase().indexOf(query) >= 0) {
-                    matchedColumns.push(column.name);
-                }
-            });
-            if (!nameMatch && !matchedColumns.length)
-                return;
-            findMatches.push(entity.id);
-            columnHits += matchedColumns.length;
-            var card = cardEls[entity.id];
-            if (!card)
-                return;
-            card.classList.add('match');
-            if (!matchedColumns.length)
-                return;
-            var rows = card.querySelectorAll('.erd-cols li[data-column]');
-            Array.prototype.forEach.call(rows, function (row) {
-                var column = row.getAttribute('data-column') || '';
-                if (matchedColumns.some(function (name) {
-                    return name.toUpperCase() === column.toUpperCase();
-                })) {
+    let found = null;
+    let beforeFind = null;
+    const markedRows = new Map();
+    const markedCards = new Set();
+    const erdFind = createDiagramFind('erd', {
+        summary(hits) {
+            const cards = new Set(hits.map(hit => hit.entity.id)).size;
+            const columns = hits.filter(hit => hit.column).length;
+            return hits.length + (hits.length === 1 ? ' hit' : ' hits') + ' · ' + cards + (cards === 1 ? ' card' : ' cards') +
+                (columns ? ' · ' + columns + (columns === 1 ? ' column' : ' columns') : '');
+        },
+        mark(hits) {
+            var _a;
+            for (const card of markedCards)
+                card.classList.remove('match');
+            markedCards.clear();
+            for (const row of markedRows.values())
+                row.classList.remove('col-match', 'find-current');
+            markedRows.clear();
+            for (const { entity, column } of hits) {
+                const card = cardEls[entity.id];
+                if (!card)
+                    continue;
+                card.classList.add('match');
+                markedCards.add(card);
+                if (!column || compactMode)
+                    continue;
+                const row = (_a = card.querySelector('.erd-cols')) === null || _a === void 0 ? void 0 : _a.children[column.ordinal - 1];
+                if ((row === null || row === void 0 ? void 0 : row.dataset.column) === column.name) {
                     row.classList.add('col-match');
+                    row.classList.toggle('find-current', (found === null || found === void 0 ? void 0 : found.column) === column);
+                    markedRows.set(column, row);
                 }
-            });
-        });
-        if (findCount) {
-            var message = findMatches.length + ' match' + (findMatches.length === 1 ? '' : 'es');
-            if (columnHits) {
-                message += ' \u00b7 ' + columnHits + ' column' + (columnHits === 1 ? '' : 's');
             }
-            findCount.textContent = findMatches.length ? message : '0 matches';
+        },
+        reveal(hit) {
+            var _a;
+            if (!result || sql.value !== result.text)
+                return;
+            if (!beforeFind)
+                beforeFind = { id: selectedId, zoom: currentZoom(), x: panOffsetX - canvas.scrollLeft,
+                    y: panOffsetY - canvas.scrollTop, diagram: $('view-erd-diagram').classList.contains('active') };
+            tab('diagram');
+            if (found === null || found === void 0 ? void 0 : found.column)
+                (_a = markedRows.get(found.column)) === null || _a === void 0 ? void 0 : _a.classList.remove('find-current');
+            found = hit;
+            const row = hit.column && markedRows.get(hit.column);
+            row === null || row === void 0 ? void 0 : row.classList.add('find-current');
+            selectEntity(hit.entity.id, true);
+            const card = cardEls[hit.entity.id], zoom = currentZoom();
+            const y = row ? row.getBoundingClientRect().top - card.getBoundingClientRect().top +
+                row.offsetHeight * zoom / 2 : card.offsetHeight * zoom / 2;
+            setCanvasPan((canvas.clientWidth - card.offsetWidth * zoom) / 2 - card.offsetLeft * zoom, canvas.clientHeight / 2 - card.offsetTop * zoom - y);
+        },
+        restore() {
+            const previous = beforeFind;
+            if (!previous)
+                return;
+            selectEntity(previous.id);
+            setZoom(previous.zoom);
+            setCanvasPan(previous.x, previous.y);
+            tab(previous.diagram ? 'diagram' : 'mermaid');
         }
-        if (jump && findMatches.length) {
-            var id = findMatches[findIndex % findMatches.length];
-            var card = cardEls[id];
-            if (card && card.scrollIntoView) {
-                card.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    });
+    function indexDeclarations(schema) {
+        found = null;
+        beforeFind = null;
+        const items = [];
+        const display = (part) => part.includes('.') ? '[' + part.replace(/\]/g, ']]') + ']' : part;
+        for (const entity of schema.entities) {
+            const parts = entity.nameParts || entity.name.split('.');
+            const name = parts.map(display).join('.');
+            items.push({ value: { entity }, name, kind: entity.kind, owner: '', parts });
+            for (const column of entity.columns) {
+                items.push({ value: { entity, column }, name: name + '.' + display(column.name), kind: 'column',
+                    owner: '', parts: parts.concat(column.name) });
             }
         }
+        erdFind.set(items, 'Current DDL · tables, views and columns', items.length ? '' : 'No declarations');
+    }
+    function invalidateFind(message) {
+        renderSeq++;
+        evidenceTrigger = null;
+        if (found)
+            selectEntity(null);
+        beforeFind = null;
+        erdFind.set([], 'Current DDL', message);
+    }
+    function showFoundDeclaration(schema, hit) {
+        const { entity, column } = hit, span = (column || entity).span;
+        const actions = document.createElement('div');
+        actions.className = 'find-declaration';
+        actions.textContent = column ? column.name + ' · ' + column.type + ' ' : entity.kind + ' ';
+        const picker = $('impact-column');
+        if (column && picker)
+            picker.value = column.name;
+        if (!entity.unresolved && span && span.start >= 0 && span.end > span.start && span.end <= schema.text.length) {
+            const source = document.createElement('button');
+            source.className = 'btn';
+            source.type = 'button';
+            source.textContent = 'Go to source';
+            source.onclick = () => {
+                if (found !== hit || schema !== result || sql.value !== schema.text)
+                    return;
+                diagnosticSelectSource(sql, gutter, span);
+                evidenceTrigger = source;
+            };
+            actions.append(source);
+        }
+        else
+            actions.append('Declaration unavailable');
+        inspector.firstElementChild.after(actions);
     }
     /* Keep graph state here; the view builder receives only the selected entity,
        declared relationships, and explicit navigation callbacks. */
@@ -178,13 +236,16 @@
         })[0] : null;
         if (!selected) {
             inspector.hidden = true;
+            inspector.replaceChildren();
             return;
         }
         inspector.hidden = false;
         erdRenderInspector(inspector, {
             selected: selected, entities: result.entities, relationships: result.relationships,
             investigate: function (column) {
-                if (!result || sql.value !== result.text) {
+                if (!result || !result.entities.includes(selected) || selectedId !== selected.id)
+                    return;
+                if (sql.value !== result.text) {
                     $('btn-impact').textContent = 'Refresh DDL first';
                     return;
                 }
@@ -198,6 +259,8 @@
                     card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
             }
         });
+        if (found && found.entity === selected)
+            showFoundDeclaration(result, found);
     }
     /* Adjacency and degree are precomputed so selecting a hub table in an
        800-table estate stays O(degree) instead of O(tables × relationships). */
@@ -882,6 +945,10 @@
         }
     }
     function render() {
+        if (scheduleTimer !== null) {
+            clearTimeout(scheduleTimer);
+            scheduleTimer = null;
+        }
         drawGutter();
         if (!sql)
             return;
@@ -891,6 +958,7 @@
             comparison.invalidate();
         $('btn-compare').disabled = false;
         $('btn-compare').textContent = 'Compare schemas';
+        invalidateFind('Refresh DDL first');
         result = parseSchema(text);
         pastedJoin.refresh();
         setStat('erd-tables', result.stats.tables);
@@ -903,7 +971,7 @@
         renderCards();
         renderInspector();
         showDiagnostics();
-        applyFind(false);
+        indexDeclarations(result);
         updateLargeInputNotice();
         if (mermaidOut)
             mermaidOut.textContent = toMermaidER(result);
@@ -935,6 +1003,7 @@
         return policy.large;
     }
     function schedule() {
+        invalidateFind('Refresh DDL first');
         pastedJoin.invalidate();
         impact.invalidate();
         comparison.invalidate();
@@ -986,6 +1055,7 @@
             gutter.scrollTop = sql.scrollTop; });
         sql.addEventListener('keydown', function (event) {
             if (event.key === 'Escape' && evidenceTrigger) {
+                event.stopPropagation();
                 evidenceTrigger.focus();
                 evidenceTrigger = null;
             }
@@ -1104,31 +1174,13 @@
         if (typeof window.erdQueryPanelDecorate === 'function') {
             window.erdQueryPanelDecorate();
         }
-        selectEntity(selectedId);
+        selectEntity(selectedId, true);
+        erdFind.repaint();
         requestAnimationFrame(drawOverlay);
     });
     /* Query state changes are low-frequency and must be visible immediately;
        animation frames can be starved in headless and off-screen contexts. */
     document.addEventListener('sql-cartographer-query-changed', drawOverlay);
-    if (findInput) {
-        findInput.addEventListener('input', function () { findIndex = 0; applyFind(true); });
-        findInput.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                if (findMatches.length) {
-                    findIndex = event.shiftKey
-                        ? (findIndex - 1 + findMatches.length) % findMatches.length
-                        : (findIndex + 1) % findMatches.length;
-                    applyFind(true);
-                }
-            }
-            else if (event.key === 'Escape') {
-                findInput.value = '';
-                findIndex = 0;
-                applyFind(false);
-            }
-        });
-    }
     if (compactInput)
         compactInput.addEventListener('change', function () {
             compactTouched = true;
@@ -1140,7 +1192,7 @@
                 applyLayout(erdDefaultLayout(result, cardSizes), 'default');
             else
                 layoutStatus('Box sizes changed; use Auto arrange to re-pack.');
-            applyFind(false);
+            erdFind.repaint();
             renderInspector();
             requestAnimationFrame(drawOverlay);
         });
@@ -1230,10 +1282,14 @@
             var files = Array.prototype.slice.call(fileInput.files || []);
             if (!files.length)
                 return;
+            if (scheduleTimer !== null)
+                clearTimeout(scheduleTimer);
+            invalidateFind('Reading files…');
+            const ticket = renderSeq;
             Promise.all(files.map(function (file) {
                 return file.text();
             })).then(function (texts) {
-                if (!sql)
+                if (!sql || ticket !== renderSeq)
                     return;
                 var joined = sql.value.trim();
                 texts.forEach(function (text) {
@@ -1242,8 +1298,11 @@
                 sql.value = joined;
                 drawGutter();
                 render();
-                fileInput.value = '';
+            }).catch(error => {
+                if (ticket === renderSeq)
+                    invalidateFind('Import failed · ' + error.message);
             });
+            fileInput.value = '';
         });
     window.addEventListener('resize', function () {
         applyZoomLayout();

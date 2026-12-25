@@ -262,7 +262,7 @@ function filterDependencyGraph(graph, filter) {
     graph.nodes.forEach(function (n) {
         if (n.provenance === 'external' && !f.external)
             return;
-        if (n.provenance === 'synthetic' && !f.temp)
+        if (n.provenance === 'synthetic' && !n.ambiguous && !f.temp)
             return;
         keep[n.id] = 1;
     });

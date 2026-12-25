@@ -596,16 +596,7 @@ function schemaParseCreateTable(ctx, toks) {
         schemaIssue(ctx, 'warning', 'schema_unparsed_statement', 'Could not read the table name in a CREATE TABLE statement.', schemaSpan(toks[0].pos, toks[toks.length - 1].end));
         return true;
     }
-    var entity = {
-        id: schemaNormName(id.parts),
-        name: id.parts.join('.'),
-        schema: id.parts.length > 1 ? id.parts.slice(0, -1).join('.') : null,
-        kind: 'table',
-        columns: [],
-        keys: [],
-        unresolved: false,
-        span: schemaSpan(toks[0].pos, id.end)
-    };
+    var entity = Object.assign(Object.assign({ id: schemaNormName(id.parts) }, (id.parts.some(part => part.includes('.')) ? { nameParts: id.parts } : {})), { name: id.parts.join('.'), schema: id.parts.length > 1 ? id.parts.slice(0, -1).join('.') : null, kind: 'table', columns: [], keys: [], unresolved: false, span: schemaSpan(toks[0].pos, id.end) });
     if (toks[id.next] && toks[id.next].v === '(') {
         var split = schemaSplitItems(toks, id.next);
         split.items.forEach(function (item) { schemaParseTableItem(ctx, entity, item); });
@@ -671,16 +662,7 @@ function schemaParseCreateView(ctx, toks) {
         schemaIssue(ctx, 'warning', 'schema_unparsed_statement', 'Could not read the view name in a CREATE VIEW statement.', schemaSpan(toks[0].pos, toks[toks.length - 1].end));
         return true;
     }
-    var entity = {
-        id: schemaNormName(id.parts),
-        name: id.parts.join('.'),
-        schema: id.parts.length > 1 ? id.parts.slice(0, -1).join('.') : null,
-        kind: 'view',
-        columns: [],
-        keys: [],
-        unresolved: false,
-        span: schemaSpan(toks[0].pos, id.end)
-    };
+    var entity = Object.assign(Object.assign({ id: schemaNormName(id.parts) }, (id.parts.some(part => part.includes('.')) ? { nameParts: id.parts } : {})), { name: id.parts.join('.'), schema: id.parts.length > 1 ? id.parts.slice(0, -1).join('.') : null, kind: 'view', columns: [], keys: [], unresolved: false, span: schemaSpan(toks[0].pos, id.end) });
     var j = id.next;
     if (toks[j] && toks[j].v === '(') {
         var cols = schemaParseColumns(toks, j);

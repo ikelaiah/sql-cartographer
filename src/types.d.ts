@@ -40,6 +40,7 @@ type DiagnosticCode =
   | 'parser_guard_exhausted'
   | 'goto_unresolved'
   | 'dialect_ambiguous'
+  | 'ambiguous_definition'
   | 'dialect_low_confidence'
   | 'dynamic_sql'
   /* dialects-state — transaction and error-state modelling */
@@ -365,6 +366,7 @@ interface SqlHeader {
 }
 
 interface GraphNode {
+  ambiguous?:boolean;
   id: string;
   shape: string;
   text: string;
@@ -1048,6 +1050,8 @@ interface SchemaKey {
 }
 
 interface SchemaEntity {
+  /** Retain identifier boundaries when a quoted name contains a literal dot. */
+  nameParts?:string[];
   /* Preserve distinct declaration spans even when the relationship diagram
      groups repeated foreign keys on the same local columns. */
   additionalForeignKeys?: SchemaKey[];

@@ -18,6 +18,34 @@
   }
   function clone(o: any): any { return JSON.parse(JSON.stringify(o)); }
 
+  const duplicates=[
+    {name:'one.sql',text:'CREATE VIEW dbo.Enrol AS SELECT Id FROM dbo.Student;'},
+    {name:'two.sql',text:'CREATE VIEW dbo.Enrol AS SELECT Id FROM archive.Student;'},
+    {name:'read.sql',text:'CREATE VIEW dbo.Reader AS SELECT Id FROM dbo.Enrol;'}
+  ];
+  for(const files of [duplicates,[duplicates[1],duplicates[0],duplicates[2]]]){
+    const {graph,diagnostics}=analyseEstate(files,{dialect:'tsql'});
+    const targets=graph.nodes.slice(0,3).map(actor=>graph.nodes.find(node=>
+      graph.edges.some(edge=>edge.from===actor.id&&edge.to===node.id)));
+    record('duplicate actors keep their own reads when '+files[0].name+' comes first',
+      targets.slice(0,2).every((node,i)=>!!node&&files[i].text.endsWith('FROM '+node.text+';')));
+    record('ambiguous consumer has no bound definition '+files[0].name,
+      targets[2]?.provenance==='synthetic'&&!targets[2].source&&
+      targets[2].reason.includes('one.sql')&&targets[2].reason.includes('two.sql')&&
+      diagnostics.some(d=>d.code==='ambiguous_definition'));
+  }
+  const intervening=analyseEstate([duplicates[0],duplicates[2],duplicates[1]],{dialect:'tsql'});
+  record('a later duplicate revokes earlier inferred columns',
+    !intervening.objects[1].result.columnFlow.objects['DBO.ENROL']);
+  record('hiding temp tables retains the unresolved duplicate with its evidence',
+    filterDependencyGraph(intervening.graph,{temp:false}).nodes.some(n=>n.ambiguous)&&
+    intervening.stats.external===2);
+  const unique=analyseEstate(duplicates.map((f,i)=>({name:'same.sql',
+    text:i===1?f.text.replace('dbo.Enrol','archive.Enrol'):f.text})),{dialect:'tsql'});
+  record('unique qualified reference resolves even with identical file labels',
+    unique.graph.edges.some(e=>e.from==='d3'&&e.to==='d1')&&
+    !unique.diagnostics.some(d=>d.code==='ambiguous_definition'));
+
   var src = [
     'CREATE VIEW dbo.export_students AS SELECT id FROM dbo.student;',
     'GO',
