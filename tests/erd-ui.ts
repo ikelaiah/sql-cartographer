@@ -1827,6 +1827,39 @@
       editor.dispatchEvent(new Event('input'));
       record('paused DDL closes the overview and disables stale actions',
         estateButton.disabled&&!get('estate-dialog').open);
+      editor.value='CREATE TABLE core.Hub(Id INT PRIMARY KEY);\n'+
+        Array.from({length:70},(_,i)=>'CREATE TABLE ops.C'+i+'(Pid INT REFERENCES core.Hub(Id));').join('\n');
+      get('btn-erd-draw').click();
+      const browserBar=d.querySelector<HTMLElement>('.neighbourhood');
+      const nav=(name:string)=>Array.from(browserBar.querySelectorAll('button')).find(b=>b.textContent===name);
+      const paths=()=>d.querySelectorAll('#erd-overlay path[data-relationship]').length;
+      record('large ERDs start grouped without cards, routes or full Mermaid',
+        !!get('estate-start-search')&&!d.querySelector('.erd-card')&&!paths()&&
+        !get('erd-mermaid-out').textContent.includes('erDiagram'));
+      d.querySelector<HTMLButtonElement>('.estate-start .estate-details > button').click();
+      record('ERD neighbourhood bounds cards, routed paths and Mermaid',
+        d.querySelectorAll('.erd-card').length===60&&paths()===59&&
+        get('erd-mermaid-out').textContent.includes('11 objects and 11 links omitted'));
+      nav('Next').click();
+      const lastPage=get('erd-mermaid-out').textContent;
+      record('last page contains only the remaining neighbours',paths()===11&&d.querySelectorAll('.erd-card').length===12);
+      nav('Pin & follow').click();
+      record('following keeps the connecting path',paths()===1&&browserBar.textContent.includes('Trail 1–2 of 2'));
+      nav('Back').click();
+      record('Back restores the previous ERD page',lastPage===get('erd-mermaid-out').textContent);
+      searchFor('ops.C0.Pid');
+      findKey('Enter');
+      record('Find can reveal a column outside the current page',paths()===1&&
+        get('erd-inspector').textContent.includes('ops.C0'));
+      findKey('Escape');
+      record('Find restores the last page',get('erd-mermaid-out').textContent===lastPage);
+      get('btn-erd-query').click();
+      get('erd-z-fit').click();
+      record('Fit and query mode keep the projection',paths()===11&&d.querySelectorAll('.erd-card').length===12);
+      get('btn-qb-close').click();
+      editor.value='CREATE TABLE NewInput (Id INT);'.padEnd(100000,' ');
+      editor.dispatchEvent(new Event('input'));
+      record('paused edits invalidate the neighbourhood',browserBar.hidden&&!d.querySelector('.erd-card')&&!paths());
       finish();
     })().catch(function(err){
       record('suite completed without exceptions',false,String(err&&err.stack||err));

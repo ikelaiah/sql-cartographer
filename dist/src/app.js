@@ -587,7 +587,22 @@
             lastTitle = 'sql-cartographer-estate';
             lastDirection = opts.dir || 'TD';
             enableDependencyOverview(filtered);
-            render(filtered);
+            if (largeDiagram(filtered.nodes.length, filtered.edges.length)) {
+                indexFlow(filtered);
+                const objects = new Map(estate.objects.map(object => [object.id, object.name]));
+                const nodes = filtered.nodes.map(node => {
+                    var _a;
+                    flowNodes.set(node.id, node);
+                    const name = node.provenance === 'source' && objects.get(node.objectId) ||
+                        node.resolvedName || ((_a = node.lines) === null || _a === void 0 ? void 0 : _a[0]) || node.text;
+                    return { id: node.id, name };
+                });
+                $('btn-copy').textContent = 'Copy full Mermaid';
+                $('btn-svg').textContent = 'Save neighbourhood SVG';
+                neighbourhood.open(estateNeighbourhood(nodes, filtered.edges));
+            }
+            else
+                render(filtered);
             return;
         }
         $('opt-view').disabled = false;
@@ -621,6 +636,27 @@
         render(result.graph, result.mermaid);
     }
     const flowOverview = createEstateView();
+    let drawnGraph = null;
+    const flowNodes = new Map();
+    const neighbourhood = createEstateBrowser($('view-chart'), flowOverview, () => ({ viewport: Object.assign({}, viewport), selected: selectedFlowNodeId }), (slice, camera) => {
+        renderSeq++;
+        clearFlowFocus();
+        flowElements.clear();
+        stage.replaceChildren();
+        $('flow-legend').hidden = true;
+        drawnGraph = null;
+        if (!slice) {
+            lastCode = '';
+            out.textContent = '%% Choose an object in the overview to draw a neighbourhood. Copy full Mermaid exports the filtered graph.';
+            return;
+        }
+        const graph = Object.assign(Object.assign({}, lastGraph), { nodes: slice.ids.map(id => flowNodes.get(id)), edges: slice.edges.map(i => lastGraph.edges[i]) });
+        selectedFlowNodeId = camera ? camera.selected : slice.anchor;
+        render(graph, undefined, camera === null || camera === void 0 ? void 0 : camera.viewport);
+    }, () => {
+        beforeFind = null;
+        flowFind.release();
+    });
     const flowElements = new Map();
     const flowMatches = new Set();
     let beforeFind = null;
@@ -647,7 +683,10 @@
                     start: sql.selectionStart, end: sql.selectionEnd, scroll: sql.scrollTop
                 };
             tab('chart');
-            selectFlowNode(node, lastGraph);
+            if (neighbourhood.active)
+                neighbourhood.reveal(node.id, true);
+            else
+                selectFlowNode(node, lastGraph);
         },
         restore() {
             var _a;
@@ -661,6 +700,11 @@
             }
             sql.setSelectionRange(previous.start, previous.end);
             sql.scrollTop = previous.scroll;
+            if (neighbourhood.active) {
+                neighbourhood.restore();
+                tab(previous.chart ? 'chart' : 'code');
+                return;
+            }
             const selected = lastGraph.nodes.find(node => node.id === previous.selected);
             if (selected)
                 selectFlowNode(selected, lastGraph);
@@ -681,6 +725,16 @@
             clearFlowFocus();
         beforeFind = null;
         flowOverview.invalidate();
+        if (neighbourhood.active) {
+            neighbourhood.reset();
+            flowNodes.clear();
+            $('btn-copy').textContent = 'Copy Mermaid';
+            $('btn-svg').textContent = 'Save SVG';
+            lastCode = '';
+            out.textContent = '';
+            stage.replaceChildren();
+        }
+        drawnGraph = null;
         $('btn-estate').hidden = $('opt-scope').value !== 'dependencies';
         lastGraph = null;
         flowElements.clear();
@@ -729,6 +783,13 @@
                 const node = graph.nodes.find(item => item.id === id);
                 if (!node)
                     return;
+                if (neighbourhood.active) {
+                    beforeFind = null;
+                    flowFind.release();
+                    tab('chart');
+                    neighbourhood.reveal(id);
+                    return;
+                }
                 if (!flowElements.size) {
                     // The render callback can frame this choice once the SVG exists.
                     tab('chart');
@@ -750,7 +811,7 @@
         var panel = $('flow-inspector');
         panel.hidden = false;
         $('flow-clear-focus').hidden = false;
-        flowDiagramSetFocus(stage, graph, node.id);
+        flowDiagramSetFocus(stage, graph, node.id, neighbourhood.trail);
         flowDiagramFrameFocus(stage, canvas, viewport, graph, node.id, panel);
         scale = viewport.scale;
         panX = viewport.panX;
@@ -759,11 +820,11 @@
             ? estate === null || estate === void 0 ? void 0 : estate.objects.find(object => object.id === node.objectId) : null;
         var source = nodeSource(node);
         flowDiagramRenderInspector(panel, graph, node, source ? source.length : 0, source ? span => {
-            if (lastGraph === graph && node.id === selectedFlowNodeId)
+            if (drawnGraph === graph && node.id === selectedFlowNodeId)
                 source.select(span);
         } : function () { }, definition
             ? function () {
-                if (lastGraph !== graph || node.id !== selectedFlowNodeId)
+                if (drawnGraph !== graph || node.id !== selectedFlowNodeId)
                     return;
                 clearFlowFocus();
                 activeObjectId = node.objectId || null;
@@ -784,8 +845,8 @@
         selectedFlowNodeId = null;
         $('flow-inspector').hidden = true;
         $('flow-clear-focus').hidden = true;
-        if (lastGraph)
-            flowDiagramSetFocus(stage, lastGraph, null);
+        if (drawnGraph)
+            flowDiagramSetFocus(stage, drawnGraph, null);
         if (viewportBeforeFocus) {
             viewport.scale = viewportBeforeFocus.scale;
             viewport.panX = viewportBeforeFocus.panX;
@@ -800,21 +861,24 @@
     function attachNodeLinks(graph) {
         flowElements.clear();
         flowDiagramAttachNodes(stage, graph, function (node) {
-            if (lastGraph !== graph)
+            if (drawnGraph !== graph)
                 return;
             beforeFind = null;
             flowFind.release();
+            neighbourhood.release();
             selectFlowNode(node, graph);
         }, flowElements);
     }
-    function render(graph, darkSource) {
+    function render(graph, darkSource, restore) {
+        drawnGraph = graph;
         var code = lightMode.matches || !darkSource ? toMermaid(graph, lastDirection, lightMode.matches) : darkSource;
-        out.textContent = lastCode = code;
+        lastCode = code;
+        out.textContent = (neighbourhood.scope ? '%% ' + neighbourhood.scope + '\n' : '') + code;
         if (typeof mermaid === 'undefined') {
             showMsg('Mermaid could not be loaded. The Mermaid tab still holds your diagram source.');
             return;
         }
-        const recolour = flowElements.size > 0;
+        const recolour = neighbourhood.active || flowElements.size > 0;
         if (!recolour)
             flowFind.set([], 'Visible graph', 'Drawing…');
         var ticket = ++renderSeq;
@@ -836,8 +900,13 @@
             }
             if (!selectedFlowNodeId)
                 fit(viewportMode);
+            if (restore) {
+                ({ scale, panX, panY } = restore);
+                apply();
+            }
         }, function (message) {
-            flowFind.set([], 'Visible graph', 'Drawing failed');
+            if (!neighbourhood.active)
+                flowFind.set([], 'Visible graph', 'Drawing failed');
             showMsg('Mermaid could not draw this chart: ' + message +
                 '\n\nThe Mermaid tab still holds the source.');
         });
@@ -1066,12 +1135,17 @@
         loadObjectSource(activeObject());
         run();
     };
+    function fullMermaid() {
+        return neighbourhood.active ? toMermaid(lastGraph, lastDirection, lightMode.matches) : lastCode;
+    }
     $('btn-copy').onclick = function () {
         var b = $('btn-copy'), old = b.textContent;
-        navigator.clipboard.writeText(lastCode || out.textContent).then(function () {
+        navigator.clipboard.writeText(fullMermaid() || out.textContent).then(function () {
             b.textContent = 'Copied';
-            setTimeout(function () { b.textContent = old; }, 1400);
-        }, function () { b.textContent = 'Copy failed'; setTimeout(function () { b.textContent = old; }, 1400); });
+            setTimeout(function () { if (b.textContent === 'Copied')
+                b.textContent = old; }, 1400);
+        }, function () { b.textContent = 'Copy failed'; setTimeout(function () { if (b.textContent === 'Copy failed')
+            b.textContent = old; }, 1400); });
     };
     function flash(btn, word) {
         var old = btn.textContent;
@@ -1080,13 +1154,13 @@
     }
     $('btn-narrate').onclick = function () {
         var b = $('btn-narrate');
-        if (!lastCode) {
+        if (!lastCode && !neighbourhood.active) {
             showMsg('Draw a chart first — the prompt carries the extracted structure with it.');
             return;
         }
         var selectedDialect = $('opt-dialect').value === 'auto'
             ? lastDialect : $('opt-dialect').value;
-        var text = narrationPrompt(lastCode, sql.value, selectedDialect);
+        var text = narrationPrompt(fullMermaid(), sql.value, selectedDialect);
         navigator.clipboard.writeText(text).then(function () { flash(b, 'Copied — paste into any model'); }, function () { flash(b, 'Copy failed'); });
     };
     $('btn-svg').onclick = function () {
@@ -1095,11 +1169,17 @@
             showMsg('Draw a chart first, then it can be saved.');
             return;
         }
-        var data = new XMLSerializer().serializeToString(flowDiagramCloneForExport(svg));
+        const clone = flowDiagramCloneForExport(svg);
+        if (neighbourhood.scope) {
+            const desc = document.createElementNS('http://www.w3.org/2000/svg', 'desc');
+            desc.textContent = neighbourhood.scope;
+            clone.prepend(desc);
+        }
+        var data = new XMLSerializer().serializeToString(clone);
         var blob = new Blob([data], { type: 'image/svg+xml' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = ($('proc-name').textContent || 'sql-cartographer').replace(/[^\w.-]/g, '_') + '.svg';
+        a.download = ($('proc-name').textContent || 'sql-cartographer').replace(/[^\w.-]/g, '_') + (neighbourhood.active ? '-neighbourhood' : '') + '.svg';
         a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     };
@@ -1289,8 +1369,8 @@
     configureChart();
     lightMode.addEventListener('change', function () {
         configureChart();
-        if (lastGraph && lastCode)
-            render(lastGraph);
+        if (drawnGraph && lastCode)
+            render(drawnGraph);
     });
     drawGutter();
     updateWsStatus();

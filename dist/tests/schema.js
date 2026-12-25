@@ -572,6 +572,51 @@
     record('a write links to its own statement in the actor unit', !!write && calls.objects[1].source.slice(write.start, write.end).startsWith('UPDATE dbo.V'));
     const subset = indexEstate(dependencyEstate(filterDependencyGraph(calls.graph, { reads: false, writes: false }), calls.objects));
     record('only active dependencies determine component membership', subset.components === 2 && subset.confirmed === 1 && subset.uncertain === 0 && calls.graph.edges.length === 4);
+    record('drawing budget applies independently to objects and links', !largeDiagram(60, 120) && largeDiagram(61, 0) && largeDiagram(2, 121));
+    const spokes = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), name: 'dbo.T' + String(i).padStart(4, '0') }));
+    const outward = spokes.slice(1).map(n => ({ from: '0', to: n.id, label: 'reads' }));
+    const star = estateNeighbourhood(spokes, [...outward, ...outward.map(e => (Object.assign(Object.assign({}, e), { from: e.to, to: '0' })))]);
+    for (const filter of ['reads', '-reads']) {
+        const cursor = Object.assign(Object.assign({}, estateCursor('0')), { filter });
+        const seen = [];
+        let valid = true;
+        for (;;) {
+            const view = star.project(cursor);
+            valid = valid && view.ids.length <= 60 && view.edges.length <= 120 && view.neighbours === 999 &&
+                view.links === 999 && view.peers.every(peer => peer.direction === filter);
+            seen.push(...view.peers.map(p => p.id));
+            if (++cursor.page >= view.pages)
+                break;
+        }
+        record('all 999 spokes exactly once in qualified order ' + filter, valid && seen.join() === spokes.slice(1).map(n => n.id).join());
+    }
+    const meshNodes = spokes.slice(0, 40);
+    const meshEdges = [];
+    for (const a of meshNodes)
+        for (const b of meshNodes) {
+            for (const label of ['reads', 'writes', 'calls'])
+                meshEdges.push({ from: a.id, to: b.id, label });
+        }
+    const mesh = estateNeighbourhood(meshNodes, meshEdges);
+    const atZero = mesh.project(estateCursor('0'));
+    const rest = mesh.project(Object.assign(Object.assign({}, estateCursor('0')), { page: 1 }));
+    const all = [...atZero.edges, ...rest.edges];
+    record('dense graph includes each self-link once and keeps pairs on one page', atZero.pages === 2 && atZero.edges.length <= 120 && rest.edges.length <= 120 &&
+        all.length === 237 && new Set(all).size === 237 && all.every(i => meshEdges[i].from === '0' || meshEdges[i].to === '0') &&
+        !rest.peers.some(p => atZero.peers.some(q => p.id === q.id)));
+    const repeated = estateNeighbourhood(spokes.slice(0, 2), Array(241).fill(outward[0]));
+    const overflow = [0, 1, 2].map(page => repeated.project(Object.assign(Object.assign({}, estateCursor('0')), { page })));
+    record('parallel links have separate identities even when only two objects are visible', overflow.map(p => p.edges.length).join() === '120,120,1' && overflow.every(p => p.links === 241 && p.neighbours === 1) &&
+        overflow[2].edges[0] === 240 && overflow[2].scope.includes('240 links omitted'));
+    const trailNodes = spokes.slice(0, 100);
+    const route = estateNeighbourhood(trailNodes, trailNodes.slice(1).map((n, i) => ({ from: String(i), to: n.id, label: 'calls' })));
+    const trail = trailNodes.map((n, i) => ({ id: n.id, via: i ? i - 1 : undefined }));
+    const finalSegment = route.project(Object.assign(Object.assign({}, estateCursor('0')), { trail, position: 99, filter: 'calls' }));
+    const firstSegment = route.project(Object.assign(Object.assign({}, estateCursor('0')), { trail, position: 0 }));
+    record('a long trail moves without losing history or dropping pinned links under a filter', finalSegment.start === 70 && finalSegment.end === 100 && finalSegment.edges.length === 29 &&
+        finalSegment.edges[0] === 70 && finalSegment.trailEdges.has(70) && finalSegment.trailIds.has('70') &&
+        finalSegment.peers.length === 0 && firstSegment.start === 0 &&
+        firstSegment.edges.length === 29 && firstSegment.ids[0] === '0' && trail.length === 100);
     var passed = results.filter(function (r) { return r.pass; }).length;
     window.SQL_CARTOGRAPHER_SCHEMA_DETAIL = results;
     window.SQL_CARTOGRAPHER_SCHEMA_RESULT = { passed: passed, total: results.length,

@@ -21,7 +21,9 @@ function createEstateView() {
     document.body.append(dialog);
     dialog.onclose = () => { if (!dialog.open)
         dialog.replaceChildren(); };
+    let source = null;
     function invalidate() {
+        source = null;
         launch.disabled = true;
         launch.onclick = null;
         if (dialog.open)
@@ -29,6 +31,7 @@ function createEstateView() {
         dialog.replaceChildren();
     }
     function enable(load) {
+        source = load;
         launch.disabled = false;
         launch.onclick = () => {
             const input = load();
@@ -38,15 +41,21 @@ function createEstateView() {
             dialog.showModal();
         };
     }
-    function render(input) {
+    function render(input, host = dialog) {
+        const inline = host !== dialog;
+        const prefix = inline ? 'estate-start-' : 'estate-';
         const index = indexEstate(input.model);
         const ddl = !!input.declaration;
         const title = element('h2', '', 'Estate overview');
-        title.id = 'estate-title';
+        title.id = prefix + 'title';
         const header = element('header', 'estate-header');
         const caption = element('div');
         caption.append(title, element('p', '', input.scope));
-        header.append(caption, button('Close', () => dialog.close()));
+        header.append(caption);
+        if (inline)
+            caption.append(element('p', '', 'Choose an object and select Show in diagram to explore its neighbours.'));
+        else
+            header.append(button('Close', () => dialog.close()));
         const totals = element('div', 'estate-totals');
         function metric(label, value) {
             const box = element('div');
@@ -61,7 +70,7 @@ function createEstateView() {
         metric('Unverified', index.uncertain);
         const controls = element('div', 'estate-controls');
         const groupBy = element('select');
-        groupBy.id = 'estate-grouping';
+        groupBy.id = prefix + 'grouping';
         for (const [value, label] of [['schema', 'Schema'], ['database', 'Database'], ['component', 'Component']]) {
             groupBy.add(new Option(label, value));
         }
@@ -69,7 +78,7 @@ function createEstateView() {
         grouping.append(groupBy);
         const search = element('input');
         search.type = 'search';
-        search.id = 'estate-search';
+        search.id = prefix + 'search';
         search.placeholder = 'Find across groups';
         search.setAttribute('aria-label', 'Find objects across all groups');
         const check = element('input');
@@ -86,7 +95,7 @@ function createEstateView() {
         const note = element('p', 'estate-note', ddl ?
             'References run from child to parent. Only exact, complete diagram links connect groups. Declaration totals include unverified keys.' :
             'Reads, writes and calls run from actor to target. Only supplied definitions in the current graph form components.');
-        dialog.replaceChildren(header, totals, controls, columns, note);
+        host.replaceChildren(header, totals, controls, columns, note);
         const pageSize = 20;
         const quantity = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
         let groupingIndex = index.groupBy('schema');
@@ -249,6 +258,7 @@ function createEstateView() {
         filter();
     }
     invalidate();
-    return { enable, invalidate };
+    return { enable, invalidate, inline(host) { if (source)
+            render(source(), host); } };
 }
 //# sourceMappingURL=estate-view.js.map

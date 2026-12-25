@@ -9,6 +9,10 @@
     var $ = function (id) { return document.getElementById(id); };
     var sql = $('erd-sql'), gutter = $('erd-gutter'), cardsHost = $('erd-cards'), overlay = $('erd-overlay'), canvas = $('erd-canvas'), space = $('erd-space'), empty = $('erd-empty'), mermaidOut = $('erd-mermaid-out'), inspector = $('erd-inspector'), largeNotice = $('erd-large-notice'), compactInput = $('erd-compact');
     var result = null;
+    let drawing = null;
+    const entitiesById = new Map();
+    let savedPositions = {};
+    let restoredLayout = false;
     var cardEls = {};
     var adjacency = {};
     var relCounts = {};
@@ -98,6 +102,7 @@
             found = null;
             beforeFind = null;
             erdFind.release();
+            neighbourhood.release();
         }
         selectedId = id;
         var related = {};
@@ -105,10 +110,12 @@
             (adjacency[selectedId] || []).forEach(function (other) { related[other] = 1; });
         }
         Object.keys(cardEls).forEach(function (entityId) {
+            var _a;
             var card = cardEls[entityId];
             card.classList.toggle('focus', entityId === selectedId);
             card.classList.toggle('related', !!selectedId && entityId !== selectedId && related[entityId] === 1);
-            card.classList.toggle('dim', !queryPicking && !!selectedId && entityId !== selectedId && related[entityId] !== 1);
+            card.classList.toggle('dim', !queryPicking && !!selectedId && entityId !== selectedId && related[entityId] !== 1 &&
+                !((_a = neighbourhood.trail) === null || _a === void 0 ? void 0 : _a.trailIds.has(entityId)));
         });
         renderInspector();
         drawOverlay();
@@ -118,11 +125,56 @@
     const markedRows = new Map();
     const markedCards = new Set();
     const erdOverview = createEstateView();
+    const neighbourhood = createEstateBrowser($('view-erd-diagram'), erdOverview, () => ({ zoom: currentZoom(), x: panOffsetX - canvas.scrollLeft, y: panOffsetY - canvas.scrollTop,
+        selected: selectedId, positions: Object.assign({}, cardPositions), bands: layoutBands, kind: layoutKind, orientation: layoutOrientationUsed }), (slice, camera) => {
+        var _a;
+        Object.assign(savedPositions, cardPositions);
+        cardPositions = (camera === null || camera === void 0 ? void 0 : camera.positions) || {};
+        drawing = Object.assign(Object.assign({}, result), { entities: slice ? slice.ids.map(id => entitiesById.get(id)) : [], relationships: slice ? slice.edges.map(i => result.relationships[i]) : [] });
+        drawing.stats = schemaStats(drawing);
+        if (camera) {
+            layoutKind = camera.kind;
+            setLayoutGeometry(camera.bands, camera.orientation);
+        }
+        else if (restoredLayout) {
+            layoutKind = 'manual';
+            for (const { id } of drawing.entities) {
+                if (savedPositions[id])
+                    cardPositions[id] = savedPositions[id];
+            }
+        }
+        selectedId = null;
+        renderCards();
+        (_a = window.erdQueryPanelDecorate) === null || _a === void 0 ? void 0 : _a.call(window);
+        selectEntity(camera ? camera.selected : (slice === null || slice === void 0 ? void 0 : slice.anchor) || null, true);
+        erdFind.repaint();
+        if (slice) {
+            setZoom((camera === null || camera === void 0 ? void 0 : camera.zoom) || 1);
+            if (camera)
+                setCanvasPan(camera.x, camera.y);
+            else
+                centreDeclaration(slice.anchor);
+        }
+        mermaidOut.textContent = slice ? '%% ' + slice.scope + '\n' + toMermaidER(drawing) :
+            '%% Choose an object in the overview to draw a neighbourhood. Copy full Mermaid exports the entire schema.';
+    }, () => {
+        found = null;
+        beforeFind = null;
+        erdFind.release();
+    });
     function centreDeclaration(id, row) {
         const card = cardEls[id], zoom = currentZoom();
         const y = row ? row.getBoundingClientRect().top - card.getBoundingClientRect().top +
             row.offsetHeight * zoom / 2 : card.offsetHeight * zoom / 2;
-        setCanvasPan((canvas.clientWidth - card.offsetWidth * zoom) / 2 - card.offsetLeft * zoom, canvas.clientHeight / 2 - card.offsetTop * zoom - y);
+        let width = canvas.clientWidth, height = canvas.clientHeight;
+        if (neighbourhood.active && !inspector.hidden) {
+            const space = width - inspector.offsetWidth - 28;
+            if (space > card.offsetWidth * zoom)
+                width = space;
+            else
+                height = Math.max(card.offsetHeight * zoom, height - inspector.offsetHeight - 24);
+        }
+        setCanvasPan((width - card.offsetWidth * zoom) / 2 - card.offsetLeft * zoom, height / 2 - card.offsetTop * zoom - y);
     }
     const erdFind = createDiagramFind('erd', {
         summary(hits) {
@@ -166,6 +218,7 @@
             if (found === null || found === void 0 ? void 0 : found.column)
                 (_a = markedRows.get(found.column)) === null || _a === void 0 ? void 0 : _a.classList.remove('find-current');
             found = hit;
+            neighbourhood.reveal(hit.entity.id, true);
             const row = hit.column && markedRows.get(hit.column);
             row === null || row === void 0 ? void 0 : row.classList.add('find-current');
             selectEntity(hit.entity.id, true);
@@ -175,6 +228,9 @@
             const previous = beforeFind;
             if (!previous)
                 return;
+            beforeFind = null;
+            found = null;
+            neighbourhood.restore();
             selectEntity(previous.id);
             setZoom(previous.zoom);
             setCanvasPan(previous.x, previous.y);
@@ -202,6 +258,10 @@
                     if (schema !== result || sql.value !== schema.text)
                         return;
                     tab('diagram');
+                    if (neighbourhood.active) {
+                        neighbourhood.reveal(id);
+                        return;
+                    }
                     selectEntity(id);
                     centreDeclaration(id);
                 },
@@ -217,6 +277,25 @@
     function invalidateFind(message) {
         renderSeq++;
         erdOverview.invalidate();
+        if (neighbourhood.active) {
+            neighbourhood.reset();
+            selectedId = null;
+            drawing = null;
+            entitiesById.clear();
+            savedPositions = {};
+            cardPositions = {};
+            dragMode = null;
+            dragCardId = null;
+            panning = false;
+            canvas.classList.remove('dragging');
+            cardsHost.replaceChildren();
+            overlay.replaceChildren();
+            cardEls = {};
+            inspector.hidden = true;
+            inspector.replaceChildren();
+            $('btn-erd-copy').textContent = 'Copy Mermaid';
+            mermaidOut.textContent = '';
+        }
         evidenceTrigger = null;
         if (found)
             selectEntity(null);
@@ -251,9 +330,9 @@
     /* Keep graph state here; the view builder receives only the selected entity,
        declared relationships, and explicit navigation callbacks. */
     function renderInspector() {
-        if (!inspector || !result)
+        if (!inspector || !result || !drawing)
             return;
-        var selected = selectedId ? result.entities.filter(function (entity) {
+        var selected = selectedId ? drawing.entities.filter(function (entity) {
             return entity.id === selectedId;
         })[0] : null;
         if (!selected) {
@@ -263,7 +342,7 @@
         }
         inspector.hidden = false;
         erdRenderInspector(inspector, {
-            selected: selected, entities: result.entities, relationships: result.relationships,
+            selected: selected, entities: drawing.entities, relationships: drawing.relationships,
             investigate: function (column) {
                 if (!result || !result.entities.includes(selected) || selectedId !== selected.id)
                     return;
@@ -287,7 +366,7 @@
     /* Adjacency and degree are precomputed so selecting a hub table in an
        800-table estate stays O(degree) instead of O(tables × relationships). */
     function renderCards() {
-        if (!cardsHost || !result)
+        if (!cardsHost || !drawing)
             return;
         var decoration = typeof window.erdQueryPanelState === 'function'
             ? window.erdQueryPanelState() : null;
@@ -296,13 +375,13 @@
         cardsHost.classList.toggle('qb-picking', queryPicking);
         adjacency = {};
         relCounts = {};
-        result.relationships.forEach(function (rel) {
+        drawing.relationships.forEach(function (rel) {
             (adjacency[rel.fromId] = adjacency[rel.fromId] || []).push(rel.toId);
             (adjacency[rel.toId] = adjacency[rel.toId] || []).push(rel.fromId);
             relCounts[rel.fromId] = (relCounts[rel.fromId] || 0) + 1;
             relCounts[rel.toId] = (relCounts[rel.toId] || 0) + 1;
         });
-        if (!compactTouched && result.entities.length > 150) {
+        if (!compactTouched && result.entities.length > 150 && !queryPicking) {
             compactMode = true;
             if (compactInput)
                 compactInput.checked = true;
@@ -310,7 +389,7 @@
         cardsHost.classList.toggle('compact', compactMode);
         if (Object.keys(cardPositions).length) {
             var kept = {};
-            result.entities.forEach(function (entity) {
+            drawing.entities.forEach(function (entity) {
                 if (cardPositions[entity.id])
                     kept[entity.id] = cardPositions[entity.id];
             });
@@ -320,24 +399,24 @@
         cardSizes = {};
         cardsHost.textContent = '';
         var frag = document.createDocumentFragment();
-        result.entities.forEach(function (entity) {
+        drawing.entities.forEach(function (entity) {
             var card = buildCard(entity);
             cardEls[entity.id] = card;
             frag.appendChild(card);
         });
         cardsHost.appendChild(frag);
         if (empty)
-            empty.hidden = result.entities.length > 0;
-        result.entities.forEach(function (entity) {
+            empty.hidden = drawing.entities.length > 0;
+        drawing.entities.forEach(function (entity) {
             var card = cardEls[entity.id];
             cardSizes[entity.id] = { w: card.offsetWidth || 260, h: card.offsetHeight || 140 };
         });
-        if (!Object.keys(cardPositions).length && result.entities.length) {
+        if (!Object.keys(cardPositions).length && drawing.entities.length) {
             /* First parse of a schema auto-arranges; Reset returns to declaration
                order, and any drag, restore, or import switches to manual. */
-            var firstLayout = erdAutoLayout(result, cardSizes, { orientation: layoutOrientation, density: layoutDensity });
+            var firstLayout = erdAutoLayout(drawing, cardSizes, { orientation: layoutOrientation, density: layoutDensity, pinned: pinnedPositions() });
             applyLayout(firstLayout, 'auto');
-            layoutStatus('Auto-arranged ' + result.entities.length + ' entities \u00b7 ' +
+            layoutStatus('Auto-arranged ' + drawing.entities.length + ' entities \u00b7 ' +
                 (firstLayout.crossings || 0) + ' crossings \u00b7 ' + (firstLayout.orientation || 'LR') +
                 ' \u00b7 Reset layout for declaration order.');
         }
@@ -347,9 +426,9 @@
         }
     }
     function applyPositions() {
-        if (!result)
+        if (!drawing)
             return;
-        result.entities.forEach(function (entity) {
+        drawing.entities.forEach(function (entity) {
             var card = cardEls[entity.id], position = cardPositions[entity.id];
             if (!card || !position)
                 return;
@@ -359,10 +438,10 @@
         updateStageBounds();
     }
     function updateStageBounds() {
-        if (!cardsHost || !result)
+        if (!cardsHost || !drawing)
             return;
         var maxX = 0, maxY = 0;
-        result.entities.forEach(function (entity) {
+        drawing.entities.forEach(function (entity) {
             var position = cardPositions[entity.id];
             if (!position)
                 return;
@@ -379,10 +458,10 @@
     /* New or unmatched entities are appended below the current stage instead of
        being stacked on top of existing cards. */
     function placeMissingEntities() {
-        if (!result)
+        if (!drawing)
             return;
         var bottom = 0;
-        result.entities.forEach(function (entity) {
+        drawing.entities.forEach(function (entity) {
             var position = cardPositions[entity.id];
             if (!position)
                 return;
@@ -390,7 +469,7 @@
             bottom = Math.max(bottom, position.y + size.h);
         });
         var y = bottom ? bottom + 56 : 0;
-        result.entities.forEach(function (entity) {
+        drawing.entities.forEach(function (entity) {
             if (cardPositions[entity.id])
                 return;
             var size = cardSizes[entity.id] || { w: 260, h: 140 };
@@ -425,9 +504,9 @@
             drawOverlay();
         });
     }
-    function setLayoutGeometry(layout) {
-        layoutBands = layout.bands || [];
-        layoutOrientationUsed = layout.orientation || 'LR';
+    function setLayoutGeometry(bands, orientation) {
+        layoutBands = bands || [];
+        layoutOrientationUsed = orientation || 'LR';
         columnOf = {};
         bandOf = {};
         layoutBands.forEach(function (band, bandIndex) {
@@ -442,12 +521,12 @@
     function applyLayout(layout, kind) {
         cardPositions = layout.positions;
         layoutKind = kind;
-        setLayoutGeometry(layout);
+        setLayoutGeometry(layout.bands, layout.orientation);
         applyPositions();
         scheduleOverlay();
     }
     function defaultLayout() {
-        if (!result)
+        if (!drawing)
             return;
         pinned = {};
         Object.keys(cardEls).forEach(function (id) {
@@ -456,24 +535,25 @@
             if (pin)
                 pin.classList.remove('pinned');
         });
-        applyLayout(erdDefaultLayout(result, cardSizes), 'default');
+        applyLayout(erdDefaultLayout(drawing, cardSizes), 'default');
         layoutStatus('Declaration-order layout \u00b7 pins cleared.');
     }
     function pinnedPositions() {
         var positions = {};
         Object.keys(pinned).forEach(function (id) {
-            if (cardPositions[id])
-                positions[id] = cardPositions[id];
+            const point = cardPositions[id] || savedPositions[id];
+            if (point && cardEls[id])
+                positions[id] = point;
         });
         return positions;
     }
     function autoArrange() {
-        if (!result)
+        if (!drawing)
             return;
         var pins = pinnedPositions();
-        var layout = erdAutoLayout(result, cardSizes, { orientation: layoutOrientation, density: layoutDensity, pinned: pins });
+        var layout = erdAutoLayout(drawing, cardSizes, { orientation: layoutOrientation, density: layoutDensity, pinned: pins });
         applyLayout(layout, 'auto');
-        layoutStatus('Auto-arranged ' + result.entities.length + ' entities \u00b7 ' +
+        layoutStatus('Auto-arranged ' + drawing.entities.length + ' entities \u00b7 ' +
             (layout.crossings || 0) + ' crossing' + ((layout.crossings || 0) === 1 ? '' : 's') +
             ' \u00b7 ' + (layout.orientation || 'LR') + ' \u00b7 ' + layoutDensity +
             (Object.keys(pins).length ? ' \u00b7 ' + Object.keys(pins).length + ' pinned' : '') + '.');
@@ -485,10 +565,21 @@
     }
     /* Saved layouts are opt-in, versioned, and fingerprint-checked; unmatched
        entities are appended rather than dropped or overlapped. */
+    function layoutFile() {
+        if (!result || !drawing)
+            return null;
+        const positions = Object.assign(Object.assign({}, savedPositions), cardPositions);
+        if (neighbourhood.active && !Object.keys(positions).length) {
+            layoutStatus('Open a neighbourhood before saving positions.');
+            return null;
+        }
+        return erdLayoutToJSON(result, positions);
+    }
     function saveLayoutToBrowser() {
-        if (!result)
+        const text = layoutFile();
+        if (!text)
             return;
-        var ok = writeErdLayout(erdLayoutToJSON(result, cardPositions));
+        var ok = writeErdLayout(text);
         layoutStatus(ok ? 'Layout saved to this browser.' : 'Could not save the layout in this browser.');
     }
     function restoreLayoutFromBrowser() {
@@ -505,7 +596,7 @@
         applyLayoutFile(parsed.file, 'Restored');
     }
     function applyLayoutFile(file, source) {
-        if (!result)
+        if (!result || !drawing)
             return;
         var current = erdLayoutFingerprint(result);
         var applied = {};
@@ -521,7 +612,13 @@
             layoutStatus(source + ': no entity ids matched the current schema.');
             return;
         }
-        cardPositions = applied;
+        restoredLayout = true;
+        savedPositions = applied;
+        cardPositions = {};
+        for (const entity of drawing.entities) {
+            if (applied[entity.id])
+                cardPositions[entity.id] = applied[entity.id];
+        }
         layoutKind = 'manual';
         placeMissingEntities();
         applyPositions();
@@ -532,9 +629,9 @@
         layoutStatus(source + ': ' + matched + ' positions applied' + note + '.');
     }
     function exportLayoutFile() {
-        if (!result)
+        const text = layoutFile();
+        if (!text)
             return;
-        var text = erdLayoutToJSON(result, cardPositions);
         var blob = new Blob([text], { type: 'application/json' });
         var url = URL.createObjectURL(blob);
         var anchor = document.createElement('a');
@@ -547,13 +644,19 @@
         layoutStatus('Layout exported.');
     }
     function importLayoutFile(file) {
+        const revision = renderSeq;
         file.text().then(function (text) {
+            if (revision !== renderSeq)
+                return;
             var parsed = erdLayoutFromJSON(text);
             if (!parsed.file) {
                 layoutStatus(parsed.diagnostics[0] ? parsed.diagnostics[0].message : 'Layout file is unreadable.');
                 return;
             }
             applyLayoutFile(parsed.file, 'Imported');
+        }, error => {
+            if (revision === renderSeq)
+                layoutStatus('Layout import failed · ' + error.message);
         });
     }
     var ERD_MIN_ZOOM = 0.02, ERD_MAX_ZOOM = 2;
@@ -625,11 +728,11 @@
     /* Fit the whole estate, or — with a table selected — that table and its
        declared neighbours, so the highlighted entity is immediately readable. */
     function fitView() {
-        if (!result || !canvas)
+        if (!drawing || !canvas)
             return;
         var ids = selectedId
             ? [selectedId].concat(adjacency[selectedId] || [])
-            : result.entities.map(function (entity) { return entity.id; });
+            : drawing.entities.map(function (entity) { return entity.id; });
         var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         ids.forEach(function (id) {
             var box = entityBox(id);
@@ -835,7 +938,7 @@
         return routeFromPoints(points);
     }
     function drawOverlay() {
-        if (!overlay || !canvas || !result)
+        if (!overlay || !canvas || !drawing)
             return;
         while (overlay.firstChild)
             overlay.removeChild(overlay.firstChild);
@@ -881,7 +984,8 @@
             ? window.erdQueryPanelState() : null;
         var queryActive = !!(decoration && decoration.active);
         var usedEdges = (decoration && decoration.usedEdges) || {};
-        result.relationships.forEach(function (rel) {
+        const trail = neighbourhood.trail;
+        drawing.relationships.forEach(function (rel, index) {
             var from = boxOf(rel.fromId), to = boxOf(rel.toId);
             if (!from || !to)
                 return;
@@ -889,7 +993,7 @@
             var active = !!selectedId || queryActive;
             var connected = queryActive
                 ? inPlan
-                : (!active || rel.fromId === selectedId || rel.toId === selectedId);
+                : (!active || rel.fromId === selectedId || rel.toId === selectedId || (trail === null || trail === void 0 ? void 0 : trail.trailEdges.has(trail.edges[index])));
             var dash = rel.resolution === 'exact' ? '' : (rel.resolution === 'heuristic' ? '7 4' : '2 4');
             var color = rel.resolution === 'opaque' ? 'var(--coral)' :
                 (rel.resolution === 'heuristic' ? 'var(--marigold)' : 'var(--steel)');
@@ -990,13 +1094,26 @@
         setStat('erd-unresolved', result.stats.unresolved);
         setStat('erd-diagnostic-count', result.diagnostics.length);
         selectedId = null;
-        renderCards();
-        renderInspector();
+        savedPositions = {};
+        restoredLayout = false;
+        entitiesById.clear();
+        drawing = result;
         showDiagnostics();
         indexDeclarations(result);
         updateLargeInputNotice();
-        if (mermaidOut)
-            mermaidOut.textContent = toMermaidER(result);
+        if (largeDiagram(result.entities.length, result.relationships.length)) {
+            cardPositions = {};
+            for (const entity of result.entities)
+                entitiesById.set(entity.id, entity);
+            $('btn-erd-copy').textContent = 'Copy full Mermaid';
+            neighbourhood.open(estateNeighbourhood(result.entities, result.relationships.map(rel => ({ from: rel.toId, to: rel.fromId, label: 'references' }))));
+        }
+        else {
+            renderCards();
+            renderInspector();
+            if (mermaidOut)
+                mermaidOut.textContent = toMermaidER(result);
+        }
         if (typeof window.erdQueryPanelSetSchema === 'function') {
             window.erdQueryPanelSetSchema(result);
         }
@@ -1061,10 +1178,11 @@
             return;
         var old = btn.textContent;
         btn.textContent = word;
-        setTimeout(function () { btn.textContent = old; }, 1400);
+        setTimeout(function () { if (btn.textContent === word)
+            btn.textContent = old; }, 1400);
     }
     function copyMermaid() {
-        var text = mermaidOut ? mermaidOut.textContent : '';
+        var text = neighbourhood.active ? toMermaidER(result) : (mermaidOut === null || mermaidOut === void 0 ? void 0 : mermaidOut.textContent) || '';
         var done = function () { flash($('btn-erd-copy'), 'Copied'); };
         copyText(text, done);
     }
@@ -1208,10 +1326,10 @@
             compactTouched = true;
             compactMode = !!compactInput.checked;
             renderCards();
-            if (layoutKind === 'auto' && result)
+            if (layoutKind === 'auto' && drawing)
                 autoArrange();
-            else if (layoutKind === 'default' && result)
-                applyLayout(erdDefaultLayout(result, cardSizes), 'default');
+            else if (layoutKind === 'default' && drawing)
+                applyLayout(erdDefaultLayout(drawing, cardSizes), 'default');
             else
                 layoutStatus('Box sizes changed; use Auto arrange to re-pack.');
             erdFind.repaint();
@@ -1434,6 +1552,8 @@
                 evidenceTrigger = trigger;
             }, focusEntity: function (id) {
                 tab('diagram');
+                if (!cardEls[id])
+                    neighbourhood.reveal(id);
                 selectEntity(id);
                 var card = cardEls[id];
                 if (card && card.scrollIntoView) {
