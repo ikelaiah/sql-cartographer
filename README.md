@@ -86,6 +86,28 @@ returns to the previous view. **Escape** in Find clears the search.
 Editing the input invalidates navigation immediately. Refresh large inputs
 to search again. Searches stay in the current page and are never saved.
 
+### Estate overview
+
+Open **Estate overview** on the ERD page or in Flowchart’s **Object
+dependencies** scope. Group the supplied definitions by database, schema or
+connected component. The list search spans all groups. **Unverified only**
+shows objects with unresolved outgoing references. Both controls leave the
+underlying graph and the scope totals intact. Flowchart respects its existing
+dependency filters. **Show in diagram** explicitly selects an object.
+
+A component contains objects connected by confirmed links in either
+direction, including single objects with no neighbours. Each cross-group
+link counts once in the total and appears as outgoing in one group and
+incoming in another. Self-references count as links without adding neighbours.
+Two equivalent named foreign keys can give one neighbour, one link and two
+declarations. Follow **References** from child to parent, **Referenced by**
+in reverse, or **View SQL** to check the individual declaration. In Flowchart,
+reads, writes and calls remain distinct and can open the acting statement
+when its source range is available.
+
+Counts describe the supplied input. A name-only match, missing definition
+or ambiguous target stays unverified and cannot join two components.
+
 ### Explore schema DDL
 
 For schema DDL, open `erd.html`, paste or import `CREATE TABLE` / `ALTER TABLE`

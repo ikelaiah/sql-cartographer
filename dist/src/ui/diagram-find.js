@@ -1,37 +1,10 @@
 "use strict";
-function diagramFindParts(text) {
-    // Split on unquoted dots only. Never compile user input as a pattern.
-    const parts = [];
-    let part = '', close = '';
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (close && ch === close) {
-            if (text[i + 1] === close) {
-                part += ch;
-                i++;
-            }
-            else
-                close = '';
-        }
-        else if (!close && !part.trim() && ['[', '"', '`'].includes(ch)) {
-            close = ch === '[' ? ']' : ch;
-        }
-        else if (!close && ch === '.') {
-            parts.push(part.trim());
-            part = '';
-        }
-        else
-            part += ch;
-    }
-    parts.push(part.trim());
-    return parts;
-}
 function diagramFindIndex(items) {
     const rows = items.map((item, position) => {
         var _a;
         return ({
             item, position,
-            parts: (item.parts || diagramFindParts(item.name)).map(p => p.toUpperCase()),
+            parts: (item.parts || displayNameParts(item.name)).map(p => p.toUpperCase()),
             label: ((_a = item.label) === null || _a === void 0 ? void 0 : _a.toUpperCase()) || ''
         });
     }).sort((a, b) => {
@@ -43,7 +16,7 @@ function diagramFindIndex(items) {
     });
     return (query) => {
         const literal = query.trim().toUpperCase();
-        const path = diagramFindParts(literal);
+        const path = displayNameParts(literal);
         const needle = path.pop();
         if (!needle || path.some(p => !p))
             return [];

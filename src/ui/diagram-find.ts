@@ -8,30 +8,10 @@ interface DiagramFindItem<T> {
   label?:string;
 }
 
-function diagramFindParts(text:string):string[] {
-  // Split on unquoted dots only. Never compile user input as a pattern.
-  const parts:string[]=[];
-  let part='', close='';
-  for(let i=0;i<text.length;i++){
-    const ch=text[i];
-    if(close&&ch===close){
-      if(text[i+1]===close){part+=ch;i++;}
-      else close='';
-    }else if(!close&&!part.trim()&&['[','"','`'].includes(ch)){
-      close=ch==='['?']':ch;
-    }else if(!close&&ch==='.'){
-      parts.push(part.trim());
-      part='';
-    }else part+=ch;
-  }
-  parts.push(part.trim());
-  return parts;
-}
-
 function diagramFindIndex<T>(items:DiagramFindItem<T>[]){
   const rows=items.map((item,position)=>({
     item,position,
-    parts:(item.parts||diagramFindParts(item.name)).map(p=>p.toUpperCase()),
+    parts:(item.parts||displayNameParts(item.name)).map(p=>p.toUpperCase()),
     label:item.label?.toUpperCase()||''
   })).sort((a,b)=>{
     for(const field of ['kind','name','owner'] as const){
@@ -41,7 +21,7 @@ function diagramFindIndex<T>(items:DiagramFindItem<T>[]){
   });
   return (query:string):DiagramFindItem<T>[]=>{
     const literal=query.trim().toUpperCase();
-    const path=diagramFindParts(literal);
+    const path=displayNameParts(literal);
     const needle=path.pop();
     if(!needle||path.some(p=>!p)) return [];
     const ranked:DiagramFindItem<T>[][]=[[],[],[],[]];

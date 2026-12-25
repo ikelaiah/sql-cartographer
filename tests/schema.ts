@@ -612,6 +612,55 @@
     recordMermaid('mermaid export is deterministic',false,String(err&&err.stack||err));
   }
 
+  const parent='CREATE TABLE School.dbo.Student (Campus INT, Id INT, PRIMARY KEY(Campus,Id));';
+  const child='CREATE TABLE School.fees.Invoice (Campus INT, StudentId INT, InvoiceId INT PRIMARY KEY, Previous INT, '+
+    'CONSTRAINT student_a FOREIGN KEY(Campus,StudentId) REFERENCES School.dbo.Student(Campus,Id), '+
+    'CONSTRAINT student_b FOREIGN KEY(Campus,StudentId) REFERENCES School.dbo.Student(Campus,Id), '+
+    'FOREIGN KEY(Previous) REFERENCES School.fees.Invoice(InvoiceId));';
+  const isolated='CREATE TABLE Archive.dbo.Closed (Id INT);';
+  const parsed=parseSchema(parent+child+isolated);
+  const original=JSON.stringify(parsed);
+  const model=schemaEstate(parsed), overview=indexEstate(model);
+  const schemas=overview.groupBy('schema'), dbs=overview.groupBy('database');
+  const invoice='SCHOOL.FEES.INVOICE', student='SCHOOL.DBO.STUDENT';
+  record('two equivalent composite FKs share one link and preserve both declarations',
+    overview.confirmed===2&&overview.declarations===3&&overview.neighbours.get(invoice)?.size===1&&
+    model.links[0]?.from===invoice&&model.links[0]?.to===student&&model.links[0]?.declarations.length===2&&
+    model.links[0]?.pairs.join(',')==='Campus → Campus,StudentId → Id',model);
+  record('the self-FK appears once, an isolate stays separate and one bridge crosses schemas',
+    overview.incident.get(invoice)?.length===2&&overview.components===2&&schemas.bridges===1&&
+    schemas.membership.get(invoice)?.outgoing===1&&schemas.membership.get(student)?.incoming===1&&
+    dbs.bridges===0&&dbs.groups.length===2&&overview.groupBy('component').bridges===0,schemas.groups);
+  const reordered=indexEstate(schemaEstate(parseSchema(isolated+child+parent)));
+  record('grouping and reordering preserve membership, SQL evidence and model outputs',
+    JSON.stringify(reordered.groupBy('component').groups)===JSON.stringify(overview.groupBy('component').groups)&&
+    JSON.stringify(parsed)===original);
+  const split=indexEstate(schemaEstate(parseSchema(parent+isolated+'CREATE TABLE School.fees.Invoice(Id INT);')));
+  record('removing the only bridge splits the component',split.components===3);
+  const uncertain=indexEstate(schemaEstate(parseSchema(
+    'CREATE TABLE dbo.A(Id INT PRIMARY KEY);CREATE TABLE dbo.B(Id INT PRIMARY KEY);'+
+    'CREATE TABLE other.B(Id INT PRIMARY KEY);CREATE TABLE X(a INT REFERENCES missing.A(Id),'+
+    'b INT REFERENCES B(Id),c INT REFERENCES Missing(Id));')));
+  record('name-only, ambiguous and missing targets cannot connect components',
+    uncertain.uncertain===3&&uncertain.confirmed===0&&uncertain.members.length===4&&
+    uncertain.components===4&&uncertain.incident.get('X')?.some(link=>link.issue.includes('Name only'))&&
+    uncertain.incident.get('X').some(link=>link.issue==='Missing definition'));
+  const calls=analyseEstate([{name:'demo.sql',text:
+    'CREATE VIEW dbo.V AS SELECT Id FROM dbo.Missing;\n'+
+    'CREATE PROC sales.Run AS BEGIN SELECT Id FROM dbo.V; UPDATE dbo.V SET Id=1; EXEC sales.Run; END;'}],
+    {dialect:'tsql'});
+  const deps=indexEstate(dependencyEstate(calls.graph,calls.objects));
+  record('read and write are separate links to one neighbour and self calls count once',
+    deps.confirmed===3&&deps.uncertain===1&&deps.neighbours.get('d2')?.size===1&&
+    deps.incident.get('d2')?.map(l=>l.role).join(',')==='reads,writes,calls',deps.incident.get('d2'));
+  const write=deps.incident.get('d2').find(link=>link.role==='writes')?.uses[0];
+  record('a write links to its own statement in the actor unit',
+    !!write&&calls.objects[1].source.slice(write.start,write.end).startsWith('UPDATE dbo.V'));
+  const subset=indexEstate(dependencyEstate(filterDependencyGraph(calls.graph,
+    {reads:false,writes:false}),calls.objects));
+  record('only active dependencies determine component membership',
+    subset.components===2&&subset.confirmed===1&&subset.uncertain===0&&calls.graph.edges.length===4);
+
   var passed=results.filter(function(r){ return r.pass; }).length;
   window.SQL_CARTOGRAPHER_SCHEMA_DETAIL=results;
   window.SQL_CARTOGRAPHER_SCHEMA_RESULT={passed:passed,total:results.length,

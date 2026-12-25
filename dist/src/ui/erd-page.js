@@ -117,6 +117,13 @@
     let beforeFind = null;
     const markedRows = new Map();
     const markedCards = new Set();
+    const erdOverview = createEstateView();
+    function centreDeclaration(id, row) {
+        const card = cardEls[id], zoom = currentZoom();
+        const y = row ? row.getBoundingClientRect().top - card.getBoundingClientRect().top +
+            row.offsetHeight * zoom / 2 : card.offsetHeight * zoom / 2;
+        setCanvasPan((canvas.clientWidth - card.offsetWidth * zoom) / 2 - card.offsetLeft * zoom, canvas.clientHeight / 2 - card.offsetTop * zoom - y);
+    }
     const erdFind = createDiagramFind('erd', {
         summary(hits) {
             const cards = new Set(hits.map(hit => hit.entity.id)).size;
@@ -162,10 +169,7 @@
             const row = hit.column && markedRows.get(hit.column);
             row === null || row === void 0 ? void 0 : row.classList.add('find-current');
             selectEntity(hit.entity.id, true);
-            const card = cardEls[hit.entity.id], zoom = currentZoom();
-            const y = row ? row.getBoundingClientRect().top - card.getBoundingClientRect().top +
-                row.offsetHeight * zoom / 2 : card.offsetHeight * zoom / 2;
-            setCanvasPan((canvas.clientWidth - card.offsetWidth * zoom) / 2 - card.offsetLeft * zoom, canvas.clientHeight / 2 - card.offsetTop * zoom - y);
+            centreDeclaration(hit.entity.id, row);
         },
         restore() {
             const previous = beforeFind;
@@ -191,10 +195,28 @@
                     owner: '', parts: parts.concat(column.name) });
             }
         }
+        if (items.length)
+            erdOverview.enable(() => ({
+                model: schemaEstate(schema), scope: 'Current DDL · tables, views and foreign keys', selectedId,
+                reveal(id) {
+                    if (schema !== result || sql.value !== schema.text)
+                        return;
+                    tab('diagram');
+                    selectEntity(id);
+                    centreDeclaration(id);
+                },
+                declaration(span) {
+                    if (schema !== result || sql.value !== schema.text || span.start < 0 || span.end > schema.text.length)
+                        return;
+                    diagnosticSelectSource(sql, gutter, span);
+                    evidenceTrigger = $('btn-estate');
+                }
+            }));
         erdFind.set(items, 'Current DDL · tables, views and columns', items.length ? '' : 'No declarations');
     }
     function invalidateFind(message) {
         renderSeq++;
+        erdOverview.invalidate();
         evidenceTrigger = null;
         if (found)
             selectEntity(null);

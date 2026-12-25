@@ -119,6 +119,26 @@ function escLabel(s: unknown): string {
     .replace(/\s+/g,' ');
 }
 
+function displayNameParts(text:string):string[] {
+  // Split on unquoted dots only. Never compile user input as a pattern.
+  const parts:string[]=[];
+  let part='', close='';
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(close&&ch===close){
+      if(text[i+1]===close){part+=ch;i++;}
+      else close='';
+    }else if(!close&&!part.trim()&&['[','"','`'].includes(ch)){
+      close=ch==='['?']':ch;
+    }else if(!close&&ch==='.'){
+      parts.push(part.trim());
+      part='';
+    }else part+=ch;
+  }
+  parts.push(part.trim());
+  return parts;
+}
+
 function uniqueNames(list: string[]): string[] {
   var seen: StringSet={}, out: string[]=[];
   (list||[]).forEach(function(v){
