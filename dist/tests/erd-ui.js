@@ -69,7 +69,7 @@
         var body = frame.contentWindow;
         body.onerror = function (message) { record('no runtime errors: ' + message, false); };
         (async function () {
-            var _a, _b, _c;
+            var _a, _b, _c, _d, _e;
             var tries = 0;
             while (!ready(d) && tries++ < 150)
                 await wait(100);
@@ -1644,6 +1644,47 @@
             record('arrow navigation reaches the last page from the first result', d.activeElement === d.querySelector('#erd-find-results button:last-child') &&
                 d.activeElement.textContent.includes('Field9'));
             findKey('Escape');
+            const estateButton = get('btn-estate');
+            editor.value = 'CREATE TABLE core.P(Id INT PRIMARY KEY); CREATE TABLE ops.C(' +
+                'Pid INT,Other INT REFERENCES Missing(Id),CONSTRAINT OneFK FOREIGN KEY(Pid) REFERENCES core.P(Id),' +
+                'CONSTRAINT TwoFK FOREIGN KEY(Pid) REFERENCES core.P(Id));';
+            get('btn-erd-draw').click();
+            const erBefore = get('erd-mermaid-out').textContent;
+            const oldLayout = Array.from(d.querySelectorAll('.erd-card'), n => n.style.cssText);
+            estateButton.focus();
+            estateButton.click();
+            const overviewTotals = Array.from(d.querySelectorAll('.estate-totals b'), n => n.textContent);
+            record('overview distinguishes definitions, components, links, declarations and unverified targets', overviewTotals.join(',') === '2,1,1,3,1', overviewTotals);
+            const follow = d.querySelector('.estate-follow');
+            record('parent exposes the inverse role', !!follow && d.querySelector('.estate-details').textContent.includes('Referenced by'));
+            follow.click();
+            const acrossGroups = get('estate-search');
+            acrossGroups.value = 'ops.C';
+            acrossGroups.dispatchEvent(new Event('input'));
+            acrossGroups.value = '';
+            acrossGroups.dispatchEvent(new Event('input'));
+            record('clearing the search retains the inspected object', ((_d = d.querySelector('.estate-details h3')) === null || _d === void 0 ? void 0 : _d.textContent) === 'ops.C');
+            const mode = get('estate-grouping');
+            mode.value = 'component';
+            mode.dispatchEvent(new Event('change'));
+            record('cross-group navigation retains the active child while regrouping', ((_e = d.querySelector('.estate-details h3')) === null || _e === void 0 ? void 0 : _e.textContent) === 'ops.C' &&
+                d.querySelectorAll('.estate-groups .estate-row').length === 1 &&
+                d.querySelector('.estate-details').textContent.includes('References') &&
+                d.querySelector('.estate-warning').textContent.includes('Missing definition'));
+            const missingOnly = d.querySelector('.estate-controls input[type=checkbox]');
+            missingOnly.click();
+            record('unverified filter narrows only the list', d.querySelectorAll('.estate-objects .estate-row').length === 1 &&
+                get('erd-mermaid-out').textContent === erBefore &&
+                Array.from(d.querySelectorAll('.erd-card'), n => n.style.cssText).join() === oldLayout.join());
+            const evidence = Array.from(d.querySelectorAll('.estate-details article button'))
+                .find(b => b.textContent.includes('TwoFK'));
+            evidence === null || evidence === void 0 ? void 0 : evidence.click();
+            record('overview selects the exact second constraint and closes', !!evidence && !get('estate-dialog').open &&
+                editor.value.slice(editor.selectionStart, editor.selectionEnd).includes('TwoFK'));
+            estateButton.click();
+            editor.value = 'CREATE TABLE X (Code INT);'.padEnd(100000, ' ');
+            editor.dispatchEvent(new Event('input'));
+            record('paused DDL closes the overview and disables stale actions', estateButton.disabled && !get('estate-dialog').open);
             finish();
         })().catch(function (err) {
             record('suite completed without exceptions', false, String(err && err.stack || err));

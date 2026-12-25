@@ -8,6 +8,7 @@
    After this suite runs, SQL_CARTOGRAPHER_SCHEMA_PASS and SQL_CARTOGRAPHER_SCHEMA_RESULT gate
    the golden suite (tests/tests.ts). */
 (function () {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m;
     var results = [];
     var mermaidPassed = 0, mermaidTotal = 0;
     function record(name, pass, detail) {
@@ -534,6 +535,43 @@
         recordMermaid('mermaid entity identifiers are deterministic and collision-free', false, String(err && err.stack || err));
         recordMermaid('mermaid export is deterministic', false, String(err && err.stack || err));
     }
+    const parent = 'CREATE TABLE School.dbo.Student (Campus INT, Id INT, PRIMARY KEY(Campus,Id));';
+    const child = 'CREATE TABLE School.fees.Invoice (Campus INT, StudentId INT, InvoiceId INT PRIMARY KEY, Previous INT, ' +
+        'CONSTRAINT student_a FOREIGN KEY(Campus,StudentId) REFERENCES School.dbo.Student(Campus,Id), ' +
+        'CONSTRAINT student_b FOREIGN KEY(Campus,StudentId) REFERENCES School.dbo.Student(Campus,Id), ' +
+        'FOREIGN KEY(Previous) REFERENCES School.fees.Invoice(InvoiceId));';
+    const isolated = 'CREATE TABLE Archive.dbo.Closed (Id INT);';
+    const parsed = parseSchema(parent + child + isolated);
+    const original = JSON.stringify(parsed);
+    const model = schemaEstate(parsed), overview = indexEstate(model);
+    const schemas = overview.groupBy('schema'), dbs = overview.groupBy('database');
+    const invoice = 'SCHOOL.FEES.INVOICE', student = 'SCHOOL.DBO.STUDENT';
+    record('two equivalent composite FKs share one link and preserve both declarations', overview.confirmed === 2 && overview.declarations === 3 && ((_a = overview.neighbours.get(invoice)) === null || _a === void 0 ? void 0 : _a.size) === 1 &&
+        ((_b = model.links[0]) === null || _b === void 0 ? void 0 : _b.from) === invoice && ((_c = model.links[0]) === null || _c === void 0 ? void 0 : _c.to) === student && ((_d = model.links[0]) === null || _d === void 0 ? void 0 : _d.declarations.length) === 2 &&
+        ((_e = model.links[0]) === null || _e === void 0 ? void 0 : _e.pairs.join(',')) === 'Campus → Campus,StudentId → Id', model);
+    record('the self-FK appears once, an isolate stays separate and one bridge crosses schemas', ((_f = overview.incident.get(invoice)) === null || _f === void 0 ? void 0 : _f.length) === 2 && overview.components === 2 && schemas.bridges === 1 &&
+        ((_g = schemas.membership.get(invoice)) === null || _g === void 0 ? void 0 : _g.outgoing) === 1 && ((_h = schemas.membership.get(student)) === null || _h === void 0 ? void 0 : _h.incoming) === 1 &&
+        dbs.bridges === 0 && dbs.groups.length === 2 && overview.groupBy('component').bridges === 0, schemas.groups);
+    const reordered = indexEstate(schemaEstate(parseSchema(isolated + child + parent)));
+    record('grouping and reordering preserve membership, SQL evidence and model outputs', JSON.stringify(reordered.groupBy('component').groups) === JSON.stringify(overview.groupBy('component').groups) &&
+        JSON.stringify(parsed) === original);
+    const split = indexEstate(schemaEstate(parseSchema(parent + isolated + 'CREATE TABLE School.fees.Invoice(Id INT);')));
+    record('removing the only bridge splits the component', split.components === 3);
+    const uncertain = indexEstate(schemaEstate(parseSchema('CREATE TABLE dbo.A(Id INT PRIMARY KEY);CREATE TABLE dbo.B(Id INT PRIMARY KEY);' +
+        'CREATE TABLE other.B(Id INT PRIMARY KEY);CREATE TABLE X(a INT REFERENCES missing.A(Id),' +
+        'b INT REFERENCES B(Id),c INT REFERENCES Missing(Id));')));
+    record('name-only, ambiguous and missing targets cannot connect components', uncertain.uncertain === 3 && uncertain.confirmed === 0 && uncertain.members.length === 4 &&
+        uncertain.components === 4 && ((_j = uncertain.incident.get('X')) === null || _j === void 0 ? void 0 : _j.some(link => link.issue.includes('Name only'))) &&
+        uncertain.incident.get('X').some(link => link.issue === 'Missing definition'));
+    const calls = analyseEstate([{ name: 'demo.sql', text: 'CREATE VIEW dbo.V AS SELECT Id FROM dbo.Missing;\n' +
+                'CREATE PROC sales.Run AS BEGIN SELECT Id FROM dbo.V; UPDATE dbo.V SET Id=1; EXEC sales.Run; END;' }], { dialect: 'tsql' });
+    const deps = indexEstate(dependencyEstate(calls.graph, calls.objects));
+    record('read and write are separate links to one neighbour and self calls count once', deps.confirmed === 3 && deps.uncertain === 1 && ((_k = deps.neighbours.get('d2')) === null || _k === void 0 ? void 0 : _k.size) === 1 &&
+        ((_l = deps.incident.get('d2')) === null || _l === void 0 ? void 0 : _l.map(l => l.role).join(',')) === 'reads,writes,calls', deps.incident.get('d2'));
+    const write = (_m = deps.incident.get('d2').find(link => link.role === 'writes')) === null || _m === void 0 ? void 0 : _m.uses[0];
+    record('a write links to its own statement in the actor unit', !!write && calls.objects[1].source.slice(write.start, write.end).startsWith('UPDATE dbo.V'));
+    const subset = indexEstate(dependencyEstate(filterDependencyGraph(calls.graph, { reads: false, writes: false }), calls.objects));
+    record('only active dependencies determine component membership', subset.components === 2 && subset.confirmed === 1 && subset.uncertain === 0 && calls.graph.edges.length === 4);
     var passed = results.filter(function (r) { return r.pass; }).length;
     window.SQL_CARTOGRAPHER_SCHEMA_DETAIL = results;
     window.SQL_CARTOGRAPHER_SCHEMA_RESULT = { passed: passed, total: results.length,

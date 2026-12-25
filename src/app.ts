@@ -577,6 +577,7 @@
       showDiagnostics(estate.diagnostics);
       lastGraph=filtered; lastResult=null;
       lastTitle='sql-cartographer-estate'; lastDirection=opts.dir||'TD';
+      enableDependencyOverview(filtered);
       render(filtered);
       return;
     }
@@ -613,6 +614,7 @@
     render(result.graph,result.mermaid);
   }
 
+  const flowOverview=createEstateView();
   const flowElements=new Map<string,Element>();
   const flowMatches=new Set<Element>();
   let beforeFind:{object:ObjectIR|null;selected:string|null;viewport:FlowDiagramViewport;
@@ -662,10 +664,20 @@
     if(timer!==null){clearTimeout(timer);timer=null;}
     if(selectedFlowNodeId) clearFlowFocus();
     beforeFind=null;
+    flowOverview.invalidate();
+    $('btn-estate').hidden=$('opt-scope').value!=='dependencies';
     lastGraph=null;
     flowElements.clear();
     flowFind.set([],'Visible graph',message);
     return ++renderSeq;
+  }
+
+  function graphScopeDescription(){
+    const scope=$('opt-scope').value;
+    const filter=scope==='dependencies'?currentFilter():scope==='report'?currentReportFilter():null;
+    const hidden=filter?Object.keys(filter).filter(k=>filter[k]===false):[];
+    return [$('opt-scope').selectedOptions[0].textContent,'visible graph',
+      hidden.length?'hidden '+hidden.join(', '):'',filter?.focus?'focus '+filter.focus:''].filter(Boolean).join(' · ');
   }
 
   function indexFlow(graph:Graph){
@@ -681,11 +693,35 @@
         node.ambiguous?'Ambiguous':node.provenance==='external'?'external':node.cls,
         owner,label:scope==='internal'?node.text.replace(/\s+/g,' '):undefined};
     });
-    const filter=scope==='dependencies'?currentFilter():scope==='report'?currentReportFilter():null;
-    const hidden=filter?Object.keys(filter).filter(k=>filter[k]===false):[];
-    const description=[$('opt-scope').selectedOptions[0].textContent,'visible graph',
-      hidden.length?'hidden '+hidden.join(', '):'',filter?.focus?'focus '+filter.focus:''].filter(Boolean).join(' · ');
-    flowFind.set(items,description,items.length?'':'No visible nodes');
+    flowFind.set(items,graphScopeDescription(),items.length?'':'No visible nodes');
+  }
+
+  // Evidence is available even if Mermaid is slow or cannot render this graph.
+  function enableDependencyOverview(graph:Graph){
+    const description=graphScopeDescription();
+    flowOverview.enable(()=>({
+      model:dependencyEstate(graph,estate.objects),scope:description,selectedId:selectedFlowNodeId,
+      statement(actor,span){
+        if(graph!==lastGraph) return;
+        const node=graph.nodes.find(item=>item.id===actor);
+        if(node) nodeSource(node)?.select(span);
+      },
+      reveal(id){
+        if(graph!==lastGraph) return;
+        const node=graph.nodes.find(item=>item.id===id);
+        if(!node) return;
+        if(!flowElements.size){
+          // The render callback can frame this choice once the SVG exists.
+          tab('chart');
+          selectedFlowNodeId=id;
+          return;
+        }
+        beforeFind=null;
+        flowFind.release();
+        tab('chart');
+        selectFlowNode(node,graph);
+      }
+    }));
   }
 
   function selectFlowNode(node: GraphNode, graph: Graph): void {

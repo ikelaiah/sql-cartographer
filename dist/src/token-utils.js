@@ -164,6 +164,33 @@ function escLabel(s) {
         .replace(/\u0001/g, '<BR>')
         .replace(/\s+/g, ' ');
 }
+function displayNameParts(text) {
+    // Split on unquoted dots only. Never compile user input as a pattern.
+    const parts = [];
+    let part = '', close = '';
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (close && ch === close) {
+            if (text[i + 1] === close) {
+                part += ch;
+                i++;
+            }
+            else
+                close = '';
+        }
+        else if (!close && !part.trim() && ['[', '"', '`'].includes(ch)) {
+            close = ch === '[' ? ']' : ch;
+        }
+        else if (!close && ch === '.') {
+            parts.push(part.trim());
+            part = '';
+        }
+        else
+            part += ch;
+    }
+    parts.push(part.trim());
+    return parts;
+}
 function uniqueNames(list) {
     var seen = {}, out = [];
     (list || []).forEach(function (v) {

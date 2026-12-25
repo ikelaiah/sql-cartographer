@@ -601,7 +601,7 @@ interface ObjectIR {
   dialect: Dialect;
   sql: string;
   span: SourceSpan;
-  statements: unknown[];
+  statements: Array<{span:SourceSpan|null;reads:string[];writes:string[];calls:string[]}>;
   reads: string[];
   writes: string[];
   calls: string[];

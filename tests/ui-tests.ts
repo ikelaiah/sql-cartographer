@@ -619,6 +619,22 @@
         get('object-select').selectedIndex=0;
         get('object-select').dispatchEvent(new Event('change'));
         setTimeout(function(){
+          const overview=get('btn-estate'), diagram=get('mermaid-out').textContent;
+          overview.focus();
+          overview.click();
+          const estateSearch=get('estate-search');
+          estateSearch.value='owner_second';
+          estateSearch.dispatchEvent(new Event('input'));
+          get('estate-grouping').value='component';
+          get('estate-grouping').dispatchEvent(new Event('change'));
+          results.push({name:'dependency overview searches all groups without changing diagram or editor',
+            pass:get('estate-dialog').open&&d.querySelector('.estate-details h3')?.textContent==='dbo.owner_second'&&
+              get('mermaid-out').textContent===diagram&&get('sql').value===firstSource});
+          d.querySelector<HTMLButtonElement>('.estate-details > button').click();
+          results.push({name:'overview reveals the chosen definition in the active scope',
+            pass:get('flow-inspector-title').textContent.includes('owner_second')&&
+              get('opt-scope').value==='dependencies'&&get('sql').value===firstSource});
+          get('flow-clear-focus').click();
           const search=get('flow-find');
           search.value='dbo.owner_second';
           search.dispatchEvent(new Event('input'));
@@ -645,6 +661,7 @@
           get('sql').setSelectionRange(0,0);
           get('sql').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
           var tabEdited=get('sql').value;
+          results.push({name:'overview cannot act on an obsolete graph',pass:overview.disabled&&!get('estate-dialog').open});
           search.value='owner_second';
           search.dispatchEvent(new Event('input'));
           hit?.click();
@@ -668,6 +685,7 @@
               get('sql').value===sqlBeforeReport&&get('data-sources-menu').open&&
               get('report-menu').open&&get('report-text').getClientRects().length>0});
           setTimeout(function(){
+            results.push({name:'report scope keeps estate controls out of report searches',pass:overview.hidden});
             var datasetNode=Array.prototype.filter.call(d.querySelectorAll('#stage .node'),
               function(element:Element){return /Students/.test(element.textContent||'');})[0];
             if(datasetNode) datasetNode.dispatchEvent(new MouseEvent('click',{bubbles:true}));
