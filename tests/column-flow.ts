@@ -533,6 +533,67 @@
       false,String(err&&err.stack||err));
   }
 
+  // Inspect the results out of order, after the entire script has been analysed.
+  const statements=[
+    'CREATE VIEW dbo.Seed AS SELECT id, other FROM dbo.Source;',
+    'CREATE VIEW dbo.Middle AS SELECT id AS KeyId FROM dbo.Seed;',
+    'CREATE PROC dbo.ChangeIt AS BEGIN UPDATE dbo.Seed SET id=other; SELECT id INTO #t FROM dbo.Seed; END',
+    'CREATE PROC dbo.Branch AS BEGIN IF @a=1 BEGIN UPDATE dbo.Seed SET id=other; END; SELECT id INTO #a FROM dbo.Seed; END',
+    'CREATE VIEW dbo.EndView AS SELECT KeyId FROM dbo.Middle;',
+    'CREATE VIEW dbo.Broken AS SELECT missing FROM dbo.Middle;'
+  ];
+  const script=analyseEstate(statements.map((text,i)=>({name:i+'.sql',text})),{dialect:'tsql'});
+  const [seed,middle,change,branch,end,broken]=script.objects.map(o=>o.result);
+  const last=end.columnFlow.objects;
+  record('cross-view aliases retain their ultimate origin and exclude temporary objects',
+    last['DBO.ENDVIEW'].columns[0].source==='dbo.Source'&&
+    last['DBO.ENDVIEW'].columns[0].sourceColumn==='id'&&
+    Object.keys(last).join()==='DBO.SEED,DBO.MIDDLE,DBO.ENDVIEW');
+  record('a local UPDATE propagates to a temp table without changing other units',
+    change.columnFlow.objects['#T'].columns[0].sourceColumn==='other'&&
+    last['DBO.SEED'].columns[0].sourceColumn==='id'&&
+    seed.columnFlow.objects['DBO.SEED'].columns[0].sourceColumn==='id');
+  record('a conditional write over a prior definition retains ambiguity and coverage',
+    branch.columnFlow.objects['DBO.SEED'].multi&&
+    branch.columnFlow.objects['#A'].columns[0].resolution==='opaque'&&
+    branch.constructCoverage.byKind.column_flow.opaque===3&&
+    hasDiag(branch.diagnostics,'column_flow_opaque'));
+  record('unknown columns retain their original diagnostics in the estate',
+    broken.columnFlow.stats.objectsResolved===3&&broken.columnFlow.stats.objectsOpaque===1&&
+    broken.diagnostics.some(d=>d.code==='column_flow_opaque'&&!!d.span&&script.diagnostics.includes(d)));
+  record('each unit retains its own ordered, complete graph and coverage',
+    Object.keys(middle.columnFlow.objects).join()==='DBO.SEED,DBO.MIDDLE'&&
+    script.objects.every(({result:r})=>{
+      const cf=r.columnFlow,graph=r.columnFlowGraph,firstRead=graph.nodes;
+      return cf.stats.objects===Object.keys(cf.objects).length&&
+        firstRead===graph.nodes&&JSON.stringify(graph)===JSON.stringify(buildColumnGraph(cf))&&
+        r.constructCoverage.byKind.column_flow.detected===cf.stats.objects+cf.edges.length;
+    }));
+  middle.columnFlow.objects['DBO.SEED'].columns[0].source='edited';
+  record('consumer column objects remain independent after export',
+    seed.columnFlow.objects['DBO.SEED'].columns[0].source==='dbo.Source'&&
+    last['DBO.SEED'].columns[0].source==='dbo.Source');
+
+  const forkOnly=analyseEstate([statements[0],
+    'CREATE PROC dbo.ReadBranch AS BEGIN IF @a=1 BEGIN SELECT id FROM dbo.Seed; END; END'
+  ].map(text=>({name:'branch.sql',text})),{dialect:'tsql'});
+  const forkGraph=forkOnly.objects[1].result.columnFlowGraph;
+  record('a definition read only inside a branch still supplies its graph edge',
+    forkGraph.edges.some(e=>e.from==='cobj1'&&e.to==='s1'&&e.label==='id')&&
+    forkGraph.nodes.some(n=>n.id==='cobj1'&&n.text==='dbo.Seed'&&!!n.source));
+
+  // The heuristic parser also accepts bare numeric names. Their keys sort
+  // before other properties even when the declaration appears later.
+  const numeric=analyseEstate([statements[0],
+    'CREATE VIEW 123 AS SELECT id FROM dbo.Seed;',
+    'CREATE VIEW dbo.Final AS SELECT id FROM dbo.Seed;'
+  ].map(text=>({name:'numeric.sql',text})),{dialect:'tsql'});
+  const finalGraph=numeric.objects[2].result.columnFlowGraph;
+  record('numeric object keys preserve the graph node order and edge IDs',
+    finalGraph.nodes.some(n=>n.id==='cobj1'&&n.text==='123')&&
+    finalGraph.edges.some(e=>e.from==='cobj2'&&e.to==='s1')&&
+    JSON.stringify(finalGraph)===JSON.stringify(buildColumnGraph(numeric.objects[2].result.columnFlow)));
+
   var passed=results.filter(function(r){return r.pass;}).length;
   window.SQL_CARTOGRAPHER_COLUMNFLOW_RESULT={passed:passed,total:results.length,
     layoutPassed:layoutPassed,layoutTotal:layoutTotal};
