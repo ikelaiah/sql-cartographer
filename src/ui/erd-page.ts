@@ -1018,7 +1018,8 @@
       if(!active||connected){
         var leftLabel=rel.optional?'0..1':'1', rightLabel=rel.unique?'1':'N';
         [{text:leftLabel,at:labelAt[0]},{text:rightLabel,at:labelAt[1]}].forEach(function(item){
-          var text=svgEl('text',{x:item.at.x,y:item.at.y,fill:color,'font-size':10,
+          var text=svgEl('text',{x:item.at.x,y:item.at.y,fill:color,'font-size':11,
+            stroke:'var(--canvas)','stroke-width':3,'paint-order':'stroke',
             'font-family':'ui-monospace,Consolas,monospace',
             opacity:active?(connected?1:0.1):1,
             'text-anchor':'middle','dominant-baseline':'middle'});
@@ -1207,7 +1208,10 @@
     onLoad:function(lesson){
       if(!sql) return;
       if(scheduleTimer!==null){clearTimeout(scheduleTimer);scheduleTimer=null;}
-      sql.value=lesson.source; drawGutter(); render(); sql.focus();
+      sql.value=lesson.source;
+      sql.setSelectionRange(0,0);
+      sql.scrollTop=sql.scrollLeft=0;
+      drawGutter(); render(); sql.focus();
     }
   });
   var clear=$('btn-erd-clear');
@@ -1242,6 +1246,20 @@
   if(tabDiagram) tabDiagram.addEventListener('keydown',tablistKeys);
   if(tabMermaid) tabMermaid.addEventListener('keydown',tablistKeys);
 
+  // Reveal the whole row when Tab reaches a partially visible checkbox.
+  // Scroll only the viewport, leaving saved card coordinates untouched.
+  function revealPick(event:Event):void {
+    if(!queryPicking||!(event.target instanceof Element)) return;
+    if(event.type==='focusin'&&!event.target.matches(':focus-visible')) return;
+    const row=event.target.closest('.erd-cols li[data-column]');
+    if(!row) return;
+    const box=row.getBoundingClientRect(), frame=canvas.getBoundingClientRect();
+    const dx=box.left-frame.left, dy=box.top-frame.top;
+    canvas.scrollLeft+=dx<0||box.width>canvas.clientWidth?dx:Math.max(0,dx+box.width-canvas.clientWidth);
+    canvas.scrollTop+=dy<0?dy:Math.max(0,dy+box.height-canvas.clientHeight);
+  }
+  cardsHost.addEventListener('focusin',revealPick);
+  cardsHost.addEventListener('click',revealPick,true);
   /* Query mode adds column checkboxes to the cards, so it needs a card
      rebuild and a redraw; compact mode is suspended while picking. */
   document.addEventListener('sql-cartographer-query-mode',function(event: Event){

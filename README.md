@@ -187,7 +187,7 @@ entities and foreign keys. Highlights:
   Auto-draw pauses above the shared large-input threshold until **Refresh**,
   and large estates switch to compact boxes automatically.
 - **Query:** toggle **Query builder** to tick columns on the table cards. A
-  floating window (draggable, resizable, collapsible) shows the generated
+  collapsible panel beside or below the diagram shows the generated
   `SELECT`, a join plan with INNER/LEFT controls and plain-language row notes,
   and any tables the declared graph cannot reach — each with an explicit
   resolution: teach the join by hand, add a `CROSS JOIN`, or leave the table
