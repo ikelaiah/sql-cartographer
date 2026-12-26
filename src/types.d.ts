@@ -611,6 +611,23 @@ interface ObjectIR {
   result?: AnalysisResult;
 }
 
+// Shared by the neighbourhood projection and both diagram views.
+interface EstatePeer {id:string;edge:number;direction:string}
+interface EstateSlice {
+  anchor:string;
+  trailIds:Set<string>;
+  trailEdges:Set<number>;
+  ids:string[];
+  edges:number[];
+  peers:EstatePeer[];
+  pages:number;
+  neighbours:number;
+  links:number;
+  start:number;
+  end:number;
+  scope:string;
+}
+
 interface EstateResult {
   objects: ObjectIR[];
   graph: Graph;

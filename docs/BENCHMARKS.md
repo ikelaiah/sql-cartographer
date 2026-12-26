@@ -152,6 +152,44 @@ hop and 42 / 106 ms for edit feedback. Firefox exceeded the 100 ms edit
 target in two warm runs. At 100 tables, one hop took 252 / 550 ms at p95
 and Chrome had four slow edits (354 ms p95). The ERD renderer was unchanged.
 
+#### ERD rendering follow-up
+
+Find could draw six times while opening a neighbourhood, restoring
+zoom and selecting a column. Each pass inserted SVG elements between
+reads of card and column coordinates. The renderer now collects paths,
+labels and rings off the page and replaces the overlay in one operation
+after the final camera and selection changes. An edit cancels pending
+drawing work. A regression test checks that Find publishes all routes
+and labels together before returning.
+
+The same browser protocol produced the following warm p95 results in ms.
+The baseline is the Phase A run above. The before and after runs were
+separate sessions on the same machine. Edit feedback includes clearing
+the projection after a large edit and waiting two animation frames.
+
+| Browser | Tables | Overview | Broad search | One hop before → after | Edit feedback |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chrome | 100 | 74.1 | 36 | 251.8 → 108.4 | 33.8 |
+| Chrome | 500 | 107.8 | 35.8 | 160.9 → 73 | 45.4 |
+| Chrome | 1,000 | 220.7 | 36.4 | 172.1 → 75.1 | 38.4 |
+| Firefox | 100 | 144 | 93 | 550 → 213 | 56 |
+| Firefox | 500 | 115 | 79 | 237 → 177 | 50 |
+| Firefox | 1,000 | 247 | 93 | 233 → 176 | 54 |
+
+Both browsers met the four reference targets on this run. In light and
+dark themes, the final SVG matched the previous runtime across Find,
+zoom, fit, compact and expanded boxes, column selection, Back,
+self-references and query mode. The separate hosted and offline checks
+covered 2,000 SQL definitions, navigating 118 displayed relationships,
+clearing a pending drawing and replacing the schema.
+The 2,000-definition SQL rerun took 529.9 / 408.7 / 492.5 ms for analysis.
+
+Chrome occasionally took longer to display a replacement schema. At 1,000
+tables replacement p95 was 360 ms. A separate repeat measured 69 ms with
+batching and 297 ms on the previous renderer. Synchronous replacement
+work stayed below 10 ms at p95 in both repeat runs. The remaining delay
+occurred while waiting for the next two frames. Its cause is unresolved.
+
 ### Workflow checks and open questions
 
 Chrome and Firefox exercised both themes over loopback and from an

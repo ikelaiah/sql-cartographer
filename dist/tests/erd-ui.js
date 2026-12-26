@@ -1704,7 +1704,14 @@
             nav('Back').click();
             record('Back restores the previous ERD page', lastPage === get('erd-mermaid-out').textContent);
             searchFor('ops.C0.Pid');
+            const routes = get('erd-overlay');
+            const changes = new MutationObserver(() => { });
+            changes.observe(routes, { childList: true });
             findKey('Enter');
+            const writes = changes.takeRecords();
+            changes.disconnect();
+            record('Find publishes the complete route and its labels in one synchronous update', writes.length === 1 && writes[0].addedNodes.length === routes.childNodes.length &&
+                !!routes.querySelector('text') && paths() === 1);
             record('Find can reveal a column outside the current page', paths() === 1 &&
                 get('erd-inspector').textContent.includes('ops.C0'));
             findKey('Escape');

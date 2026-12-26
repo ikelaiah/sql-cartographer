@@ -334,6 +334,13 @@
             results.push({ name: 'external nodes distinguish a referenced object from supplied source',
                 pass: /catalogue resolves it as catalogue\.dbo\.Customer/.test(get('flow-inspector-body').textContent) &&
                     d.querySelectorAll('#flow-source-actions button[data-action="source"]').length === 0 });
+            const ambiguous = { id: 'ambiguous', shape: 'rect', text: 'Customer',
+                cls: 'src', source: null, provenance: 'synthetic', ambiguous: true };
+            inspectorGraph.nodes = [ambiguous];
+            w.flowDiagramRenderInspector(inspector, inspectorGraph, ambiguous, 10, function () { }, null);
+            results.push({ name: 'ambiguous references without a reason retain an evidence warning',
+                pass: get('flow-inspector-body').textContent.includes('reference is ambiguous') &&
+                    !d.querySelector('#flow-source-actions button[data-action="source"]') });
             var invalidSpan = { id: 'lesson-invalid-span', shape: 'rect', text: 'No evidence',
                 cls: 'src', source: { start: -1, end: 2 }, provenance: 'source' };
             inspectorGraph.nodes = [invalidSpan];
