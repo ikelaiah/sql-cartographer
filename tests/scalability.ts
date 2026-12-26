@@ -135,6 +135,14 @@
     const model=dependencyEstate(graph,objects),index=indexEstate(model),order=estateOrder(model,'calls');
     const byId=new Map(objects.map(o=>[o.id,o.source] as const));
     const owners=new Map(graph.nodes.map(n=>[n.id,byId.get(n.objectId)] as const));
+    const reader=objects[objects.length-1];
+    const {columnFlow, columnFlowGraph}=reader.result;
+    record(count+' definitions retain the complete final column diagram and transitive origin',
+      columnFlow.stats.objects===count-3&&columnFlow.stats.objectsResolved===count-3&&
+      columnFlowGraph.stats.objects===count-3&&columnFlowGraph.nodes.length===count-2&&
+      columnFlow.objects[reader.name.toUpperCase()].columns[0].source==='dbo.ExternalSource'&&
+      Object.keys(columnFlow.objects).length===count-3&&
+      Object.keys(objects[0].result.columnFlow.objects).join()==='DBO.ROOT');
     record(count+' definitions preserve every reader, owning statement and unresolved endpoint',
       graph.nodes.length===count+2&&graph.edges.length===count&&model.members.length===count&&
       index.confirmed===count-2&&index.uncertain===2&&index.components===3&&

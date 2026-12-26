@@ -32,6 +32,7 @@ interface CFShared {
   defs: Record<string, string>;   /* object key -> defining step id */
   viewName: string | null;        /* headered object is a view (seed its outputs) */
   viewExtra: Token[] | null;      /* the view body tokens, when headered */
+  script?: CFScript;
 }
 
 interface CFCtxNode {
@@ -40,31 +41,66 @@ interface CFCtxNode {
   seen: CFShared;
 }
 
-function cfCloneObjects(src: Record<string, ColumnFlowObject>):
-    Record<string, ColumnFlowObject> {
-  var out: Record<string, ColumnFlowObject>={};
-  Object.keys(src||{}).forEach(function(k){
-    var o=src[k];
-    out[k]={name:o.name, multi:o.multi, span:o.span||null,
-            columns:(o.columns||[]).map(function(c){
-              return {name:c.name, span:c.span||null, resolution:c.resolution,
-                      source:c.source||null, sourceColumn:c.sourceColumn||null,
-                      sourceSpan:c.sourceSpan||null, reason:c.reason};
-            })};
-  });
-  return out;
-}
-
 function cfNorm(name: string): string {
   return String(name||'').toUpperCase();
 }
 
+function cfCopyObject(o: ColumnFlowObject): ColumnFlowObject {
+  return {name:o.name, multi:o.multi, span:o.span||null,
+    columns:(o.columns||[]).map(c=>({
+      name:c.name, span:c.span||null, resolution:c.resolution,
+      source:c.source||null, sourceColumn:c.sourceColumn||null,
+      sourceSpan:c.sourceSpan||null, reason:c.reason
+    }))};
+}
+
+function cfCloneObjects(src: Record<string, ColumnFlowObject>): Record<string, ColumnFlowObject> {
+  const out: Record<string, ColumnFlowObject>={};
+  for(const key of Object.keys(src)) out[key]=cfCopyObject(src[key]);
+  return out;
+}
+
+function cfResolved(o: ColumnFlowObject): boolean {
+  return !o.multi&&o.columns.every(c=>c.resolution==='exact');
+}
+
+// Append-only within one estate pass. An earlier unit can reproduce its
+// definition list with just the prefix length and its own local changes.
+class CFScript {
+  readonly definitions: ColumnFlowObject[]=[];
+  readonly index=new Map<string,number>();
+  resolved=0;
+  hasNumericKeys=false;
+
+  publish(local: Record<string,ColumnFlowObject>, conflicts: Set<string>): void {
+    for(const key of Object.keys(local)){
+      const obj=local[key];
+      if(obj.name.startsWith('#')||conflicts.has(key)||this.index.has(key)) continue;
+      this.index.set(key,this.definitions.length);
+      this.definitions.push(cfCopyObject(obj));
+      if(cfResolved(obj)) this.resolved++;
+      if(/^\d+$/.test(key)) this.hasNumericKeys=true;
+    }
+  }
+}
+
+interface CFUnit {
+  script: CFScript;
+  local: Record<string,ColumnFlowObject>;
+}
+
 /* Resolve the reaching-definition object an object name refers to. */
 function cfLookupObject(ctx: CFCtxNode, name: string): ColumnFlowObject | null {
-  var n=cfNorm(name);
-  if(ctx.objects[n]) return ctx.objects[n];
-  /* the name may be a synonym/catalogue canonical for a seeded object */
-  return null;
+  const key=cfNorm(name);
+  if(ctx.objects[key]) return ctx.objects[key];
+  const script=ctx.seen.script;
+  const index=script?.index.get(key);
+  if(index===undefined) return null;
+  // UPDATE mutates columns in place. Neither sibling branches nor later
+  // units may observe that write through the shared definition.
+  const copy=cfCopyObject(script.definitions[index]);
+  ctx.objects[key]=copy;
+  return copy;
 }
 
 function cfObjectByRawName(ctx: CFCtxNode, name: string): ColumnFlowObject | null {
@@ -73,7 +109,7 @@ function cfObjectByRawName(ctx: CFCtxNode, name: string): ColumnFlowObject | nul
   if(!ctx.seen.catalogue) return null;
   var res=resolveCatalogue(ctx.seen.catalogue,name);
   if(res.resolution!=='verified'||!res.resolvedName) return null;
-  return ctx.objects[cfNorm(res.resolvedName)]||null;
+  return cfLookupObject(ctx,res.resolvedName);
 }
 
 function cfFindColumn(cols: ColumnFlowOutput[], col: string): ColumnFlowOutput | null {
@@ -520,7 +556,7 @@ function cfMergeConstruct(ctx: CFCtxNode, forks: CFCtxNode[]): void {
   });
   written.forEach(function(k){
     var rep: ColumnFlowObject | null=null;
-    forks.forEach(function(f){ if(f.objects[k]&&!rep) rep=f.objects[k]; });
+    forks.forEach(function(f){ if(!rep) rep=cfLookupObject(f,k); });
     var cols=(rep?rep.columns:[]).map(function(c){
       return {name:c.name, span:null, resolution:'opaque' as ColumnResolution,
               source:null, sourceColumn:null, sourceSpan:null};});
@@ -605,7 +641,7 @@ function cfRun(list: AstNode[], ctx: CFCtxNode): void {
 function cfSeedViewResult(ctx: CFCtxNode, spanOfObject: SourceSpan | null): void {
   var vn=ctx.seen.viewName;
   if(!vn) return;
-  if(ctx.objects[cfNorm(vn)]) return;
+  if(cfLookupObject(ctx,vn)) return;
   var leaf: ColumnFlowStep | null=null;
   for(var i=ctx.seen.steps.length-1;i>=0;i--){
     var s=ctx.seen.steps[i];
@@ -627,23 +663,20 @@ function cfSeedViewResult(ctx: CFCtxNode, spanOfObject: SourceSpan | null): void
 
 function analyseColumnFlow(ast: AstNode[],
     opts?: {catalogue?: Catalogue | null; dialect?: Dialect; sql?: string;
-            define?: Record<string, ColumnFlowObject>; viewName?: string | null;
+            define?: Record<string, ColumnFlowObject>; unit?: CFUnit; viewName?: string | null;
             viewKind?: string | null; viewBodyTokens?: Token[] | null}): ColumnFlow | null {
   opts=opts||{};
   var seen: CFShared={steps:[], edges:[], diagnostics:[],
     catalogue:opts.catalogue||null, dialect:opts.dialect, seq:0, opaqueCount:0,
     defs:{}, viewName:(opts.viewKind==='VIEW'?(opts.viewName||null):null), viewExtra:opts.viewBodyTokens||null};
-  var objects: Record<string, ColumnFlowObject>={};
-  if(opts.define){
-    Object.keys(opts.define).forEach(function(k){
-      var o=opts.define![k];
-      if(!o) return;
-      objects[cfNorm(o.name)]={name:o.name, multi:o.multi, span:o.span||null,
-        columns:(o.columns||[]).map(function(c){
-          return {name:c.name, span:c.span||null, resolution:c.resolution,
-                  source:c.source||null, sourceColumn:c.sourceColumn||null,
-                  sourceSpan:c.sourceSpan||null, reason:c.reason};})};
-    });
+  const script=opts.unit?.script;
+  const inherited=script?.definitions.length||0;
+  seen.script=script;
+  const objects: Record<string, ColumnFlowObject>=opts.unit?.local||{};
+  if(opts.define&&!script){
+    for(const o of Object.values(opts.define)){
+      if(o) objects[cfNorm(o.name)]=cfCopyObject(o);
+    }
   }
   var ctx: CFCtxNode={objects:objects, writeLog:[], seen:seen};
   try{
@@ -656,20 +689,35 @@ function analyseColumnFlow(ast: AstNode[],
       span:null, scope:'document'});
   }
   if(!seen.steps.length) return null;
-  var objectKeys=Object.keys(ctx.objects);
-  var objectsResolved=0, objectsOpaque=0;
-  objectKeys.forEach(function(k){
-    var o=ctx.objects[k];
-    var clean=!o.multi&&o.columns.every(function(c){return c.resolution==='exact';});
-    if(clean) objectsResolved++; else objectsOpaque++;
-  });
+  // Coverage includes all earlier definitions, even those this unit never
+  // read. Adjust the running totals for local replacements and additions.
+  let count=inherited, objectsResolved=script?.resolved||0;
+  for(const key of Object.keys(objects)){
+    const index=script?.index.get(key);
+    if(index===undefined) count++;
+    else if(cfResolved(script.definitions[index])) objectsResolved--;
+    if(cfResolved(objects[key])) objectsResolved++;
+  }
+  let snapshot=inherited?null:objects;
   var edgesResolved=0, edgesOpaque=0;
   seen.edges.forEach(function(e){ if(e.resolution==='exact') edgesResolved++; else edgesOpaque++; });
   return {
-    steps:seen.steps, edges:seen.edges, objects:ctx.objects,
+    steps:seen.steps, edges:seen.edges,
+    get objects(){
+      if(!snapshot){
+        snapshot={};
+        for(let i=0;i<inherited;i++){
+          const obj=script.definitions[i],key=cfNorm(obj.name);
+          snapshot[key]=objects[key]||cfCopyObject(obj);
+        }
+        Object.assign(snapshot,objects);
+      }
+      return snapshot;
+    },
+    set objects(value){ snapshot=value; },
     opaqueCount:seen.opaqueCount, diagnostics:seen.diagnostics,
-    stats:{objects:objectKeys.length, objectsResolved:objectsResolved,
-           objectsOpaque:objectsOpaque, edges:seen.edges.length,
+    stats:{objects:count, objectsResolved:objectsResolved,
+           objectsOpaque:count-objectsResolved, edges:seen.edges.length,
            edgesResolved:edgesResolved, edgesOpaque:edgesOpaque}
   };
 }
@@ -686,43 +734,79 @@ function spanOfObjectTokens(ast: AstNode[]): SourceSpan | null {
 
 /* ---------- export graph (own documented layout class) ---------- */
 
-function buildColumnGraph(cf: ColumnFlow): Graph {
-  var nodes: GraphNode[]=[], edges: GraphEdge[]=[];
-  var objIds: Record<string, string>={};
-  var objSeq=0;
+function cfObjectNode(o: ColumnFlowObject,id: string): GraphNode {
+  return {id, shape:'io', text:o.name, cls:'colobj', source:o.span||null,
+          provenance:o.span?'source':'synthetic',
+          reason:o.multi?'ambiguous reaching definition (no unique producer)':undefined};
+}
+
+function buildColumnGraph(cf: ColumnFlow, unit?: CFUnit): Graph {
+  const steps: GraphNode[]=[], extra: GraphNode[]=[], edges: GraphEdge[]=[];
+  // Integer keys enumerate ahead of named keys. Use the normal full object
+  // order in that case to keep exported node IDs identical.
+  const script=unit?.script;
+  const indexed=script&&!script.hasNumericKeys&&!Object.keys(unit.local).some(k=>/^\d+$/.test(k));
+  const inherited=indexed?script.definitions.length:0;
+  const objects=indexed?unit.local:cf.objects;
+  const replacements=new Map<number,GraphNode>();
+  const localIds: Record<string, string>={};
+  function objectId(key: string): string | undefined {
+    // A branch can consume an inherited definition without reading it in
+    // the outer context, so its ID must also resolve through the script.
+    const index=indexed?script.index.get(key):undefined;
+    return index===undefined?localIds[key]:'cobj'+(index+1);
+  }
   cf.steps.forEach(function(s){
-    nodes.push({id:s.id, shape:'rect', text:s.text, cls:s.opaque?'opaque':'colstep',
+    steps.push({id:s.id, shape:'rect', text:s.text, cls:s.opaque?'opaque':'colstep',
                 source:s.span||null, provenance:s.span?'source':'synthetic',
                 reason:s.opaque?'statement outside column analysis':undefined});
   });
-  Object.keys(cf.objects).forEach(function(k){
-    var o=cf.objects[k];
-    objIds[k]='cobj'+(++objSeq);
-    nodes.push({id:objIds[k], shape:'io', text:o.name, cls:'colobj', source:o.span||null,
-                provenance:o.span?'source':'synthetic',
-                reason:o.multi?'ambiguous reaching definition (no unique producer)':undefined});
-  });
+  for(const key of Object.keys(objects)){
+    const index=indexed?script.index.get(key):undefined;
+    if(index===undefined){
+      localIds[key]='cobj'+(inherited+extra.length+1);
+      extra.push(cfObjectNode(objects[key],localIds[key]));
+    }else replacements.set(index,cfObjectNode(objects[key],'cobj'+(index+1)));
+  }
   for(var i=1;i<cf.steps.length;i++){
     edges.push({from:cf.steps[i-1].id, to:cf.steps[i].id, label:'',
                 style:'solid', kind:'control'});
   }
   cf.steps.forEach(function(s){
     s.produces.forEach(function(p){
-      var oid=objIds[cfNorm(p.object)];
+      var oid=objectId(cfNorm(p.object));
       if(!oid) return;
       var label=p.columns.slice(0,6).map(function(c){return c.name;}).join(', ');
       edges.push({from:s.id, to:oid, label:label, style:'solid', kind:'data'});
     });
     s.consumes.forEach(function(c){
-      var oid=objIds[cfNorm(c.object)];
+      var oid=objectId(cfNorm(c.object));
       if(!oid) return;
       var label=(c.names||[]).slice(0,6).join(', ');
       edges.push({from:oid, to:s.id, label:label, style:'solid', kind:'data'});
     });
   });
-  return {nodes:nodes, edges:edges, stats:{
-    steps:cf.steps.length, objects:Object.keys(cf.objects).length,
-    columnEdges:edges.filter(function(e){return e.kind==='data';}).length,
+  const stats={
+    steps:cf.steps.length, objects:inherited+extra.length,
+    columnEdges:edges.filter(e=>e.kind==='data').length,
     opaque:cf.opaqueCount
-  }};
+  };
+  if(!inherited) return {nodes:steps.concat(extra),edges,stats};
+  // Dependencies and coverage need no column diagram. Only allocate the
+  // complete list of inherited nodes when this particular graph is read.
+  let nodes: GraphNode[];
+  return {
+    get nodes(){
+      if(!nodes){
+        nodes=steps.slice();
+        for(let i=0;i<inherited;i++){
+          nodes.push(replacements.get(i)||cfObjectNode(script.definitions[i],'cobj'+(i+1)));
+        }
+        nodes=nodes.concat(extra);
+      }
+      return nodes;
+    },
+    set nodes(value){ nodes=value; },
+    edges,stats
+  };
 }

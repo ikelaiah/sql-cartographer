@@ -1163,25 +1163,17 @@ function analyseEstate(files, opts) {
     /* v1.11.0 — same-script column flow: definitions (view/table column lists)
        from objects analysed earlier in the same script cross object boundaries,
        so consumers resolve by definition instead of staying opaque. */
-    const scriptDefs = {};
+    let script = new CFScript();
     const seen = new Set(), conflicts = new Set();
     function analyseUnit(unit, index) {
         unit.id = 'object-' + (index + 1);
-        var oopts = Object.assign({}, opts, { define: scriptDefs });
-        var result = analyse(unit.sql, oopts);
+        const flow = { script, local: {} };
+        var result = analyse(unit.sql, opts, flow);
         unit.name = result.header.name || unit.name || ('Script ' + (index + 1));
         var ir = buildObjectIR(result, unit);
         ir.result = result;
-        if (result.columnFlow) {
-            Object.keys(result.columnFlow.objects).forEach(function (k) {
-                var o = result.columnFlow.objects[k];
-                if (!o || o.name.charAt(0) === '#')
-                    return; /* temps are object-local */
-                const key = k.toUpperCase();
-                if (!conflicts.has(key) && !scriptDefs[key])
-                    scriptDefs[key] = o;
-            });
-        }
+        if (result.columnFlow)
+            script.publish(flow.local, conflicts);
         return ir;
     }
     var objects = units.map(analyseUnit);
@@ -1194,8 +1186,7 @@ function analyseEstate(files, opts) {
         seen.add(key);
     }
     if (conflicts.size) {
-        for (const key of Object.keys(scriptDefs))
-            delete scriptDefs[key];
+        script = new CFScript();
         objects = units.map(analyseUnit);
     }
     const ambiguous = [];
@@ -1250,7 +1241,7 @@ function unresolvedControlTargets(ast) {
     scan(ast, []);
     return out;
 }
-function analyse(sql, opts) {
+function analyse(sql, opts, unit) {
     opts = opts || {};
     sql = String(sql || '');
     var det = detectDialect(sql);
@@ -1565,7 +1556,7 @@ function analyse(sql, opts) {
     try {
         columnFlow = analyseColumnFlow(ast, {
             catalogue: opts.catalogue, dialect: dialect, sql: sql,
-            define: opts.define,
+            define: opts.define, unit,
             viewName: header.name, viewKind: header.kind,
             viewBodyTokens: (header.kind === 'VIEW') ? bodyToks : null
         });
@@ -1599,7 +1590,7 @@ function analyse(sql, opts) {
         }
         if (columnFlow.steps.length || columnFlow.edges.length)
             try {
-                columnFlowGraph = buildColumnGraph(columnFlow);
+                columnFlowGraph = buildColumnGraph(columnFlow, unit);
             }
             catch (err) {
                 /* The model itself is still valid and still exported as columnFlow;

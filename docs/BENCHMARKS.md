@@ -111,12 +111,46 @@ below exclude UI rendering, clipboard and file I/O.
 | 750 | 855.5 / 848.6 / 992.9 | 853.7 / 904 / 1100.5 | 856.9 / 842.9 / 990.9 | 8.9 / 7.7 / 18.9 |
 | 2,000 | 6249.2 / 6867.2 / 7978.4 | 6853.8 / 7023.5 / 7845.5 | 6698.4 / 6396.6 / 8137.3 | 21.7 / 20.6 / 582.1 |
 
-At 2,000 definitions the median cost after analysis was 12.1 ms for the
-model, 2.6 ms for indexing, 3.2 ms for grouping, 3.5 ms for call order,
-2.3 ms for adjacency and 3.1 ms for the first page. Large scripts still
-carry a significant pause. Profile how column definitions accumulate
-across units before adding concurrency or caching. The high export p95
-also warrants a repeat with memory tracing before attributing a cause.
+#### Phase A SQL analysis follow-up
+
+The previous analyser copied every earlier column definition and built
+all corresponding diagram nodes for every unit. The estate now keeps
+an ordered set of definitions for each analysis pass. A unit copies a
+definition on first use, so an UPDATE or conditional write stays local.
+Coverage, diagnostics and edges are computed during analysis. Reading a
+unit's complete column object list or diagram nodes expands its snapshot
+once, preserving the order and IDs used by exports.
+
+The same Node command and seed above produced the following results on
+the same machine. The baseline is the archived c97e570 run. Its runtime
+is unchanged in 935bc18, the parent of this optimization. Analysis and
+full dependency Mermaid export use cold / warm median / warm p95 in ms.
+
+| Definitions | Phase A analysis | Phase A full export | Retained MiB before → after |
+| --- | ---: | ---: | ---: |
+| 100 | 87.4 / 23.8 / 38.8 | 2.3 / 1.2 / 2.0 | 3.3 → 2.0 |
+| 750 | 247.6 / 168.2 / 201.5 | 11.6 / 9.0 / 12.6 | 102.3 → 9.3 |
+| 2,000 | 568.7 / 444.5 / 469.5 | 22.5 / 21.8 / 31.9 | 701.1 → 23.0 |
+
+Heap figures are single observations from separate Node processes with
+`--expose-gc` and a 2 GiB heap limit. They measure the change in used JS
+heap after forced collection around `analyseEstate`, with its result live
+and before opening any column diagram. At 2,000 definitions, first access
+to the final unit's complete column list and nodes took 7.4 ms versus
+0.6 ms previously. Requesting every unit's complete column model can
+still require quadratic space. The normal overview avoids that work.
+
+The 2,000-definition median fell from 6,396.6 ms to 444.5 ms. The small
+100-definition cold run was slower than the earlier 72.4 ms observation.
+These measurements cover the synthetic reader hub. Scripts with wide
+tables, many references per unit or duplicate definitions can cost more.
+
+The separate ERD benchmark repeated all three sizes in both browsers.
+At 1,000 tables, Chrome and Firefox respectively recorded p95 values of
+269 / 248 ms for overview, 36 / 78 ms for search, 172 / 233 ms for one
+hop and 42 / 106 ms for edit feedback. Firefox exceeded the 100 ms edit
+target in two warm runs. At 100 tables, one hop took 252 / 550 ms at p95
+and Chrome had four slow edits (354 ms p95). The ERD renderer was unchanged.
 
 ### Workflow checks and open questions
 
