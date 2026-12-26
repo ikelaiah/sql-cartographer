@@ -4,6 +4,16 @@ All notable SQL Cartographer release changes are recorded here. Candidate
 entries identify their publication state. Detailed verification evidence lives
 in the canonical note under `docs/releases/`.
 
+## v4.0.0 — Investigate joins and schema changes
+
+Released 26 December 2026. See [the release note](docs/releases/v4.0.0.md).
+
+- Use Join Detective to explain missing rows, repeated rows and inflated counts with synthetic examples.
+- Compare schema snapshots, review possible renames and trace changes through SQL and reports.
+- Explore large estates by group, follow dependencies and cycles, and return to the source statement.
+- Highlight SQL in both editors and match Flowchart colours to the system theme.
+- Reduce memory used by column analysis and batch ERD relationship drawing during navigation.
+
 ## v3.2.2 — Readable menus and Data Sources
 
 Released 23 December 2026. See [the release note](docs/releases/v3.2.2.md).
