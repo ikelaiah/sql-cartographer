@@ -40,6 +40,8 @@
         !get('btn-draw').closest('.top')});
     results.push({name:'settings and export menus group secondary controls',
       pass:!!get('view-settings-menu').querySelector('#opt-group')&&
+        !!get('view-settings-menu').querySelector('#opt-dir')&&
+        !!get('view-settings-menu').querySelector('#opt-detail')&&
         !!get('view-settings-menu').querySelector('#opt-fanin')&&
         !!get('export-menu').querySelector('#btn-copy')&&
         !!get('export-menu').querySelector('#btn-drawio')});
@@ -819,6 +821,34 @@
                   pass:panel.textContent.includes('hidden')&&panel.textContent.includes('No confirmed cycles')&&
                     !panel.querySelector('.estate-path article')});
                 panel.close();
+                frame.style.width='1000px';
+                const divider=get('splitter');
+                for(let i=0;i<8;i++) divider.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+                const settings=get('view-settings-menu');
+                settings.open=true;
+                const bounds=settings.querySelector('.settings-panel').getBoundingClientRect();
+                const outputPane=settings.closest('.pane').getBoundingClientRect();
+                results.push({name:'View settings stays inside a manually narrowed diagram pane',
+                  pass:bounds.width>0&&bounds.left>=outputPane.left&&bounds.right<=outputPane.right});
+                settings.open=false;
+                frame.style.width='390px';
+                editor.value='-- row\n'.repeat(500)+'SELECT 1;';
+                editor.dispatchEvent(new Event('input'));
+                const start=editor.value.indexOf('SELECT');
+                (w as any).diagnosticSelectSource(editor,get('gutter'),{start,end:start+6});
+                const scroll=editor.scrollTop;
+                const lineHeight=parseFloat(w.getComputedStyle(editor).lineHeight);
+                results.push({name:'a long script scrolls inside the stacked editor to the selected line',
+                  pass:editor.clientHeight<=440&&editor.clientHeight>=200&&scroll>0&&
+                    500*lineHeight-scroll<editor.clientHeight&&get('gutter').scrollTop===scroll});
+                get('tab-code').click();
+                get('go-diagram').click();
+                results.push({name:'Go to diagram opens the chart from Mermaid and focuses the tab',
+                  pass:d.activeElement===get('tab-chart')&&get('tab-chart').getAttribute('aria-selected')==='true'});
+                get('back-sql').click();
+                results.push({name:'Back to SQL retains the selection and source scroll position',
+                  pass:d.activeElement===editor&&editor.selectionStart===start&&editor.selectionEnd===start+6&&
+                    editor.scrollTop===scroll&&d.documentElement.scrollWidth<=w.innerWidth});
                 finish(results);
               },500);
             }

@@ -67,6 +67,7 @@
 <main class="wrap">
   <section class="pane">
     <div class="pane-head editor-head"><span class="pane-title">Schema DDL</span>
+      <button class="btn pane-jump" id="go-diagram" type="button" aria-controls="view-erd-diagram">Go to diagram</button>
       <div class="editor-actions" id="erd-editor-actions" style="margin-left:auto">
         <button class="btn" id="btn-compare" aria-haspopup="dialog">Compare schemas</button>
         <button class="btn quiet" id="btn-erd-clear">Clear</button>
@@ -79,7 +80,7 @@
     </div>
     <div class="editor">
       <div class="gutter" id="erd-gutter">1</div>
-      <textarea id="erd-sql" spellcheck="false" placeholder="Paste CREATE TABLE / ALTER TABLE DDL — T-SQL, PostgreSQL, DB2 or SQLite. Or press Load sample. Declared PRIMARY KEY, UNIQUE, and FOREIGN KEY constraints become the diagram."></textarea>
+      <textarea id="erd-sql" aria-label="Schema DDL" spellcheck="false" placeholder="Paste CREATE TABLE / ALTER TABLE DDL — T-SQL, PostgreSQL, DB2 or SQLite. Or press Load sample. Declared PRIMARY KEY, UNIQUE, and FOREIGN KEY constraints become the diagram."></textarea>
     </div>
     <div class="large-input-notice" id="erd-large-notice" role="status"
          aria-live="polite" hidden></div>
@@ -110,30 +111,12 @@
         <button class="tab" id="tab-erd-diagram" role="tab" aria-selected="true" aria-controls="view-erd-diagram">Diagram</button>
         <button class="tab" id="tab-erd-mermaid" role="tab" aria-selected="false" aria-controls="view-erd-mermaid">Mermaid ERD</button>
       </div>
+      <button class="btn pane-jump" id="back-sql" type="button" aria-controls="erd-sql">Back to SQL</button>
       <div class="command-menus">
-        <div class="diagram-find" role="search" aria-label="Find in current DDL">
-          <label class="opt">Find
-            <input type="search" id="erd-find" placeholder="table or column" spellcheck="false"
-              aria-controls="erd-find-results" aria-keyshortcuts="Enter Shift+Enter ArrowDown ArrowUp Escape"
-              aria-label="Find in current DDL" autocomplete="off">
-          </label>
-          <span id="erd-find-count" role="status" aria-live="polite"></span>
-          <div class="find-controls" hidden>
-            <button class="btn" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
-            <button class="btn" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
-            <button class="btn" type="button" hidden>Back</button>
-            <button class="btn" type="button" aria-label="Clear Find" title="Clear Find (Escape)">Clear</button>
-          </div>
-          <div class="find-panel" id="erd-find-results" hidden>
-            <strong></strong>
-            <ol aria-label="Search results"></ol>
-          </div>
-        </div>
-        <button class="btn" id="btn-estate" type="button" aria-haspopup="dialog" disabled>Estate overview</button>
-        <label class="opt"><input type="checkbox" id="erd-compact"> Compact boxes</label>
         <details class="command-menu" id="erd-layout-menu">
           <summary class="btn">Layout</summary>
           <div class="command-menu-panel export-actions" aria-label="ERD layout actions" role="group">
+            <label class="opt"><input type="checkbox" id="erd-compact"> Compact boxes</label>
             <button class="menu-action primary-action" id="btn-erd-auto-arrange">Auto arrange</button>
             <label class="opt erd-layout-direction">Direction
               <select id="erd-layout-orientation">
@@ -163,6 +146,27 @@
         <button class="btn" id="btn-erd-query" aria-pressed="false"
                 title="Pick columns on the diagram; the SQL appears in a floating window">Query builder<span class="tab-count" id="erd-query-count" hidden></span></button>
         <button class="btn" id="btn-erd-copy">Copy Mermaid</button>
+      </div>
+      <div class="opts">
+        <div class="diagram-find" role="search" aria-label="Find in current DDL">
+          <label class="opt">Find
+            <input type="search" id="erd-find" placeholder="table or column" spellcheck="false"
+              aria-controls="erd-find-results" aria-keyshortcuts="Enter Shift+Enter ArrowDown ArrowUp Escape"
+              aria-label="Find in current DDL" autocomplete="off">
+          </label>
+          <span id="erd-find-count" role="status" aria-live="polite"></span>
+          <div class="find-controls" hidden>
+            <button class="btn" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+            <button class="btn" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
+            <button class="btn" type="button" hidden>Back</button>
+            <button class="btn" type="button" aria-label="Clear Find" title="Clear Find (Escape)">Clear</button>
+          </div>
+          <div class="find-panel" id="erd-find-results" hidden>
+            <strong></strong>
+            <ol aria-label="Search results"></ol>
+          </div>
+        </div>
+        <button class="btn" id="btn-estate" type="button" aria-haspopup="dialog" disabled>Estate overview</button>
       </div>
     </div>
     <div class="view active" id="view-erd-diagram" role="tabpanel" aria-labelledby="tab-erd-diagram">
