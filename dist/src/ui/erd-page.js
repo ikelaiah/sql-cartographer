@@ -1194,6 +1194,12 @@
         sql.addEventListener('scroll', function () { if (gutter)
             gutter.scrollTop = sql.scrollTop; });
         sql.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && erdOverview.backFromSource()) {
+                event.preventDefault();
+                event.stopPropagation();
+                evidenceTrigger = null;
+                return;
+            }
             if (event.key === 'Escape' && evidenceTrigger) {
                 event.stopPropagation();
                 evidenceTrigger.focus();

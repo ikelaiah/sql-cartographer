@@ -791,6 +791,16 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .estate-controls label{display:flex;gap:6px;align-items:center}
 .estate-controls input[type=search]{font:12px var(--mono);color:var(--ink);background:var(--editor);
   border:1px solid var(--rule);padding:7px 9px;border-radius:3px;width:210px;max-width:100%}
+.estate-header>div{flex:1 1 240px}
+.estate-order-summary{padding:12px 20px;border-bottom:1px solid var(--rule)}
+.estate-order-summary strong{display:inline-block;color:var(--steel);margin-right:14px;font-size:15px}
+.estate-order-summary span{font-size:12px}
+.estate-order-summary p{margin-bottom:0}
+.estate-prerequisites{margin-top:18px}
+.estate-order .estate-details h3{font-family:var(--sans)}
+.estate-path article strong{font-family:var(--mono)}
+.estate-path article span{font-family:var(--mono)}
+.estate-path .btn{display:block}
 .estate-count{margin-left:auto;color:var(--ink-dim);font-size:12px}
 .estate-columns{display:grid;grid-template-columns:1fr 1fr 1.4fr;min-height:0}
 .estate-columns section{min-width:0;padding:16px;overflow:auto;height:min(46vh,460px)}

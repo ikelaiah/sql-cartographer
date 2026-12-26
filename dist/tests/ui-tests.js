@@ -765,8 +765,36 @@
                             get('sql').value = 'SELECT 1'.padEnd(100000, ' ');
                             get('sql').dispatchEvent(new Event('input'));
                             setTimeout(() => {
+                                var _a;
                                 results.push({ name: 'an edit cancels an outstanding neighbourhood render',
                                     pass: !d.querySelector('#stage svg') && d.querySelector('.neighbourhood').hidden });
+                                get('sql').value = 'CREATE PROC dbo.Zed AS EXEC dbo.Alpha;\nGO\nCREATE PROC dbo.Alpha AS EXEC dbo.Zed;';
+                                get('sql').dispatchEvent(new Event('input'));
+                                get('btn-draw').click();
+                                get('btn-estate').click();
+                                get('estate-cycles').click();
+                                const panel = get('estate-dialog');
+                                const steps = panel.querySelectorAll('.estate-path article');
+                                results.push({ name: 'mutual calls form one closed path across SQL units',
+                                    pass: steps.length === 2 && steps[0].textContent.includes('dbo.Alpha') && panel.textContent.includes('1 cycle group') });
+                                const proof = (_a = steps[0]) === null || _a === void 0 ? void 0 : _a.querySelector('button');
+                                proof === null || proof === void 0 ? void 0 : proof.click();
+                                const editor = get('sql');
+                                results.push({ name: 'a witness opens the calling unit with the correct local span',
+                                    pass: !panel.open && editor.value.includes('PROC dbo.Alpha') &&
+                                        editor.value.slice(editor.selectionStart, editor.selectionEnd).includes('EXEC dbo.Zed') });
+                                editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
+                                results.push({ name: 'return from call evidence restores the exact path button',
+                                    pass: panel.open && d.activeElement === proof });
+                                panel.close();
+                                get('f-c').checked = false;
+                                get('f-c').dispatchEvent(new Event('change'));
+                                get('btn-estate').click();
+                                get('estate-cycles').click();
+                                results.push({ name: 'filtered calls are excluded from the explicitly scoped order',
+                                    pass: panel.textContent.includes('hidden') && panel.textContent.includes('No confirmed cycles') &&
+                                        !panel.querySelector('.estate-path article') });
+                                panel.close();
                                 finish(results);
                             }, 500);
                         }

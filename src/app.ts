@@ -52,6 +52,10 @@
     drawGutter(); updateLargeInputNotice(); schedule(true);
   });
   sql.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&flowOverview.backFromSource()){
+      e.preventDefault();
+      return;
+    }
     if(e.key==='Escape'&&beforeFind){
       e.preventDefault();
       flowFind.back();
@@ -331,7 +335,7 @@
     select: FlowDiagramSourceAction;
   }
 
-  function objectSource(object: ObjectIR): OwnedSource {
+  function objectSource(object: ObjectIR,keepFocus=false): OwnedSource {
     return {length:object.source.length,select:function(span){
       var current=activeObject();
       if(!estate||estate.objects.indexOf(object)<0||
@@ -341,7 +345,7 @@
       }
       if(span.start<0||span.end>object.source.length||span.start>=span.end) return;
       activeObjectId=object.id;
-      if(sql.value!==object.source) loadObjectSource(object,!!beforeFind);
+      if(sql.value!==object.source) loadObjectSource(object,keepFocus||!!beforeFind);
       else $('object-select').value=object.id;
       diagnosticSelectSource(sql,gutter,span);
     }};
@@ -370,7 +374,7 @@
     return owner?objectSource(owner):null;
   }
 
-  function nodeSource(node: GraphNode): OwnedSource | null {
+  function nodeSource(node: GraphNode,keepFocus=false): OwnedSource | null {
     if($('opt-scope').value==='report'){
       /* Report/dataset spans belong to XML. Column spans are dataset-local;
          the report graph does not retain their dataset owner. */
@@ -380,7 +384,7 @@
     if($('opt-scope').value==='dependencies'&&node.provenance!=='source') return null;
     const owner=$('opt-scope').value==='dependencies'
       ?estate?.objects.find(object=>object.id===node.objectId):activeObject();
-    return owner?objectSource(owner):null;
+    return owner?objectSource(owner,keepFocus):null;
   }
 
   function showDiagnostics(list: Diagnostic[], extra?: string): void {
@@ -753,10 +757,11 @@
     const description=graphScopeDescription();
     flowOverview.enable(()=>({
       model:dependencyEstate(graph,estate.objects),scope:description,selectedId:selectedFlowNodeId,
+      callsHidden:!currentFilter().calls,
       statement(actor,span){
         if(graph!==lastGraph) return;
         const node=graph.nodes.find(item=>item.id===actor);
-        if(node) nodeSource(node)?.select(span);
+        if(node) nodeSource(node,true)?.select(span);
       },
       reveal(id){
         if(graph!==lastGraph) return;

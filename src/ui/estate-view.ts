@@ -2,6 +2,7 @@ interface EstateViewInput {
   model:EstateModel;
   scope:string;
   selectedId?:string;
+  callsHidden?:boolean;
   reveal:(id:string)=>void;
   declaration?:(span:SourceSpan)=>void;
   statement?:(actor:string,span:SourceSpan)=>void;
@@ -27,10 +28,38 @@ function createEstateView(){
   dialog.id='estate-dialog';
   dialog.setAttribute('aria-labelledby','estate-title');
   document.body.append(dialog);
-  dialog.onclose=()=>{if(!dialog.open) dialog.replaceChildren();};
+  // A source jump temporarily closes the modal. Keep the exact group,
+  // witness page and trigger until Back, a fresh overview, or invalidation.
+  let resume:(()=>void)|null=null;
+  const back=button('Back to path',backFromSource);
+  back.hidden=true;
+  launch.after(back);
+  function forgetSource(){
+    resume=null;
+    back.hidden=true;
+    if(!dialog.open) dialog.replaceChildren();
+  }
+  function backFromSource(){
+    if(!resume) return false;
+    const restore=resume;
+    resume=null;
+    back.hidden=true;
+    restore();
+    return true;
+  }
+  function suspend(trigger:HTMLButtonElement,inline:boolean){
+    back.hidden=false;
+    resume=()=>{
+      if(!inline) dialog.showModal();
+      trigger.focus();
+    };
+    if(!inline) dialog.close();
+  }
+  dialog.onclose=()=>{if(!dialog.open&&!resume) dialog.replaceChildren();};
   let source:(()=>EstateViewInput)|null=null;
   function invalidate(){
     source=null;
+    forgetSource();
     launch.disabled=true;
     launch.onclick=null;
     if(dialog.open) dialog.close();
@@ -42,6 +71,7 @@ function createEstateView(){
     launch.onclick=()=>{
       const input=load();
       if(!input) return;
+      forgetSource();
       render(input);
       dialog.showModal();
     };
@@ -57,8 +87,26 @@ function createEstateView(){
     const header=element('header','estate-header');
     const caption=element('div');
     caption.append(title,element('p','',input.scope));
-    header.append(caption);
-    if(inline) caption.append(element('p','','Choose an object and select Show in diagram to explore its neighbours.'));
+    const hint=element('p','','Choose an object and select Show in diagram to explore its neighbours.');
+    const orderTitle=ddl?'Foreign key cycles & order':'Call cycles & order';
+    const toggle=button('Cycles & order',()=>{
+      if(!host.contains(toggle)) return;
+      forgetSource();
+      hint.hidden=host.contains(totals);
+      if(host.contains(totals)){
+        title.textContent=orderTitle;
+        toggle.textContent='Back to overview';
+        showOrder();
+      }else{
+        title.textContent='Estate overview';
+        toggle.textContent='Cycles & order';
+        host.replaceChildren(header,totals,controls,columns,note);
+      }
+      toggle.focus();
+    });
+    toggle.id=prefix+'cycles';
+    header.append(caption,toggle);
+    if(inline) caption.append(hint);
     else header.append(button('Close',()=>dialog.close()));
     const totals=element('div','estate-totals');
     function metric(label:string,value:number){
@@ -126,9 +174,139 @@ function createEstateView(){
           nav.append(previous,element('span','',offset+1+'–'+Math.min(offset+pageSize,items.length)+' of '+items.length),next);
           list.append(nav);
         }
-        if(focus) list.querySelector('button')?.focus();
+        if(focus){
+          const first=list.querySelector('button:not(:disabled)');
+          if(first instanceof HTMLElement) first.focus();
+        }
       }
       draw(Math.floor(start/pageSize)*pageSize,false);
+    }
+
+    function showOrder(){
+      const analysis=estateOrder(input.model,ddl?'references':'calls');
+      const {groups:ordered,cycles,confirmed,unverified,missingSource}=analysis;
+      const linkType=ddl?'confirmed FK link':'confirmed call';
+      const direction=ddl?'Child → parent':'Caller → callee';
+      const scope=element('div','estate-order-summary');
+      const statement=cycles?quantity(cycles,'cycle group'):'No confirmed cycles in this scope';
+      scope.append(element('strong','',statement),element('span','',
+        quantity(ordered.length,'group')+' · '+quantity(confirmed,linkType)+' · '+
+        quantity(unverified,'unverified link')+' excluded'));
+      if(input.callsHidden) scope.append(element('p','estate-warning',
+        'Calls are hidden. Enable Calls in Filter dependencies to check for recursion.'));
+      const limits=ddl?'Only complete, exact foreign keys count.':
+        'Only local calls in the active dependency filters count. Reads and writes are excluded.';
+      scope.append(element('p','',direction+' · '+limits+' Missing definitions or unparsed SQL can hide cycles.'));
+      if(missingSource) scope.append(element('p','estate-warning',missingSource+' links lack a source location.'));
+      const filters=element('div','estate-controls');
+      const query=element('input');
+      query.type='search';
+      query.placeholder='Find a member';
+      query.setAttribute('aria-label','Find a member across dependency groups');
+      const only=element('input');
+      only.type='checkbox';
+      only.checked=cycles>0;
+      const onlyLabel=element('label','','Cycles only');
+      onlyLabel.prepend(only);
+      const total=element('span','estate-count');
+      total.setAttribute('role','status');
+      filters.append(onlyLabel,query,total);
+      const panes=element('div','estate-columns estate-order');
+      const list=element('section','estate-order-list');
+      const members=element('section','estate-order-members');
+      const path=element('section','estate-details estate-path');
+      panes.append(list,members,path);
+      const explanation=element('p','estate-note',
+        'Prerequisites appear first. Members of a cycle share one position. This order describes dependencies only and cannot establish a safe migration or deployment sequence.');
+      host.replaceChildren(header,scope,filters,panes,explanation);
+      let selected=ordered.findIndex(g=>g.members.some(m=>m.id===active?.id));
+      const order=ordered.map((_,i)=>i);
+      const role=ddl?'references':'calls';
+
+      function step(link:EstateLink){
+        const line=element('article');
+        const from=index.byId.get(link.from),to=index.byId.get(link.to);
+        line.append(element('strong','',from.name),element('span','',' '+role+' '+to.name));
+        if(link.pairs) line.append(element('p','estate-pairs',link.pairs.join(', ')));
+        if(from.origin) line.append(element('p','',from.origin));
+        const key=link.declarations[0];
+        const span=ddl?key?.span:link.uses?.[0];
+        if(!span){
+          line.append(element('p','estate-warning','Source location unavailable'));
+          return line;
+        }
+        const proof=button('View SQL'+(key?.name?' · '+key.name:''),()=>{
+          if(!host.contains(proof)) return;
+          suspend(proof,inline);
+          if(ddl) input.declaration(span);
+          else input.statement(from.id,span);
+        });
+        proof.setAttribute('aria-label','View SQL · '+from.name+' '+role+' '+to.name);
+        line.append(proof);
+        const n=ddl?link.declarations.length:link.uses.length;
+        if(n>1) line.append(element('p','','First of '+n+' occurrences · see overview for all.'));
+        return line;
+      }
+
+      function inspect(){
+        const group=ordered[selected];
+        members.replaceChildren();
+        path.replaceChildren();
+        members.scrollTop=path.scrollTop=0;
+        if(!group) return;
+        const heading=element('h3','','Group '+(selected+1)+' · '+quantity(group.members.length,'member'));
+        members.append(heading);
+        page(members,group.members,0,member=>{
+          const row=button(member.name,()=>{
+            if(!host.contains(row)) return;
+            forgetSource();
+            if(!inline) dialog.close();
+            input.reveal(member.id);
+          },'estate-row');
+          row.append(element('small','',[member.kind,member.origin,'Show in diagram'].filter(Boolean).join(' · ')));
+          return row;
+        });
+        const needs=group.prerequisites;
+        if(needs.length){
+          const prerequisites=element('div','estate-prerequisites');
+          prerequisites.append(element('h3','','Direct prerequisites'));
+          page(prerequisites,needs,0,i=>element('p','','Group '+(i+1)+' · '+ordered[i].members[0].name));
+          members.append(prerequisites);
+        }else members.append(element('p','','No other confirmed prerequisites in scope.'));
+        if(!group.witness.length){
+          path.append(element('h3','','No closed path'),element('p','','This member has no confirmed return path in scope.'));
+          return;
+        }
+        path.append(element('h3','','Closed path · '+quantity(group.witness.length,'step')),
+          element('p','','One example through this group. View SQL opens the source. Press Esc to return.'));
+        page(path,group.witness,0,step);
+      }
+      function refresh(){
+        const term=query.value.trim().toUpperCase();
+        const matches=order.filter(i=>(!only.checked||ordered[i].witness.length)&&
+          (!term||ordered[i].members.some(member=>member.name.toUpperCase().includes(term))));
+        if(!matches.includes(selected)) selected=matches[0];
+        total.textContent=matches.length+' of '+quantity(ordered.length,'group');
+        list.replaceChildren(element('h3','','Prerequisites first'));
+        if(!matches.length) list.append(element('p','',ordered.length?'No matching groups':'No supplied definitions in scope'));
+        else page(list,matches,matches.indexOf(selected),i=>{
+          const g=ordered[i];
+          const row=button((i+1)+'. '+g.members[0].name,()=>{
+            selected=i;
+            list.querySelector('[aria-current]')?.removeAttribute('aria-current');
+            row.setAttribute('aria-current','true');
+            inspect();
+          },'estate-row');
+          row.append(element('small','',g.witness.length?
+            (g.members.length===1?'Self-loop':'Cycle · '+quantity(g.members.length,'member')):'Single member'));
+          if(i===selected) row.setAttribute('aria-current','true');
+          return row;
+        });
+        inspect();
+      }
+      query.oninput=refresh;
+      only.onchange=refresh;
+      refresh();
     }
 
     function showMember(member:EstateMember){
@@ -249,5 +427,5 @@ function createEstateView(){
     filter();
   }
   invalidate();
-  return {enable,invalidate,inline(host:HTMLElement){if(source) render(source(),host);}};
+  return {enable,invalidate,backFromSource,inline(host:HTMLElement){if(source) render(source(),host);}};
 }

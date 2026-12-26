@@ -1860,6 +1860,39 @@
       editor.value='CREATE TABLE NewInput (Id INT);'.padEnd(100000,' ');
       editor.dispatchEvent(new Event('input'));
       record('paused edits invalidate the neighbourhood',browserBar.hidden&&!d.querySelector('.erd-card')&&!paths());
+      const ringName=(i:number)=>(i%2?'east':'west')+'.T'+String(i).padStart(2,'0');
+      editor.value=Array.from({length:65},(_,i)=>'CREATE TABLE '+ringName(i)+
+        '(Id INT PRIMARY KEY, Peer INT REFERENCES '+ringName((i+1)%65)+'(Id));').join('\n');
+      get('btn-erd-draw').click();
+      get('estate-start-cycles').click();
+      const inline=d.querySelector<HTMLElement>('.estate-start');
+      const cycleSteps=inline.querySelector<HTMLElement>('.estate-path');
+      record('a cross-schema cycle covers the full estate with a bounded evidence page',
+        inline.querySelector('.estate-order-summary').textContent.includes('1 cycle group')&&
+        cycleSteps.textContent.includes('65 steps')&&cycleSteps.querySelectorAll('article').length===20&&
+        !d.querySelector('.erd-card')&&!paths());
+      cycleSteps.querySelector<HTMLButtonElement>('.estate-pager button:last-child').click();
+      const cycleSource=cycleSteps.querySelector<HTMLButtonElement>('article button');
+      cycleSource.click();
+      record('the second path page links to the exact FK',cycleSteps.textContent.includes('21–40')&&
+        editor.value.slice(editor.selectionStart,editor.selectionEnd).includes('REFERENCES west.T22'));
+      editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+      record('Escape returns focus to the same evidence page',d.activeElement===cycleSource);
+      inline.querySelector<HTMLButtonElement>('.estate-order-members button').click();
+      record('opening a cycle member keeps a bounded one-hop drawing',paths()===2&&d.querySelectorAll('.erd-card').length===3);
+      get('erd-z-fit').click();
+      nav('Back').click();
+      record('Back restores the same cycle evidence without redrawing the full ring',
+        cycleSteps.textContent.includes('21–40')&&!paths()&&inline.contains(cycleSource));
+      editor.value='CREATE TABLE dbo.A(Id INT PRIMARY KEY,B INT REFERENCES dbo.B(Id));'+
+        'CREATE TABLE dbo.B(Id INT PRIMARY KEY,A INT REFERENCES other.A(Id));';
+      get('btn-erd-draw').click();
+      estateButton.click();
+      get('estate-cycles').click();
+      record('a name-only return edge cannot close a confirmed cycle',
+        get('estate-dialog').textContent.includes('No confirmed cycles')&&
+        get('estate-dialog').textContent.includes('1 unverified link excluded')&&!d.querySelector('.estate-path article'));
+      get('estate-dialog').close();
       finish();
     })().catch(function(err){
       record('suite completed without exceptions',false,String(err&&err.stack||err));

@@ -709,6 +709,96 @@
     finalSegment.peers.length===0&&firstSegment.start===0&&
     firstSegment.edges.length===29&&firstSegment.ids[0]==='0'&&trail.length===100);
 
+  function fkOrder(text:string){return estateOrder(schemaEstate(parseSchema(text)),'references');}
+  const selfFK=fkOrder('CREATE TABLE H(Id INT PRIMARY KEY,ParentId INT REFERENCES H(Id));');
+  record('a self-FK closes a one-step path',selfFK.cycles===1&&selfFK.groups[0].witness.length===1);
+  const pairDDL=['CREATE TABLE x.A(Id INT PRIMARY KEY, B INT REFERENCES y.B(Id));',
+    'CREATE TABLE y.B(Id INT PRIMARY KEY, A INT REFERENCES x.A(Id));'];
+  const mutual=fkOrder(pairDDL.join(''));
+  const closed=(g:EstateOrderGroup)=>g.witness.every((e,i,edges)=>e.to===edges[(i+1)%edges.length].from);
+  record('confirmed FKs cross schemas and preserve ordered declarations under reversal',
+    mutual.cycles===1&&closed(mutual.groups[0])&&mutual.groups[0].witness.length===2&&
+    mutual.groups[0].witness.every((edge,i)=>edge.declarations.length===1&&edge.from===
+      fkOrder(pairDDL.slice().reverse().join('')).groups[0].witness[i].from));
+  for(const closing of ['other.A(Id)','x.A(Missing)','absent.X(Id)']){
+    const incomplete=fkOrder(pairDDL[0]+pairDDL[1].replace('x.A(Id)',closing));
+    record('unverified FK cannot close a cycle '+closing,
+      incomplete.confirmed===1&&incomplete.unverified===1&&!incomplete.cycles);
+  }
+
+  const procPair=['CREATE PROC dbo.FirstProc AS EXEC dbo.SecondProc;',
+    'CREATE PROC dbo.SecondProc AS EXEC dbo.FirstProc;'];
+  function callModel(units:string[]){
+    const estate=analyseEstate(units.map(text=>({name:'same.sql',text})),{dialect:'tsql'});
+    return dependencyEstate(estate.graph,estate.objects);
+  }
+  for(const units of [procPair,procPair.slice().reverse()]){
+    const recursion=estateOrder(callModel(units),'calls');
+    const group=recursion.groups[0];
+    record('mutual calls have a stable closed path and actor-owned evidence',
+      recursion.cycles===1&&group.members[0].name==='dbo.FirstProc'&&closed(group)&&
+      group.witness[0].from===group.members[0].id&&group.witness.length===2&&group.witness.every(edge=>{
+        const span=edge.uses?.[0];
+        return !!span&&units[Number(edge.from.slice(1))-1].slice(span.start,span.end).includes('EXEC '+edge.target);
+      }),recursion);
+  }
+  for(const units of [['EXEC Script;'],['CREATE TRIGGER dbo.T ON dbo.A AFTER INSERT AS EXEC dbo.T;'],
+    ['CREATE VIEW dbo.V AS SELECT 1;','CREATE PROC dbo.P AS EXEC dbo.V;']]){
+    const targets=callModel(units);
+    const order=estateOrder(targets,'calls');
+    record('a non-routine name cannot satisfy a call '+units[0],
+      order.unverified===1&&!order.confirmed&&!order.cycles&&
+      targets.links.some(link=>link.role==='calls'&&!link.to&&link.uses.length===1));
+  }
+  const localFunction=callModel(['CREATE FUNCTION dbo.fn() RETURNS INT AS BEGIN RETURN 1; END;',
+    'CREATE PROC dbo.Run AS EXEC dbo.fn;']);
+  record('a local function remains a call prerequisite',
+    estateOrder(localFunction,'calls').confirmed===1&&estateOrder(localFunction,'calls').groups[0].members[0].name==='dbo.fn');
+  const ambiguousCalls=estateOrder(callModel([...procPair,procPair[1]]),'calls');
+  const mixed=callModel([procPair[0],'CREATE PROC dbo.SecondProc AS SELECT Id FROM dbo.FirstProc;']);
+  record('ambiguous targets, reads and writes do not prove recursion',
+    ambiguousCalls.unverified===1&&!ambiguousCalls.cycles&&!estateOrder(mixed,'calls').cycles&&
+    estateOrder(dependencyEstate(calls.graph,calls.objects),'calls').cycles===1);
+  const diamond=fkOrder('CREATE TABLE D(Id INT PRIMARY KEY,A INT REFERENCES B(Id),C INT REFERENCES C(Id));'+
+    'CREATE TABLE B(Id INT PRIMARY KEY,A INT REFERENCES A(Id));'+
+    'CREATE TABLE C(Id INT PRIMARY KEY,A INT REFERENCES A(Id));CREATE TABLE A(Id INT PRIMARY KEY);');
+  record('a diamond has no directed cycle and prerequisites precede dependants',
+    !diamond.cycles&&diamond.groups[0].members[0].name==='A'&&diamond.groups[3].members[0].name==='D'&&
+    diamond.groups.map(g=>g.prerequisites.join()).join('|')==='|0|0|1,2');
+
+  const makeMember=(id:number):EstateMember=>({id:String(id),name:'M'+id,kind:'PROCEDURE',parts:['M'+id]});
+  const makeCall=(from:number,to:number):EstateLink=>({from:String(from),to:String(to),target:'M'+to,
+    role:'calls',declarations:[]});
+  // Compare every three-vertex directed graph against transitive closure,
+  // including isolated members, self-loops and overlapping cycles.
+  function verifyOrder(mask:number){
+    const members=[0,1,2].map(makeMember),links:EstateLink[]=[];
+    const reach=members.map((_,i)=>members.map((__,j)=>{
+      if(mask&(1<<(3*i+j))){links.push(makeCall(i,j));return true;}
+      return false;
+    }));
+    for(let k=0;k<3;k++) for(let i=0;i<3;i++) for(let j=0;j<3;j++){
+      reach[i][j]=reach[i][j]||(reach[i][k]&&reach[k][j]);
+    }
+    const {groups}=estateOrder({members,links},'calls');
+    const position=members.map(member=>groups.findIndex(group=>group.members.includes(member)));
+    return groups.reduce((n,g)=>n+g.members.length,0)===3&&position.every((p,i)=>p>=0&&
+      !!groups[p].witness.length===reach[i][i]&&position.every((q,j)=>
+        (p===q)===(i===j||reach[i][j]&&reach[j][i])&&(!reach[i][j]||p>=q)))&&
+      groups.every((g,i)=>closed(g)&&g.witness.every(e=>links.includes(e)&&position[Number(e.from)]===i)&&
+        g.prerequisites.every(p=>p<i));
+  }
+  const mismatch=Array.from({length:512},(_,mask)=>mask).find(mask=>!verifyOrder(mask));
+  record('all 512 small directed graphs agree with independent reachability',mismatch===undefined,mismatch);
+  const longNodes=Array.from({length:15000},(_,i)=>makeMember(i));
+  const longEdges=longNodes.slice(1).map((_,i)=>makeCall(i,i+1));
+  const linear=estateOrder({members:longNodes,links:longEdges},'calls');
+  record('a deep chain remains iterative and ordered',!linear.cycles&&linear.groups.length===15000&&
+    linear.groups.every((g,i)=>g.members[0].id===String(14999-i)));
+  const ring=estateOrder({members:longNodes,links:[...longEdges,makeCall(14999,0)]},'calls');
+  record('a cycle beyond the diagram budget retains every witness step',
+    ring.cycles===1&&ring.groups[0].witness.length===15000&&closed(ring.groups[0])&&ring.missingSource===15000);
+
   var passed=results.filter(function(r){ return r.pass; }).length;
   window.SQL_CARTOGRAPHER_SCHEMA_DETAIL=results;
   window.SQL_CARTOGRAPHER_SCHEMA_RESULT={passed:passed,total:results.length,

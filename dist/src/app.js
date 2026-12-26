@@ -46,6 +46,10 @@
         schedule(true);
     });
     sql.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && flowOverview.backFromSource()) {
+            e.preventDefault();
+            return;
+        }
         if (e.key === 'Escape' && beforeFind) {
             e.preventDefault();
             flowFind.back();
@@ -329,7 +333,7 @@
             el.classList.remove('has');
         }
     }
-    function objectSource(object) {
+    function objectSource(object, keepFocus = false) {
         return { length: object.source.length, select: function (span) {
                 var current = activeObject();
                 if (!estate || estate.objects.indexOf(object) < 0 ||
@@ -341,7 +345,7 @@
                     return;
                 activeObjectId = object.id;
                 if (sql.value !== object.source)
-                    loadObjectSource(object, !!beforeFind);
+                    loadObjectSource(object, keepFocus || !!beforeFind);
                 else
                     $('object-select').value = object.id;
                 diagnosticSelectSource(sql, gutter, span);
@@ -368,7 +372,7 @@
         })[0];
         return owner ? objectSource(owner) : null;
     }
-    function nodeSource(node) {
+    function nodeSource(node, keepFocus = false) {
         if ($('opt-scope').value === 'report') {
             /* Report/dataset spans belong to XML. Column spans are dataset-local;
                the report graph does not retain their dataset owner. */
@@ -379,7 +383,7 @@
             return null;
         const owner = $('opt-scope').value === 'dependencies'
             ? estate === null || estate === void 0 ? void 0 : estate.objects.find(object => object.id === node.objectId) : activeObject();
-        return owner ? objectSource(owner) : null;
+        return owner ? objectSource(owner, keepFocus) : null;
     }
     function showDiagnostics(list, extra) {
         renderDiagnosticPanel($('analysis-diagnostic-summary'), $('analysis-diagnostics'), $('analysis-diagnostic-list'), list || [], function (span, diagnostic) {
@@ -769,13 +773,14 @@
         const description = graphScopeDescription();
         flowOverview.enable(() => ({
             model: dependencyEstate(graph, estate.objects), scope: description, selectedId: selectedFlowNodeId,
+            callsHidden: !currentFilter().calls,
             statement(actor, span) {
                 var _a;
                 if (graph !== lastGraph)
                     return;
                 const node = graph.nodes.find(item => item.id === actor);
                 if (node)
-                    (_a = nodeSource(node)) === null || _a === void 0 ? void 0 : _a.select(span);
+                    (_a = nodeSource(node, true)) === null || _a === void 0 ? void 0 : _a.select(span);
             },
             reveal(id) {
                 if (graph !== lastGraph)
