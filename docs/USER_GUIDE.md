@@ -786,9 +786,13 @@ view. Drag a table card to move that table within the layout. **Fit** recentres
 the whole schema, or the selected table and its declared neighbours.
 
 On `erd.html`, choose **Query builder** to pick columns directly on the table
-cards. Every card shows a checkbox per column, and a floating window (drag its
-header to move it, drag the corner grip to resize it, arrow keys work on the
-grip) shows the generated SQL. The window controls:
+cards. Use Tab to reach a checkbox and Space to change its selection.
+The builder opens beside the diagram when there is room and below it
+otherwise. Collapse it to give the diagram more space without losing picks.
+
+On wide screens, choose **Float** to move the builder by its header or
+resize it with the corner grip. Arrow keys also work on the grip. Choose
+**Dock** to return to the shared layout. The builder includes these controls.
 
 - **Dialect**, **Distinct**, a row cap, and **Comments** for the provenance
   header. The SQL is marked up with syntax colours and **Copy SQL** copies the

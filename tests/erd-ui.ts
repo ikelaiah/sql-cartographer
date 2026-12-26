@@ -88,6 +88,7 @@
 
       record('ERD highlights sample DDL in an inert mirror',!!d.querySelector('.sql-highlight[aria-hidden=true] .sql-keyword')&&
         !!d.querySelector('.sql-highlight .sql-type')&&get('erd-sql').classList.contains('sql-colored'));
+      record('sample opens at the first line',get('erd-sql').selectionStart===0&&get('erd-sql').scrollTop===0);
 
       /* ---- query mode ---- */
       record('query button exists and starts unpressed',
@@ -120,6 +121,29 @@
       await wait(150);
 
       /* ---- picking ---- */
+      const builder=get('qb-float'), diagramCanvas=get('erd-canvas');
+      const positions=()=>Array.from(d.querySelectorAll<HTMLElement>('.erd-card'),card=>
+        [card.style.left,card.style.top].join(',')).join('|');
+      const originalPositions=positions();
+      frame.style.width='1920px';
+      record('wide builder sits beside the diagram',builder.offsetWidth>0&&
+        builder.getBoundingClientRect().left>=diagramCanvas.getBoundingClientRect().right);
+      frame.style.width='1366px';
+      record('lower builder leaves both canvas and zoom controls clear',
+        builder.getBoundingClientRect().top>=get('erd-z-fit').getBoundingClientRect().bottom&&
+        diagramCanvas.clientHeight>0);
+      const productPrice=d.querySelector<HTMLInputElement>('.qb-pick[data-entity-id="DBO.PRODUCT"][data-column="UnitPrice"]');
+      if(productPrice) productPrice.click();
+      const priceSQL=sql();
+      const collapse=get('btn-qb-collapse');
+      collapse.click();
+      record('collapse frees space while retaining the Product pick',collapse.getAttribute('aria-expanded')==='false'&&
+        !get('qb-float-body').offsetHeight&&priceSQL.includes('UnitPrice')&&productPrice?.checked===true);
+      collapse.click();
+      record('expanding preserves the query and layout',collapse.getAttribute('aria-expanded')==='true'&&
+        sql()===priceSQL&&positions()===originalPositions);
+      get('btn-qb-clear').click();
+      frame.style.width='1280px';
       record('picking via checkbox works',pick('DBO.CUSTOMER','Email'));
       await wait(150);
       record('single-table SQL is generated',
@@ -249,6 +273,9 @@
 
       /* ---- resize ---- */
       var queryWindow=get('qb-float') as HTMLElement;
+      get('btn-qb-float').click();
+      record('floating is optional and keeps the current query',body.getComputedStyle(queryWindow).position==='absolute'&&
+        sql().includes('Email')&&sql().includes('PlacedAt'));
       /* Give the gesture room to grow at different browser/font metrics. */
       queryWindow.style.maxHeight='none';
       queryWindow.style.width='400px';
@@ -270,6 +297,7 @@
       grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
       record('keyboard resize shrinks the window',
         get('qb-float').getBoundingClientRect().width<grownRect.width);
+      get('btn-qb-float').click();
 
       /* ---- disconnected problem and resolutions ---- */
       record('picking an unjoinable table works',pick('DBO.VORDERVALUE','OrderId'));

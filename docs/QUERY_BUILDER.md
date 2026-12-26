@@ -1,7 +1,7 @@
 # ERD query builder
 
 The query builder lives on `erd.html`. Toggle **Query builder**, tick columns
-on the table cards, and a floating window shows the SQL, the join plan, and
+on the table cards, and a panel beside or below the diagram shows the SQL, the join plan, and
 anything the declared DDL cannot connect. This document explains how the plan
 is chosen, what is guaranteed, and what is deliberately out of scope. The
 decision records are

@@ -1,6 +1,6 @@
 /* sql-cartographer v2.6.0 — ERD query-builder panel.
    Query mode turns column rows on the diagram cards into checkboxes and shows
-   a floating window with the SQL, the join plan, and any unjoinable picks.
+   a panel with the SQL, the join plan, and any unjoinable picks.
    Join problems are never resolved silently: each one offers teach-the-join,
    an explicit CROSS JOIN, or leaving the table out. */
 (function(){
@@ -723,17 +723,33 @@
   }
 
   /* ===== mode ===== */
+  const floatBtn=$('btn-qb-float');
+  function setFloating(floating:boolean):void {
+    if(!floating&&floatEl.classList.contains('floating')){
+      endDrag();
+      endResize();
+      for(const property of ['left','right','top','width','height','max-height']){
+        floatEl.style.removeProperty(property);
+      }
+    }
+    floatEl.classList.toggle('floating',floating);
+    floatBtn.textContent=floating?'Dock':'Float';
+    floatBtn.setAttribute('aria-label',floatBtn.textContent+' query builder');
+  }
+
   function setActive(on: boolean): void {
     active=on;
     toggleBtn.setAttribute('aria-pressed',String(on));
     floatEl.hidden=!on;
     document.body.classList.toggle('qb-active',on);
     if(!on){
+      setFloating(false);
       floatEl.classList.remove('collapsed');
       teaching=false;
       teachFirst=null;
       if(teachBtn) teachBtn.setAttribute('aria-pressed','false');
       if(collapseBtn){
+        collapseBtn.setAttribute('aria-expanded','true');
         collapseBtn.textContent='−';
         collapseBtn.setAttribute('aria-label','Collapse query builder');
         collapseBtn.title='Collapse';
@@ -951,9 +967,17 @@
     });
     focusEntity=options.focusEntity||null;
     toggleBtn.addEventListener('click',function(){ setActive(!active); });
-    if(closeBtn) closeBtn.addEventListener('click',function(){ setActive(false); });
+    floatBtn.addEventListener('click',function(){setFloating(!floatEl.classList.contains('floating'));});
+    // The divider can narrow the pane without a window resize.
+    if(typeof ResizeObserver!=='undefined'){
+      new ResizeObserver(function(){
+        if(floatEl.classList.contains('floating')&&floatEl.offsetWidth&&!floatBtn.offsetWidth) setFloating(false);
+      }).observe(floatEl.parentElement);
+    }
+    if(closeBtn) closeBtn.addEventListener('click',function(){ setActive(false); toggleBtn.focus(); });
     if(collapseBtn) collapseBtn.addEventListener('click',function(){
       var collapsed=floatEl.classList.toggle('collapsed');
+      collapseBtn.setAttribute('aria-expanded',String(!collapsed));
       collapseBtn.textContent=collapsed?'+':'−';
       collapseBtn.setAttribute('aria-label',collapsed?'Expand query builder':'Collapse query builder');
       collapseBtn.title=collapsed?'Expand':'Collapse';

@@ -610,7 +610,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .erd-col-type{color:var(--ink-faint);font-size:10px;white-space:nowrap;max-width:120px;
   overflow:hidden;text-overflow:ellipsis}
 .erd-badges{display:flex;gap:3px}
-.erd-badge{font-size:8.5px;letter-spacing:.04em;padding:0 3px;border-radius:2px;
+.erd-badge{font-size:10px;letter-spacing:.02em;padding:0 3px;border-radius:2px;
   border:1px solid var(--rule);color:var(--ink-dim);font-weight:600}
 .erd-badge-pk{color:var(--marigold);border-color:#6d5324}
 .erd-badge-fk{color:var(--steel);border-color:#33506f}
@@ -712,7 +712,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 }
 .qb-active .erd-inspector{display:none!important}
 
-/* floating window over the diagram */
+/* Query builder shares the diagram pane unless explicitly floated. */
 .qb-float{
   position:absolute;right:14px;top:56px;z-index:6;display:flex;flex-direction:column;
   width:min(540px,calc(100% - 28px));max-height:min(74vh,760px);
@@ -1234,17 +1234,30 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .qb-learn summary:focus-visible{outline:2px solid var(--marigold);outline-offset:1px}
 .qb-learn ul{margin:7px 0 0;padding-left:18px;color:var(--ink-dim);font-size:11.5px}
 .qb-learn li{margin:3px 0}
-/* Dock the builder when a floating window would cover the pick targets. */
+@media (min-width:901px){
+  .qb-active #view-erd-diagram.active{display:grid;grid-template-columns:minmax(0,1fr) auto;
+    grid-template-rows:minmax(0,1fr) auto fit-content(38%)}
+  .qb-active .erd-zoom{grid-column:1;grid-row:2}
+}
+.qb-float:not(.floating){position:static;grid-column:1;grid-row:3;min-width:0;min-height:0;
+  width:auto!important;height:auto!important;max-height:none!important;border-radius:0;box-shadow:none}
+.qb-float:not(.floating) .qb-float-head{cursor:default;touch-action:auto}
+.qb-float:not(.floating) .qb-resize{display:none}
+.qb-float.collapsed{height:auto!important}
+.qb-float-head{flex:none}
+@container (min-width:1000px){
+  .qb-float:not(.floating,.collapsed){grid-column:2;grid-row:1/3;width:min(42cqw,540px)!important}
+}
+@container (max-width:679px){
+  #btn-qb-float{display:none}
+}
 @media (max-width:1199px){
   .qb-active .tagline{display:none}
-  .qb-float{position:static;flex:none;margin:0 8px 8px;width:auto!important;
-    height:auto!important;max-height:50%!important}
-  .qb-float-head{cursor:default;touch-action:auto}
-  .qb-resize{display:none}
+  #btn-qb-float{display:none}
 }
 @media (max-width:900px){
   .qb-active .top{position:static}
   #erd-canvas{flex:none;height:60vh}
   .qb-active #erd-canvas{height:55vh}
-  .qb-float{max-height:none!important}
+  .qb-float{flex:none}
 }

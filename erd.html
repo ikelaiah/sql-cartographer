@@ -144,7 +144,7 @@
           </div>
         </details>
         <button class="btn" id="btn-erd-query" aria-pressed="false"
-                title="Pick columns on the diagram; the SQL appears in a floating window">Query builder<span class="tab-count" id="erd-query-count" hidden></span></button>
+                title="Pick columns on the diagram to build a SELECT statement">Query builder<span class="tab-count" id="erd-query-count" hidden></span></button>
         <button class="btn" id="btn-erd-copy">Copy Mermaid</button>
       </div>
       <div class="opts">
@@ -191,7 +191,8 @@
           <h3 id="qb-title">Query builder</h3>
           <span class="qb-plan-summary" id="qb-summary" aria-live="polite"></span>
           <button class="btn quiet" id="btn-qb-clear">Clear</button>
-          <button class="qb-icon" id="btn-qb-collapse" aria-label="Collapse query builder"
+          <button class="btn" id="btn-qb-float" type="button" aria-label="Float query builder">Float</button>
+          <button class="qb-icon" id="btn-qb-collapse" aria-label="Collapse query builder" aria-expanded="true" aria-controls="qb-float-body"
                   title="Collapse">−</button>
           <button class="qb-icon" id="btn-qb-close" aria-label="Close query builder"
                   title="Close">×</button>
