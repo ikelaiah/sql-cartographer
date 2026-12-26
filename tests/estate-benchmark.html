@@ -51,23 +51,26 @@ async function measure(size){
     wrap(w,'indexEstate','index',result=>wrap(result,'groupBy','grouping'));
     wrap(w,'estateOrder','cycles');
   }
-  // Approximate each overlay pass from setting its width to its last
-  // inserted SVG element. Sum repeated passes in the same interaction.
-  const set=overlay.setAttribute,append=overlay.appendChild;
+  // Track both the old per-element inserts and the batched SVG commit.
+  // Sum overlay work from the width change through the last insertion.
+  const set=overlay.setAttribute;
   let last=0;
   overlay.setAttribute=function(key,value){
     if(key==='width') last=now();
     return set.call(this,key,value);
   };
-  overlay.appendChild=function(child){
-    const result=append.call(this,child);
-    if(sample&&last){
-      const end=now();
-      sample.routing=(sample.routing||0)+end-last;
-      last=end;
-    }
-    return result;
-  };
+  for(const method of ['appendChild','replaceChildren']){
+    const insert=overlay[method];
+    overlay[method]=function(...children){
+      const result=insert.apply(this,children);
+      if(sample&&last&&overlay.firstChild){
+        const end=now();
+        sample.routing=(sample.routing||0)+end-last;
+        last=end;
+      }
+      return result;
+    };
+  }
   async function timed(key,action){
     const t=now();
     action();
@@ -111,6 +114,7 @@ async function measure(size){
       get('estate-start-cycles').click();
       search('dbo.Student');
       await paint();
+      delete sample.routing;
       await timed('hop',()=>find.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
       check(cards()===60&&edges()===118&&sample.layoutNodes===60&&sample.layoutLinks===118,'Wrong hub projection');
       sample.hopDom=d.getElementsByTagName('*').length;

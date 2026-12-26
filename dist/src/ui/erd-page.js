@@ -49,6 +49,8 @@
     var pinned = {};
     var stageWidth = 0, stageHeight = 0;
     var overlayRaf = 0;
+    let updatingDiagram = false;
+    let drawnWidth = 0, drawnHeight = 0;
     var refreshHighlight = sqlHighlight(sql);
     function drawGutter() {
         if (!gutter || !sql)
@@ -126,7 +128,7 @@
     const markedCards = new Set();
     const erdOverview = createEstateView();
     const neighbourhood = createEstateBrowser($('view-erd-diagram'), erdOverview, () => ({ zoom: currentZoom(), x: panOffsetX - canvas.scrollLeft, y: panOffsetY - canvas.scrollTop,
-        selected: selectedId, positions: Object.assign({}, cardPositions), bands: layoutBands, kind: layoutKind, orientation: layoutOrientationUsed }), (slice, camera) => {
+        selected: selectedId, positions: Object.assign({}, cardPositions), bands: layoutBands, kind: layoutKind, orientation: layoutOrientationUsed }), (slice, camera) => updateDiagram(() => {
         var _a;
         Object.assign(savedPositions, cardPositions);
         cardPositions = (camera === null || camera === void 0 ? void 0 : camera.positions) || {};
@@ -157,7 +159,7 @@
         }
         mermaidOut.textContent = slice ? '%% ' + slice.scope + '\n' + toMermaidER(drawing) :
             '%% Choose an object in the overview to draw a neighbourhood. Copy full Mermaid exports the entire schema.';
-    }, () => {
+    }), () => {
         found = null;
         beforeFind = null;
         erdFind.release();
@@ -207,7 +209,7 @@
                 }
             }
         },
-        reveal(hit) {
+        reveal: hit => updateDiagram(() => {
             var _a;
             if (!result || sql.value !== result.text)
                 return;
@@ -223,8 +225,8 @@
             row === null || row === void 0 ? void 0 : row.classList.add('find-current');
             selectEntity(hit.entity.id, true);
             centreDeclaration(hit.entity.id, row);
-        },
-        restore() {
+        }),
+        restore: () => updateDiagram(() => {
             const previous = beforeFind;
             if (!previous)
                 return;
@@ -235,7 +237,7 @@
             setZoom(previous.zoom);
             setCanvasPan(previous.x, previous.y);
             tab(previous.diagram ? 'diagram' : 'mermaid');
-        }
+        })
     });
     function indexDeclarations(schema) {
         found = null;
@@ -276,6 +278,7 @@
     }
     function invalidateFind(message) {
         renderSeq++;
+        cancelOverlay();
         erdOverview.invalidate();
         if (neighbourhood.active) {
             neighbourhood.reset();
@@ -496,8 +499,29 @@
             Object.keys(attrs).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
         return el;
     }
-    function scheduleOverlay() {
+    // Find can open a new neighbourhood, select a column, zoom and pan in
+    // one action. Publish the final geometry synchronously, even off screen.
+    function updateDiagram(update) {
+        if (updatingDiagram) {
+            update();
+            return;
+        }
+        updatingDiagram = true;
+        try {
+            update();
+        }
+        finally {
+            updatingDiagram = false;
+        }
+        drawOverlay();
+    }
+    function cancelOverlay() {
         if (overlayRaf)
+            cancelAnimationFrame(overlayRaf);
+        overlayRaf = 0;
+    }
+    function scheduleOverlay() {
+        if (updatingDiagram || overlayRaf)
             return;
         overlayRaf = requestAnimationFrame(function () {
             overlayRaf = 0;
@@ -702,7 +726,7 @@
         if (label)
             label.textContent = Math.round(zoom * 100) + '%';
         applyZoomLayout();
-        drawOverlay();
+        scheduleOverlay();
     }
     /* Zoom keeping the point under the cursor fixed. */
     function zoomAt(clientX, clientY, factor) {
@@ -938,10 +962,14 @@
         return routeFromPoints(points);
     }
     function drawOverlay() {
-        if (!overlay || !canvas || !drawing)
+        if (updatingDiagram || !overlay || !canvas || !drawing)
             return;
-        while (overlay.firstChild)
-            overlay.removeChild(overlay.firstChild);
+        cancelOverlay();
+        // Keep the live SVG unchanged while reading card and row rectangles.
+        // Inserting each path between reads forces repeated browser layout.
+        const routes = document.createDocumentFragment();
+        drawnWidth = cardsHost.offsetWidth;
+        drawnHeight = cardsHost.offsetHeight;
         var width = Math.max(space ? space.scrollWidth : cardsHost.scrollWidth + 40, canvas.clientWidth);
         var height = Math.max(space ? space.scrollHeight : cardsHost.scrollHeight + 40, canvas.clientHeight);
         overlay.setAttribute('width', String(width));
@@ -1023,7 +1051,7 @@
                 opacity: queryActive ? (inPlan ? 0.95 : 0.12) : (active ? (connected ? 0.95 : 0.07) : 0.95),
                 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
             path.setAttribute('data-relationship', rel.id);
-            overlay.appendChild(path);
+            routes.appendChild(path);
             if (!active || connected) {
                 var leftLabel = rel.optional ? '0..1' : '1', rightLabel = rel.unique ? '1' : 'N';
                 [{ text: leftLabel, at: labelAt[0] }, { text: rightLabel, at: labelAt[1] }].forEach(function (item) {
@@ -1032,7 +1060,7 @@
                         opacity: active ? (connected ? 1 : 0.1) : 1,
                         'text-anchor': 'middle', 'dominant-baseline': 'middle' });
                     text.textContent = item.text;
-                    overlay.appendChild(text);
+                    routes.appendChild(text);
                 });
             }
             if (active && connected) {
@@ -1043,7 +1071,7 @@
                     stroke: 'var(--canvas)', 'stroke-width': 3, 'paint-order': 'stroke',
                     'text-anchor': 'middle', 'dominant-baseline': 'middle' });
                 mid.textContent = label;
-                overlay.appendChild(mid);
+                routes.appendChild(mid);
             }
         });
         /* At estate zoom the card ring scales away; the overlay is unzoomed, so
@@ -1051,7 +1079,7 @@
         if (selectedId && currentZoom() < 0.5) {
             var ring = boxOf(selectedId);
             if (ring) {
-                overlay.appendChild(svgEl('rect', { x: ring.left - 5, y: ring.top - 5,
+                routes.appendChild(svgEl('rect', { x: ring.left - 5, y: ring.top - 5,
                     width: ring.right - ring.left + 10, height: ring.bottom - ring.top + 10, rx: 6,
                     fill: 'none', stroke: 'var(--marigold)', 'stroke-width': 2, 'stroke-dasharray': '7 5' }));
             }
@@ -1063,12 +1091,13 @@
                 var problemRing = boxOf(id);
                 if (!problemRing)
                     return;
-                overlay.appendChild(svgEl('rect', { x: problemRing.left - 5, y: problemRing.top - 5,
+                routes.appendChild(svgEl('rect', { x: problemRing.left - 5, y: problemRing.top - 5,
                     width: problemRing.right - problemRing.left + 10,
                     height: problemRing.bottom - problemRing.top + 10, rx: 6,
                     fill: 'none', stroke: 'var(--coral)', 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
             });
         }
+        overlay.replaceChildren(routes);
     }
     function render() {
         if (scheduleTimer !== null) {
@@ -1117,12 +1146,7 @@
         if (typeof window.erdQueryPanelSetSchema === 'function') {
             window.erdQueryPanelSetSchema(result);
         }
-        var seq = ++renderSeq;
-        requestAnimationFrame(function () {
-            if (seq !== renderSeq)
-                return;
-            drawOverlay();
-        });
+        scheduleOverlay();
     }
     /* Large, exported-estate DDL must not reparse and rebuild hundreds of cards
        on every keystroke: auto-draw pauses above the shared local threshold and
@@ -1171,7 +1195,7 @@
             tabEl.setAttribute('aria-selected', String(active));
         });
         if (which === 'diagram')
-            requestAnimationFrame(drawOverlay);
+            scheduleOverlay();
     }
     function flash(btn, word) {
         if (!btn)
@@ -1322,7 +1346,6 @@
         }
         selectEntity(selectedId, true);
         erdFind.repaint();
-        requestAnimationFrame(drawOverlay);
     });
     /* Query state changes are low-frequency and must be visible immediately;
        animation frames can be starved in headless and off-screen contexts. */
@@ -1340,7 +1363,7 @@
                 layoutStatus('Box sizes changed; use Auto arrange to re-pack.');
             erdFind.repaint();
             renderInspector();
-            requestAnimationFrame(drawOverlay);
+            scheduleOverlay();
         });
     var autoArrangeBtn = $('btn-erd-auto-arrange');
     if (autoArrangeBtn)
@@ -1452,10 +1475,13 @@
         });
     window.addEventListener('resize', function () {
         applyZoomLayout();
-        requestAnimationFrame(drawOverlay);
+        scheduleOverlay();
     });
     if (typeof ResizeObserver !== 'undefined' && cardsHost) {
-        new ResizeObserver(function () { drawOverlay(); }).observe(cardsHost);
+        new ResizeObserver(function () {
+            if (cardsHost.offsetWidth !== drawnWidth || cardsHost.offsetHeight !== drawnHeight)
+                drawOverlay();
+        }).observe(cardsHost);
     }
     /* Drag on empty canvas pans; drag on a card moves that card so crowded
        relationships can be separated. Click still selects: a drag shorter than
