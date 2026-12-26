@@ -169,7 +169,7 @@
         const y = row ? row.getBoundingClientRect().top - card.getBoundingClientRect().top +
             row.offsetHeight * zoom / 2 : card.offsetHeight * zoom / 2;
         let width = canvas.clientWidth, height = canvas.clientHeight;
-        if (neighbourhood.active && !inspector.hidden) {
+        if (neighbourhood.active && !inspector.hidden && inspector.getBoundingClientRect().top < canvas.getBoundingClientRect().bottom) {
             const space = width - inspector.offsetWidth - 28;
             if (space > card.offsetWidth * zoom)
                 width = space;
@@ -480,15 +480,13 @@
             y += size.h + 56;
         });
     }
-    var cachedCanvasRect = null;
-    function entityBox(entityId) {
+    function entityBox(entityId, cr) {
         var el = cardEls[entityId], c = canvas;
         if (!el || !c)
             return null;
         var r = el.getBoundingClientRect();
         if (!r.width && !r.height)
             return null;
-        var cr = cachedCanvasRect || c.getBoundingClientRect();
         var left = r.left - cr.left + c.scrollLeft, top = r.top - cr.top + c.scrollTop;
         return { left: left, top: top, right: left + r.width, bottom: top + r.height,
             cx: left + r.width / 2, cy: top + r.height / 2 };
@@ -758,8 +756,10 @@
             ? [selectedId].concat(adjacency[selectedId] || [])
             : drawing.entities.map(function (entity) { return entity.id; });
         var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        // Scrolling the page can move the canvas since the last overlay draw.
+        const canvasRect = canvas.getBoundingClientRect();
         ids.forEach(function (id) {
-            var box = entityBox(id);
+            var box = entityBox(id, canvasRect);
             if (!box)
                 return;
             minX = Math.min(minX, box.left);
@@ -770,8 +770,8 @@
         if (minX === Infinity)
             return;
         var pad = 40;
-        var width = maxX - minX + pad * 2, height = maxY - minY + pad * 2;
         var from = currentZoom();
+        var width = maxX - minX + pad * 2 * from, height = maxY - minY + pad * 2 * from;
         var to = Math.max(ERD_MIN_ZOOM, Math.min(ERD_MAX_ZOOM, from * Math.min(canvas.clientWidth / width, canvas.clientHeight / height)));
         var ratio = to / from;
         var centerX = (minX + maxX) / 2 - panOffsetX;
@@ -975,12 +975,12 @@
         overlay.setAttribute('width', String(width));
         overlay.setAttribute('height', String(height));
         overlay.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-        cachedCanvasRect = canvas.getBoundingClientRect();
+        const canvasRect = canvas.getBoundingClientRect();
         portCache = {};
         var boxCache = {};
         function boxOf(id) {
             if (!(id in boxCache))
-                boxCache[id] = entityBox(id);
+                boxCache[id] = entityBox(id, canvasRect);
             return boxCache[id];
         }
         var bandExtents = [];

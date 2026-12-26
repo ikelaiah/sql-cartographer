@@ -1909,6 +1909,22 @@
         get('estate-dialog').textContent.includes('No confirmed cycles')&&
         get('estate-dialog').textContent.includes('1 unverified link excluded')&&!d.querySelector('.estate-path article'));
       get('estate-dialog').close();
+      frame.style.width='320px';
+      get('btn-erd-sample').click();
+      get('lesson-confirm-apply').click();
+      await wait(250);
+      const fitCanvas=get('erd-canvas');
+      fitCanvas.scrollIntoView({block:'center'});
+      const fitRect=fitCanvas.getBoundingClientRect();
+      get('erd-z-fit').click();
+      const fittedCards=Array.from(d.querySelectorAll('.erd-card'),card=>card.getBoundingClientRect());
+      record('first ERD Fit after scrolling fits all sample cards above the controls',
+        fitRect.height>0&&fitRect.bottom<=get('erd-z-fit').getBoundingClientRect().top&&
+        fittedCards.length===5&&fittedCards.every(rect=>rect.left>=fitRect.left-1&&rect.right<=fitRect.right+1&&
+          rect.top>=fitRect.top-1&&rect.bottom<=fitRect.bottom+1));
+      const fittedZoom=get('erd-zoom-val').textContent;
+      get('erd-z-fit').click();
+      record('repeated Fit keeps the same ERD zoom',get('erd-zoom-val').textContent===fittedZoom);
       frame.style.width='390px';
       editor.value='-- row\n'.repeat(500)+'CREATE TABLE dbo.T (id INT);';
       editor.dispatchEvent(new Event('input'));

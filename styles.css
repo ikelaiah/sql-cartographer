@@ -341,8 +341,8 @@ input[type=checkbox]{accent-color:var(--marigold);width:14px;height:14px}
 .menu-action:focus-visible{outline:2px solid var(--marigold);outline-offset:-1px}
 .view{flex:1;position:relative;overflow:hidden;display:none}
 .view.active{display:flex;flex-direction:column}
-/* Diagram pan uses the stage transform; native focus scrolling must not move
-   the fixed inspector and zoom controls with an off-screen SVG node. */
+/* Keep the controls outside the measured and pannable drawing area. */
+#view-chart,#view-erd-diagram{container-type:inline-size}
 #canvas{flex:1;overflow:clip;position:relative;cursor:grab;
   background-color:var(--canvas);
   background-image:radial-gradient(circle at 1px 1px,var(--dot) 1px,transparent 0);
@@ -352,8 +352,9 @@ input[type=checkbox]{accent-color:var(--marigold);width:14px;height:14px}
 #stage.empty-stage{right:0;bottom:0;display:grid;place-items:center;padding:0;
   transform:none!important}
 #stage svg{max-width:none!important;height:auto}
-.zoom{position:absolute;right:14px;bottom:14px;display:flex;gap:6px;z-index:3}
-.zoom .btn{padding:5px 10px;background:var(--panel);opacity:.94}
+.zoom{position:relative;display:flex;align-items:center;justify-content:flex-end;
+  flex:none;flex-wrap:wrap;gap:6px;padding:6px 8px;border-top:1px solid var(--rule);background:var(--panel)}
+.zoom .btn{padding:5px 9px;min-width:32px;min-height:32px}
 #mermaid-out{flex:1;margin:0;padding:18px;overflow:auto;font-family:var(--mono);
   font-size:12.5px;line-height:1.6;white-space:pre;background:var(--panel);color:var(--ink)}
 .msg.warn{color:var(--marigold)}
@@ -381,9 +382,11 @@ input[type=checkbox]{accent-color:var(--marigold);width:14px;height:14px}
 .flow-edge-kind{color:var(--marigold);text-transform:capitalize}
 .flow-inspector-actions{display:flex;flex-wrap:wrap;gap:6px;border-top:1px solid var(--rule);padding-top:8px}
 .flow-inspector-actions .btn,#flow-clear-focus.btn{font-size:11px;padding:5px 8px}
-.flow-legend{position:absolute;z-index:4;left:12px;bottom:12px;max-width:min(290px,calc(100% - 24px));border:1px solid var(--rule);background:var(--panel);box-shadow:0 8px 26px #0006;color:var(--ink);font-size:10px}
-.flow-legend>summary{cursor:pointer;padding:7px 10px;color:var(--steel);font-weight:600}
-.flow-legend>div{max-height:190px;overflow:auto;padding:0 10px 8px}
+.flow-legend{margin-right:auto;color:var(--ink);font-size:12px}
+.flow-legend>summary{cursor:pointer;padding:7px 4px;color:var(--steel);font-weight:600}
+.flow-legend>div{position:absolute;bottom:100%;left:8px;z-index:5;width:min(290px,calc(100% - 16px));
+  max-height:min(190px,40vh);overflow:auto;padding:4px 10px 8px;border:1px solid var(--rule);
+  background:var(--panel);box-shadow:0 8px 26px #0006}
 .flow-legend h4{margin:6px 0 3px;font:600 10px var(--cond);text-transform:uppercase;letter-spacing:.08em;color:var(--ink-dim)}
 .flow-legend ul{display:grid;gap:3px;margin:0;padding:0;list-style:none}
 .flow-legend li{line-height:1.45;color:var(--ink-dim)}
@@ -617,7 +620,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .erd-no-cols{padding:6px 10px;color:var(--ink-faint);font-size:10.5px;font-style:italic}
 /* v2.1.0 — selection inspector: declared FKs touching the selected entity */
 .erd-inspector{
-  position:absolute;right:14px;bottom:14px;z-index:4;
+  position:absolute;right:14px;bottom:60px;z-index:4;
   width:min(370px,calc(100% - 28px));max-height:min(48vh,430px);overflow:auto;
   padding:10px 12px;border:1px solid var(--rule);border-radius:5px;
   background:var(--panel);box-shadow:0 14px 34px rgba(0,0,0,.42)
@@ -646,11 +649,12 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .erd-rel-detail{grid-column:2;color:var(--ink-faint);font-size:10px;overflow-wrap:anywhere}
 .erd-rel-meta{grid-column:2;color:var(--ink-dim);font-size:9.5px}
 .erd-inspector-empty{margin:6px 0 0;color:var(--ink-faint);font-size:11px}
-.erd-zoom{left:14px;right:auto;align-items:center}
+.erd-zoom{justify-content:flex-start}
 .erd-zoom-val{font-family:var(--mono);font-size:10px;color:var(--ink-faint);
   min-width:42px;text-align:center}
-@media (max-width:900px){
-  .erd-inspector{right:8px;bottom:8px;width:calc(100% - 16px)}
+@container (max-width:680px){
+  .flow-inspector,.erd-inspector{position:static;flex:none;width:100%;max-height:24vh;
+    border-radius:0;box-shadow:none}
 }
 /* v2.4.0 — query builder: pick columns on the diagram, copy the SQL */
 .tab-count{
@@ -1233,7 +1237,6 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 /* Dock the builder when a floating window would cover the pick targets. */
 @media (max-width:1199px){
   .qb-active .tagline{display:none}
-  .qb-active .erd-zoom{position:static;padding:6px 10px}
   .qb-float{position:static;flex:none;margin:0 8px 8px;width:auto!important;
     height:auto!important;max-height:50%!important}
   .qb-float-head{cursor:default;touch-action:auto}
@@ -1241,6 +1244,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 }
 @media (max-width:900px){
   .qb-active .top{position:static}
-  .qb-active #erd-canvas{flex:none;height:55vh}
+  #erd-canvas{flex:none;height:60vh}
+  .qb-active #erd-canvas{height:55vh}
   .qb-float{max-height:none!important}
 }

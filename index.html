@@ -305,26 +305,26 @@
     <div class="view active" id="view-chart" role="tabpanel" aria-labelledby="tab-chart">
       <div id="canvas">
         <div id="stage" class="empty-stage"><div class="empty"><p>Paste SQL on the left. The flowchart updates automatically as you work.</p></div></div>
-        <div class="zoom">
-          <button class="btn" id="z-out" title="Zoom out">−</button>
-          <button class="btn" id="z-in" title="Zoom in">+</button>
-          <button class="btn" id="z-fit" title="Show the full diagram"
-                  aria-label="Fit diagram overview">Fit overview</button>
-        </div>
-        <aside class="flow-inspector" id="flow-inspector" aria-labelledby="flow-inspector-title" hidden>
-          <header>
-            <div><span class="flow-inspector-kicker">Selected step</span>
-              <h3 id="flow-inspector-title">Selected step</h3></div>
-            <button type="button" class="btn" id="flow-clear-focus" hidden>Clear focus</button>
-          </header>
-          <div id="flow-inspector-body" aria-live="polite"></div>
-          <div class="flow-inspector-actions" id="flow-source-actions"></div>
-        </aside>
+      </div>
+      <div class="zoom" role="group" aria-label="Diagram zoom">
         <details class="flow-legend" id="flow-legend" hidden>
           <summary>Diagram key</summary>
           <div id="flow-legend-items" aria-live="polite"></div>
         </details>
+        <button class="btn" id="z-out" title="Zoom out" aria-label="Zoom out">−</button>
+        <button class="btn" id="z-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button class="btn" id="z-fit" title="Show the full diagram"
+                aria-label="Fit diagram overview">Fit overview</button>
       </div>
+      <aside class="flow-inspector" id="flow-inspector" aria-labelledby="flow-inspector-title" hidden>
+        <header>
+          <div><span class="flow-inspector-kicker">Selected step</span>
+            <h3 id="flow-inspector-title">Selected step</h3></div>
+          <button type="button" class="btn" id="flow-clear-focus" hidden>Clear focus</button>
+        </header>
+        <div id="flow-inspector-body" aria-live="polite"></div>
+        <div class="flow-inspector-actions" id="flow-source-actions"></div>
+      </aside>
     </div>
     <div class="view" id="view-code" role="tabpanel" aria-labelledby="tab-code">
       <pre id="mermaid-out">flowchart TD</pre>

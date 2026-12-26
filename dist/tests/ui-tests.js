@@ -276,7 +276,7 @@
             results.push({ name: 'default view keeps labels readable while overview fits a large graph',
                 pass: typeof constrainScale === 'function' &&
                     constrainScale(0.2, 'reading') >= 0.93 &&
-                    constrainScale(0.2, 'overview') <= 0.2 });
+                    constrainScale(0.2, 'overview') <= 0.2 && constrainScale(0.04, 'overview') === 0.04 });
             var clearFocus = get('flow-clear-focus');
             results.push({ name: 'selecting a node can highlight its modelled neighbours',
                 pass: !!clearFocus && !clearFocus.hidden &&
@@ -766,6 +766,25 @@
                                     get('canvas').getBoundingClientRect().left,
                             detail: { scrollLeft: get('canvas').scrollLeft } });
                         overflowProbe.remove();
+                        frame.style.width = '320px';
+                        results.push({ name: 'narrow flow inspector leaves the zoom controls accessible',
+                            pass: !get('flow-inspector').hidden && get('flow-inspector').getBoundingClientRect().top >=
+                                get('z-fit').getBoundingClientRect().bottom });
+                        get('flow-clear-focus').click();
+                        get('flow-legend').open = true;
+                        get('z-fit').click();
+                        const chartRect = get('canvas').getBoundingClientRect();
+                        const diagramRect = get('stage').querySelector('svg').getBoundingClientRect();
+                        const keyRect = get('flow-legend').getBoundingClientRect();
+                        results.push({ name: 'narrow overview centres the full SVG clear of the key and zoom buttons',
+                            pass: diagramRect.width > 0 && diagramRect.height > 0 && diagramRect.left >= chartRect.left - 1 &&
+                                diagramRect.right <= chartRect.right + 1 && diagramRect.top >= chartRect.top - 1 &&
+                                diagramRect.bottom <= chartRect.bottom + 1 &&
+                                Math.abs(diagramRect.left + diagramRect.right - chartRect.left - chartRect.right) < 2 &&
+                                Math.abs(diagramRect.top + diagramRect.bottom - chartRect.top - chartRect.bottom) < 2 &&
+                                !get('flow-legend').open && keyRect.top >= chartRect.bottom &&
+                                get('z-fit').getBoundingClientRect().top >= chartRect.bottom });
+                        frame.style.width = '671px';
                         get('btn-clear').click();
                         get('opt-scope').value = 'dependencies';
                         get('sql').value = ['CREATE VIEW dbo.Base AS SELECT Id FROM dbo.Other;',
