@@ -153,9 +153,11 @@ The **Diagram key** lists the provenance and relationship kinds present in the
 current view. A node click opens context only; **Go to source** and **Open
 object** are explicit navigation actions.
 
-Drag the flow canvas or a diagram node to pan freely in any direction.
-A drag does not select the node. **Fit overview** brings the complete chart
-back into view.
+Both workspaces keep zoom controls below the drawing. Drag the flow canvas
+or a diagram node to pan without selecting it. The **+** and **−** buttons
+zoom around the centre. Hold Ctrl or Command while scrolling to zoom around
+the pointer. **Fit overview** brings the complete chart back into view and
+tracks pane size changes until you pan or zoom manually.
 
 A worked example. This procedure is the input:
 

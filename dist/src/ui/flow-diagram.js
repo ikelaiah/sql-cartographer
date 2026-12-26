@@ -1,7 +1,8 @@
 "use strict";
 function flowDiagramConstrainScale(fit, mode = 'reading') {
-    var floor = mode === 'overview' ? 0.15 : 0.93;
-    return Math.max(floor, Math.min(1, Number.isFinite(fit) ? fit : 1));
+    if (!Number.isFinite(fit) || fit <= 0)
+        return 1;
+    return Math.min(1, mode === 'overview' ? fit : Math.max(0.93, fit));
 }
 function flowDiagramApply(stage, view) {
     stage.style.transform = 'translate(' + view.panX + 'px,' + view.panY + 'px) scale(' + view.scale + ')';
@@ -22,6 +23,7 @@ function flowDiagramCloneForExport(svg) {
     return clone;
 }
 function flowDiagramFit(stage, canvas, view, mode = 'reading') {
+    var _a;
     stage.style.transform = 'none';
     view.scale = 1;
     view.panX = 0;
@@ -36,9 +38,20 @@ function flowDiagramFit(stage, canvas, view, mode = 'reading') {
     var height = drawing.height || svg.viewBox.baseVal.height || 1;
     var fit = Math.min(1, Math.max(1, frame.width - 40) / width, Math.max(1, frame.height - 40) / height);
     view.scale = flowDiagramConstrainScale(fit, mode);
-    if (mode === 'overview' || fit >= 0.92) {
-        view.panX = Math.max(0, (frame.width - width * view.scale) / 2 - (drawing.left - frame.left));
-        view.panY = Math.max(0, (frame.height - height * view.scale) / 2 - (drawing.top - frame.top));
+    // Stage padding scales with the SVG. Centre each axis independently so
+    // a tall chart can still use the available horizontal space.
+    const offsetX = (drawing.left - frame.left) * view.scale;
+    const offsetY = (drawing.top - frame.top) * view.scale;
+    view.panX = (frame.width - width * view.scale) / 2 - offsetX;
+    view.panY = (frame.height - height * view.scale) / 2 - offsetY;
+    if (mode === 'reading') {
+        const entry = (_a = svg.querySelector('.node')) === null || _a === void 0 ? void 0 : _a.getBoundingClientRect();
+        if (width * view.scale > frame.width - 40) {
+            view.panX = entry ? frame.width / 2 - (entry.left + entry.width / 2 - frame.left) * view.scale : 0;
+        }
+        if (height * view.scale > frame.height - 40) {
+            view.panY = entry ? Math.min(0, frame.height / 2 - (entry.top + entry.height / 2 - frame.top) * view.scale) : 0;
+        }
     }
     flowDiagramApply(stage, view);
 }

@@ -816,10 +816,6 @@
         panel.hidden = false;
         $('flow-clear-focus').hidden = false;
         flowDiagramSetFocus(stage, graph, node.id, neighbourhood.trail);
-        flowDiagramFrameFocus(stage, canvas, viewport, graph, node.id, panel);
-        scale = viewport.scale;
-        panX = viewport.panX;
-        panY = viewport.panY;
         const definition = $('opt-scope').value === 'dependencies' && node.provenance === 'source'
             ? estate === null || estate === void 0 ? void 0 : estate.objects.find(object => object.id === node.objectId) : null;
         var source = nodeSource(node);
@@ -844,6 +840,10 @@
             note.textContent = 'Source location unavailable';
             $('flow-inspector-body').append(note);
         }
+        flowDiagramFrameFocus(stage, canvas, viewport, graph, node.id, panel);
+        scale = viewport.scale;
+        panX = viewport.panX;
+        panY = viewport.panY;
     }
     function clearFlowFocus() {
         selectedFlowNodeId = null;
@@ -925,17 +925,38 @@
     }
     /* zoom + pan */
     function syncViewport() { viewport.scale = scale; viewport.panX = panX; viewport.panY = panY; }
-    function apply() { syncViewport(); flowDiagramApply(stage, viewport); }
+    let autoFit = true;
+    function apply() { autoFit = false; syncViewport(); flowDiagramApply(stage, viewport); }
     function fit(mode = viewportMode) {
         viewportMode = mode;
+        autoFit = true;
+        if (!canvas.clientWidth || !canvas.clientHeight)
+            return;
         flowDiagramFit(stage, canvas, viewport, mode);
         scale = viewport.scale;
         panX = viewport.panX;
         panY = viewport.panY;
     }
-    $('z-in').onclick = function () { scale = Math.min(4, scale * 1.2); apply(); };
-    $('z-out').onclick = function () { scale = Math.max(0.1, scale / 1.2); apply(); };
-    $('z-fit').onclick = function () { fit('overview'); };
+    if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(function () {
+            if (autoFit && !selectedFlowNodeId && drawnGraph && stage.querySelector('svg'))
+                fit();
+        }).observe(canvas);
+    }
+    function zoom(factor, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+        // A very large overview can start below the manual zoom floor.
+        const next = Math.max(Math.min(scale, 0.1), Math.min(4, scale * factor));
+        panX = x - (x - panX) * next / scale;
+        panY = y - (y - panY) * next / scale;
+        scale = next;
+        apply();
+    }
+    $('z-in').onclick = function () { zoom(1.2); };
+    $('z-out').onclick = function () { zoom(1 / 1.2); };
+    $('z-fit').onclick = function () {
+        $('flow-legend').open = false;
+        fit('overview');
+    };
     $('flow-clear-focus').onclick = function () {
         beforeFind = null;
         flowFind.release();
@@ -944,7 +965,7 @@
     var dragging = false, didDrag = false, dragStartX = 0, dragStartY = 0, dragPanX = 0, dragPanY = 0;
     canvas.addEventListener('mousedown', function (e) {
         didDrag = false;
-        if (e.button !== 0 || e.target.closest('.flow-inspector,.flow-legend,.zoom,button,input,select,textarea,a,summary'))
+        if (e.button !== 0 || e.target.closest('button,input,select,textarea,a,summary'))
             return;
         dragging = true;
         dragStartX = e.clientX;
@@ -983,8 +1004,8 @@
         if (!e.ctrlKey && !e.metaKey)
             return;
         e.preventDefault();
-        scale = Math.max(0.1, Math.min(4, scale * (e.deltaY < 0 ? 1.1 : 0.9)));
-        apply();
+        const rect = canvas.getBoundingClientRect();
+        zoom(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - rect.left, e.clientY - rect.top);
     }, { passive: false });
     /* tabs */
     function tab(which) {

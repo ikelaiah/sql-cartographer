@@ -16,8 +16,8 @@ type FlowDiagramSourceAction = (span: SourceSpan) => void;
 
 function flowDiagramConstrainScale(fit: number,
                                    mode: 'reading' | 'overview'='reading'): number {
-  var floor=mode==='overview'?0.15:0.93;
-  return Math.max(floor,Math.min(1,Number.isFinite(fit)?fit:1));
+  if(!Number.isFinite(fit)||fit<=0) return 1;
+  return Math.min(1,mode==='overview'?fit:Math.max(0.93,fit));
 }
 
 function flowDiagramApply(stage: HTMLElement, view: FlowDiagramViewport): void {
@@ -56,9 +56,20 @@ function flowDiagramFit(stage: HTMLElement, canvas: HTMLElement,
   var fit=Math.min(1,Math.max(1,frame.width-40)/width,
     Math.max(1,frame.height-40)/height);
   view.scale=flowDiagramConstrainScale(fit,mode);
-  if(mode==='overview'||fit>=0.92){
-    view.panX=Math.max(0,(frame.width-width*view.scale)/2-(drawing.left-frame.left));
-    view.panY=Math.max(0,(frame.height-height*view.scale)/2-(drawing.top-frame.top));
+  // Stage padding scales with the SVG. Centre each axis independently so
+  // a tall chart can still use the available horizontal space.
+  const offsetX=(drawing.left-frame.left)*view.scale;
+  const offsetY=(drawing.top-frame.top)*view.scale;
+  view.panX=(frame.width-width*view.scale)/2-offsetX;
+  view.panY=(frame.height-height*view.scale)/2-offsetY;
+  if(mode==='reading'){
+    const entry=svg.querySelector('.node')?.getBoundingClientRect();
+    if(width*view.scale>frame.width-40){
+      view.panX=entry?frame.width/2-(entry.left+entry.width/2-frame.left)*view.scale:0;
+    }
+    if(height*view.scale>frame.height-40){
+      view.panY=entry?Math.min(0,frame.height/2-(entry.top+entry.height/2-frame.top)*view.scale):0;
+    }
   }
   flowDiagramApply(stage,view);
 }
