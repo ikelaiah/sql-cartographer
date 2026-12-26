@@ -27,7 +27,7 @@ const paths = [
   "vendor/mermaid/LICENSE"
 ];
 const distFiles = [
-  "app.js", "catalogue.js", "columnflow.js", "columns.js", "dialects.js",
+  "app.js", "ui/theme.js", "catalogue.js", "columnflow.js", "columns.js", "dialects.js",
   "exporters.js", "ir.js", "lineage.js", "report.js", "schema.js", "query.js",
   "analysis/join-review.js", "analysis/join-example.js", "ui/join-example-view.js",
   "analysis/join-select.js", "ui/join-select.js",

@@ -20,7 +20,8 @@ connection, sign-in, or installation is required.
 
 The [v4.0.0 release](docs/releases/v4.0.0.md) adds tools for
 investigating joins, reviewing schema changes and exploring large databases.
-Both SQL editors highlight syntax, and Flowchart colours follow the system theme.
+Both editors highlight SQL. Use the sun or moon in the header to switch
+between light and dark, or choose **Use system theme** from the adjacent menu.
 
 In ERD, [review a pasted join](docs/USER_GUIDE.md#review-a-pasted-join)
 with **Join Detective** to see how a query can lose or repeat rows.

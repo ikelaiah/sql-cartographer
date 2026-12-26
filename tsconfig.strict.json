@@ -10,6 +10,7 @@
     "src/types.d.ts",
     "src/tokenizer.ts",
     "src/ui/sql-highlight.ts",
+    "src/ui/theme.ts",
     "src/catalogue.ts",
     "src/analysis/uses.ts",
     "src/analysis/impact-names.ts",

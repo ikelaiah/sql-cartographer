@@ -150,6 +150,13 @@
             record('picking via row click works', rowPick('DBO.ORDERHEADER', 'PlacedAt'));
             await wait(250);
             record('declared FK join is emitted', sql().indexOf('LEFT JOIN [dbo].[OrderHeader] AS orderheader') >= 0, sql());
+            const beforeTheme = sql(), beforeZoom = get('erd-zoom-val').textContent;
+            const edge = d.querySelector('#erd-overlay path');
+            const edgeColour = d.defaultView.getComputedStyle(edge).stroke;
+            get('theme-toggle').click();
+            record('theme recolours the same ERD relationships without losing picks or zoom', edge.isConnected && d.defaultView.getComputedStyle(edge).stroke !== edgeColour &&
+                sql() === beforeTheme && get('erd-zoom-val').textContent === beforeZoom);
+            get('theme-system').click();
             record('plan edge is highlighted on the diagram', await until(function () {
                 return d.querySelectorAll('#erd-overlay path[stroke-width="3"]').length >= 1;
             }, POLL_TIMEOUT_MS));

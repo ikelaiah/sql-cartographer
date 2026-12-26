@@ -37,7 +37,7 @@ try {
     offset = dataStart + size;
   }
   const required = ["index.html", "erd.html", "styles.css", "README.txt",
-    "dist/src/app.js", "dist/src/schema.js", "dist/src/erd.js",
+    "dist/src/app.js", "dist/src/ui/theme.js", "dist/src/schema.js", "dist/src/erd.js",
     "dist/src/analysis/join-review.js", "dist/src/analysis/join-example.js", "dist/src/ui/join-example-view.js",
     "dist/src/analysis/join-select.js", "dist/src/ui/join-select.js",
     "dist/src/analysis/impact-names.js",

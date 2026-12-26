@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SQL Cartographer — ERD</title>
+<script src="dist/src/ui/theme.js"></script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -35,6 +36,19 @@
       <span class="privacy-verify">Check it: DevTools (F12) &rarr; Network stays empty while you work.</span>
     </div>
   </details>
+  <div class="theme-switch">
+    <button type="button" id="theme-toggle" aria-label="Switch theme">
+      <span class="theme-icon" aria-hidden="true"></span><span class="theme-label"></span>
+    </button>
+    <details id="theme-options">
+      <summary aria-label="Theme options" title="Theme options"></summary>
+      <div role="group" aria-label="Appearance">
+        <button type="button" id="theme-system">Use system theme</button>
+        <button type="button" id="theme-light">Light mode</button>
+        <button type="button" id="theme-dark">Dark mode</button>
+      </div>
+    </details>
+  </div>
   <div class="top-actions">
     <input id="erd-file-input" type="file" accept=".sql,.ddl,.txt,text/plain" multiple hidden>
     <button class="btn" id="btn-erd-import">Import DDL</button>

@@ -15,7 +15,6 @@
        without) the report linked to the current object. */
     var currentReport = null, currentReportText = '', currentReportDiagnostics = [];
     var refreshHighlight = sqlHighlight(sql);
-    var lightMode = window.matchMedia('(prefers-color-scheme: light)');
     function drawGutter() {
         refreshHighlight();
         var n = sql.value.split('\n').length, s = '';
@@ -875,8 +874,9 @@
         }, flowElements);
     }
     function render(graph, darkSource, restore) {
+        const preserveView = drawnGraph === graph && flowElements.size > 0 && !restore;
         drawnGraph = graph;
-        var code = lightMode.matches || !darkSource ? toMermaid(graph, lastDirection, lightMode.matches) : darkSource;
+        var code = pageTheme.light || !darkSource ? toMermaid(graph, lastDirection, pageTheme.light) : darkSource;
         lastCode = code;
         out.textContent = (neighbourhood.scope ? '%% ' + neighbourhood.scope + '\n' : '') + code;
         if (typeof mermaid === 'undefined') {
@@ -888,12 +888,19 @@
             flowFind.set([], 'Visible graph', 'Drawing…');
         var ticket = ++renderSeq;
         flowDiagramRender(stage, code, graph, mermaid, function () { return ticket === renderSeq; }, function () {
+            $('btn-svg').disabled = false;
             attachNodeLinks(graph);
             if (recolour)
                 flowFind.repaint();
             else
                 indexFlow(graph);
             flowDiagramRenderLegend($('flow-legend'), $('flow-legend-items'), graph);
+            // Keep the current viewport and inspector when only the palette changes.
+            if (preserveView) {
+                if (selectedFlowNodeId)
+                    flowDiagramSetFocus(stage, graph, selectedFlowNodeId, neighbourhood.trail);
+                return;
+            }
             if (selectedFlowNodeId) {
                 var selected = graph.nodes.filter(function (node) {
                     return node.id === selectedFlowNodeId;
@@ -1141,7 +1148,7 @@
         run();
     };
     function fullMermaid() {
-        return neighbourhood.active ? toMermaid(lastGraph, lastDirection, lightMode.matches) : lastCode;
+        return neighbourhood.active ? toMermaid(lastGraph, lastDirection, pageTheme.light) : lastCode;
     }
     $('btn-copy').onclick = function () {
         var b = $('btn-copy'), old = b.textContent;
@@ -1357,7 +1364,7 @@
     function configureChart() {
         if (typeof mermaid === 'undefined')
             return;
-        var light = lightMode.matches;
+        var light = pageTheme.light;
         mermaid.initialize({
             startOnLoad: false, theme: 'base', securityLevel: 'strict',
             flowchart: { htmlLabels: true, curve: 'basis', nodeSpacing: 34, rankSpacing: 44, useMaxWidth: false },
@@ -1372,10 +1379,13 @@
         });
     }
     configureChart();
-    lightMode.addEventListener('change', function () {
+    document.addEventListener('themechange', function () {
         configureChart();
-        if (drawnGraph && lastCode)
+        if (drawnGraph && lastCode) {
+            // The previous SVG remains visible until Mermaid completes the new one.
+            $('btn-svg').disabled = true;
             render(drawnGraph);
+        }
     });
     drawGutter();
     updateWsStatus();
