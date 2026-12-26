@@ -27,8 +27,8 @@ SSRS/RDL report definition and renders an explorable diagram.
 
 ## First run
 
-1. Download the v3.2.2 runtime ZIP from the
-   [GitHub release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v3.2.2)
+1. Download the v4.0.0 runtime ZIP from the
+   [GitHub release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v4.0.0)
    and extract it.
 2. Open `index.html` in a current Chromium, Firefox, or Edge browser. The
    runtime does not require a server or a database connection.
@@ -260,7 +260,7 @@ input and target database.
 
 ### Review a pasted join
 
-In the development build, load these declarations in ERD and choose
+Load these declarations in ERD and choose
 **Refresh**.
 
 ```sql
@@ -409,7 +409,7 @@ review shows the missing school pair and links to the declared foreign key.
 
 ### Compare tables, columns, keys and indexes
 
-In the development build, open ERD and paste this Before snapshot.
+Open ERD and paste this Before snapshot.
 
 ```sql
 CREATE TABLE dbo.Student (Id INT PRIMARY KEY, Name VARCHAR(100) NULL, Fee INT);
@@ -850,9 +850,11 @@ SQL Cartographer schema is not imported or changed; upgrade SQL Cartographer to 
 
 ## Exports
 
-- **Copy Mermaid** copies the deterministic Mermaid definition.
-- **Save SVG** saves the rendered diagram.
-- **Save draw.io** saves editable XML with source and provenance metadata.
+- **Copy Mermaid** copies the current diagram definition. When exploring
+  a neighbourhood, use **Copy full Mermaid** for the full filtered graph.
+- **Save SVG** saves the rendered diagram, including only the visible neighbourhood.
+- **Save draw.io** saves the full graph within the active dependency filters
+  as editable XML with source and provenance metadata.
 - **Copy narration prompt** creates a text prompt describing the diagram.
 
 Treat exported diagrams as review artifacts. Keep the source SQL with them and

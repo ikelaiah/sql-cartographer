@@ -18,13 +18,17 @@ dependencies, column lineage, report dependencies, and entity relationship
 diagrams from schema DDL. It runs locally in the browser: no backend, database
 connection, sign-in, or installation is required.
 
-In the development build, the Flowchart and ERD source editors highlight
-SQL in both themes. Flowchart colors follow the system theme. In ERD,
+The [v4.0.0 release](docs/releases/v4.0.0.md) adds tools for
+investigating joins, reviewing schema changes and exploring large databases.
+Both SQL editors highlight syntax, and Flowchart colours follow the system theme.
+
+In ERD, [review a pasted join](docs/USER_GUIDE.md#review-a-pasted-join)
+with **Join Detective** to see how a query can lose or repeat rows.
 **Compare schemas** reviews Before and After DDL, then lets you
 [investigate a selected change](docs/USER_GUIDE.md#investigate-a-selected-change)
 and download the review.
 
-In the development build, select a table in ERD and choose **Investigate
+Select a table in ERD and choose **Investigate
 impact** to trace reads, writes and dependent views before a drop or rename.
 The [school walkthrough](docs/USER_GUIDE.md#trace-a-column-to-a-report)
 follows a fee column through a view to a report. Review unknown dependencies
@@ -35,11 +39,11 @@ alongside the graph before sharing a JSON or Markdown assessment. See
 > database compiler. Treat diagrams as investigation aids and verify important
 > findings against the source SQL and target database.
 
-> **Trust model:** The v3.2.2 release asserts semantic relationships only
+> **Trust model:** SQL Cartographer asserts semantic relationships only
 > where static evidence supports them. Dynamic and ambiguous regions stay explicit.
 > See [Accuracy](docs/ACCURACY.md) and the [v2 accuracy contract](docs/V2_ACCURACY_CONTRACT.md).
 
-> **Breaking change (rename):** The project was renamed from *ProcFlow* to
+> **Upgrading from ProcFlow:** The project was renamed from *ProcFlow* to
 > *SQL Cartographer*. Browser-stored queries, ERD layouts, and workspace
 > exports created before the rename are not read by this version — see the
 > [CHANGELOG](CHANGELOG.md) for the full identifier mapping and what to
@@ -61,7 +65,8 @@ alongside the graph before sharing a JSON or Markdown assessment. See
 
 ## Quick start
 
-1. Download the runtime ZIP from the [v3.2.2 release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v3.2.2), or clone this repository.
+1. Download and extract the runtime ZIP from the
+   [v4.0.0 release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v4.0.0) or clone this repository.
 2. Open `index.html` in a current Chromium, Firefox, or Edge browser.
 3. Paste SQL or import local files, select a dialect or **Auto**, and choose
    **Refresh**.
@@ -72,7 +77,7 @@ alongside the graph before sharing a JSON or Markdown assessment. See
 
 ### Find and follow a definition
 
-In the current source build, **Find** searches the visible Flowchart graph
+**Find** searches the visible Flowchart graph
 after filtering. Choose **Object dependencies** to search across the loaded
 SQL units. A result identifies its owning file and unit when available.
 Conflicting definitions remain separate. An ambiguous reference lists the
@@ -227,7 +232,7 @@ in the browser.
 
 ## Supported dialects
 
-SQL Cartographer v3.2.2 supports Microsoft T-SQL, IBM DB2 SQL PL, PostgreSQL
+SQL Cartographer v4.0.0 supports Microsoft T-SQL, IBM DB2 SQL PL, PostgreSQL
 PL/pgSQL, and SQLite. Detection is automatic but can be overridden. Vendor
 extensions outside these tested constructs may produce diagnostics or reduced
 coverage; see [Accuracy](docs/ACCURACY.md).
@@ -302,13 +307,14 @@ learning path for users, contributors, and reviewers.
   are explicit, versioned, and fingerprint-pruned.
 - [ADR-003](docs/decisions/ADR-003-aggregates-derive-group-by.md) — why
   aggregates derive their `GROUP BY` from the remaining picks.
-- [v3.2.2 release note](docs/releases/v3.2.2.md) — current release details.
+- [v4.0.0 release note](docs/releases/v4.0.0.md) — new workflows and compatibility.
+- [v3.2.2 release note](docs/releases/v3.2.2.md) — theme fixes and Data Sources.
 - [v3.2.0 release note](docs/releases/v3.2.0.md) and
   [browser review](docs/plans/v3.2.0-review.md) — the minor release baseline.
 - [v3.2.0 specification](docs/plans/v3.2.0.md) and
   [implementation checklist](tasks/todo.md) — scope and delivery record.
-- [Release roadmap](docs/plans/v3.3.0-to-v5.0.0.md) — realistic v3.3.0–v5.0.0
-  scope, effort, release gates, and conditional major-version decisions.
+- [Original release roadmap](docs/plans/v3.3.0-to-v5.0.0.md) — proposed scope,
+  sequencing and release criteria.
 - [Historical roadmap](ROADMAP.md) — the v1.x / v2.0 accuracy workstreams,
   all shipped.
 

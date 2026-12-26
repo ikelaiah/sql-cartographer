@@ -45,12 +45,13 @@ match `package.json`.
 
 ## Current release
 
-[v3.2.2 — Readable menus and Data Sources](releases/v3.2.2.md)
+[v4.0.0 — Investigate joins and schema changes](releases/v4.0.0.md)
 
 ## Historical releases
 
 Canonical notes, newest first:
 
+- [v3.2.2 — Readable menus and Data Sources](releases/v3.2.2.md)
 - [v3.2.1 — Free canvas panning](releases/v3.2.1.md)
 - [v3.2.0](releases/v3.2.0.md)
 - [v3.1.0](releases/v3.1.0.md)

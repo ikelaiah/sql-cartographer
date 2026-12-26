@@ -15,9 +15,10 @@ This page is the map. Start with the row that matches you.
 | Understand a diagram | [USER_GUIDE.md — Reading the diagram](USER_GUIDE.md#reading-the-diagram) |
 | Build SQL from a schema | [QUERY_BUILDER.md](QUERY_BUILDER.md) |
 | Contribute | [CONTRIBUTING.md](../CONTRIBUTING.md) → [DEVELOPMENT.md](DEVELOPMENT.md) |
-| Review the current patch | [v3.2.1 release evidence](releases/v3.2.1.md) |
+| Review the latest release | [v4.0.0 workflows and verification](releases/v4.0.0.md) |
+| Check the previous patch | [v3.2.2 release evidence](releases/v3.2.2.md) |
 | Review the minor release baseline | [v3.2.0 release evidence](releases/v3.2.0.md) → [browser review](plans/v3.2.0-review.md) → [delivery checklist](../tasks/todo.md) |
-| Plan the next releases | [v3.3.0–v5.0.0 roadmap](plans/v3.3.0-to-v5.0.0.md) → [v3.3.0 plan](../tasks/v3.3.0-plan.md) → [checklist](../tasks/v3.3.0-todo.md) |
+| Review the original plan | [v3.3.0–v5.0.0 roadmap](plans/v3.3.0-to-v5.0.0.md) → [v3.3.0 plan](../tasks/v3.3.0-plan.md) → [checklist](../tasks/v3.3.0-todo.md) |
 
 ## Guides
 
