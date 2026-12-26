@@ -42,6 +42,19 @@ directory and open `http://127.0.0.1:8000/`.
 Choose **Guided lessons** for a short task with inspection steps. **Load sample**
 keeps the larger representative dialect examples for broader exploration.
 
+### Choose a theme
+
+Both pages follow the system appearance by default. Press the sun or moon
+beside **Local only** to switch directly between light and dark. The arrow
+opens **Theme options**, where a check mark identifies the current choice.
+Choose **Use system theme** to follow system changes again. Tab reaches
+both controls. Enter or Space activates them and Escape closes the options.
+
+An explicit choice travels in the page address as `#theme=light` or
+`#theme=dark`. Reloading or following the Flowchart and ERD links keeps
+that choice, even in the extracted ZIP. Opening a fresh address without a
+theme follows the system. The switch writes nothing to browser storage.
+
 ## Your first five minutes
 
 A tour of one click each. No input to prepare.
@@ -834,7 +847,7 @@ and receive a diagnostic rather than being silently guessed.
 ### Large inputs
 
 The Flowchart and ERD source editors highlight SQL as you type. The
-colors follow your system theme. At 100,000 characters and above, the
+colors follow your selected theme. At 100,000 characters and above, the
 editors show plain text and pause automatic re-analysis to keep typing
 responsive. Select **Refresh** to analyse the full text. Source text
 and coverage are preserved.

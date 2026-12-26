@@ -208,7 +208,28 @@
     view.value='flow';
     view.dispatchEvent(new Event('change'));
 
-    setTimeout(function(){
+    setTimeout(async function(){
+      const stage=get('stage');
+      const initialTheme=d.documentElement.dataset.theme;
+      const originalCode=get('mermaid-out').textContent;
+      const originalSVG=stage.querySelector('svg');
+      get('z-in').click();
+      const zoomed=stage.style.transform;
+      get('theme-toggle').click();
+      const opposite=initialTheme==='light'?'dark':'light';
+      results.push({name:'manual palette changes Mermaid and page links together',
+        pass:d.documentElement.dataset.theme===opposite&&get('mermaid-out').textContent!==originalCode&&
+          get('btn-svg').disabled&&
+          d.querySelector<HTMLAnchorElement>('.mode-link:not(.active)').hash==='#theme='+opposite});
+      get('theme-system').click();
+      for(let i=0;i<100&&stage.querySelector('svg')===originalSVG;i++){
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
+      results.push({name:'rapid theme changes restore system colours without refitting the chart',
+        pass:!!originalSVG&&stage.querySelector('svg')!==originalSVG&&!get('btn-svg').disabled&&stage.style.transform===zoomed&&
+          get('mermaid-out').textContent===originalCode&&d.documentElement.dataset.theme===initialTheme&&
+          !d.querySelector<HTMLAnchorElement>('.mode-link:not(.active)').hash});
+      get('z-out').click();
       var node=d.querySelector('#stage .node[data-source-start]'),
           beforeStart=get('sql').selectionStart,
           beforeEnd=get('sql').selectionEnd,

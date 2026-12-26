@@ -27,10 +27,8 @@
   --r:3px;
 }
 
-/* Opt-in light theme. The dark palette stays the default; users whose system
-   prefers light get a legible equivalent built from the same token names. */
-@media (prefers-color-scheme: light){
-  :root{
+/* The same resolved palette drives native controls, editors and diagrams. */
+:root[data-theme="light"]{
     --bg:#f4f6f8;
     --panel:#ffffff;
     --panel-2:#eef1f4;
@@ -52,9 +50,8 @@
     --jade:#116249;
     --coral:#a62a23;
     --steel:#24558e;
-  }
-  body{background-image:none}
 }
+:root[data-theme="light"] body{background-image:none}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -72,7 +69,7 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
   min-height:58px;padding:9px 16px;border-bottom:1px solid var(--rule);
   background:rgba(18,30,39,.96);box-shadow:0 1px 0 rgba(255,255,255,.02);
 }
-.brand-lockup{display:flex;align-items:baseline;gap:14px;min-width:0}
+.brand-lockup{display:flex;align-items:baseline;gap:14px;flex-shrink:0}
 .mark{font-family:var(--mono);font-weight:600;font-size:22px;letter-spacing:-.03em;margin:0}
 .top .mark{color:#e7eef3}
 .top .mark .caret{color:#e8a33d}
@@ -113,6 +110,31 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
 .privacy-popover ul{margin:4px 0 6px;padding-left:16px}
 .privacy-popover li{margin:2px 0}
 .privacy-verify{display:block;color:#8fc2ad}
+
+.theme-switch{display:flex;position:relative;flex:none;align-items:stretch;
+  background:#1e2b35;color:#e7eef3;border:1px solid #617789;border-radius:5px}
+.theme-switch button,.theme-switch summary{display:flex;align-items:center;justify-content:center;
+  background:transparent;border:0;color:inherit;font-size:12px;font-weight:600;
+  cursor:pointer;min-height:32px;padding:0 9px;gap:7px}
+.theme-switch summary{list-style:none;border-left:1px solid #617789;width:32px}
+.theme-switch summary::-webkit-details-marker{display:none}
+.theme-switch summary::after{content:"";width:6px;height:6px;transform:translateY(-2px) rotate(45deg);
+  border:solid currentColor;border-width:0 1.5px 1.5px 0}
+.theme-switch details[open] summary::after{transform:translateY(2px) rotate(225deg)}
+.theme-switch :is(button,summary):hover,.theme-switch details[open] summary{background:#344956}
+.top :is(button,summary,a):focus-visible{outline:2px solid #ffbf60;outline-offset:2px}
+#theme-toggle{width:110px}
+.theme-icon{font:20px/1 system-ui;color:#ffbf60}
+.theme-icon::before{content:"☀"}
+[data-theme="light"] .theme-icon::before{content:"☾"}
+#theme-options [role="group"]{position:absolute;top:calc(100% + 7px);right:0;z-index:2;
+  width:178px;background:var(--panel);color:var(--ink);padding:5px;border:1px solid var(--rule);
+  border-radius:5px;box-shadow:0 8px 25px #0003}
+#theme-options button{justify-content:flex-start;width:100%;min-height:38px}
+#theme-options button[aria-pressed="true"]{background:var(--chosen);color:var(--marigold)}
+#theme-options button[aria-pressed="true"]::after{content:"✓";margin-left:auto}
+#theme-options button:hover{background:var(--hover);color:var(--ink)}
+#theme-options button:focus-visible{outline-color:var(--marigold);outline-offset:-2px}
 
 .btn{
   background:var(--panel-2);border:1px solid var(--rule);border-radius:var(--r);
@@ -180,10 +202,8 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
 .sql-number{color:var(--marigold)}
 .sql-variable{color:var(--pin)}
 .sql-highlight .sql-comment{font-style:normal}
-@media (prefers-color-scheme:light){
-  .sql-keyword{color:#004ec2}
-  .sql-string{color:#a33212}
-}
+[data-theme="light"] .sql-keyword{color:#004ec2}
+[data-theme="light"] .sql-string{color:#a33212}
 @media (forced-colors:none){
   #sql.sql-colored,#erd-sql.sql-colored,#join-sql.sql-colored{color:transparent;caret-color:var(--ink);background:transparent}
   .sql-colored::selection{color:HighlightText;background:Highlight}
@@ -403,12 +423,23 @@ footer{flex:0 0 auto;padding:6px 16px;color:var(--ink-faint);font-size:10.5px;
   border-top:1px solid var(--rule);background:var(--toolbar);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
 
+@media (max-width:1460px){
+  .tagline{display:none}
+}
+@media (max-width:1200px){
+  #theme-toggle{width:38px}
+  .theme-label{display:none}
+  .top{flex-wrap:wrap}
+  .top-actions{flex:1 1 200px;justify-content:flex-end}
+}
 @media (max-width:900px){
   body{height:auto;min-height:100%;overflow:auto}
   .top{position:sticky;top:0;flex-wrap:wrap}
-  .brand-lockup{flex:1}
-  .tagline{display:none}
-  .top-actions{margin-left:auto}
+  .brand-lockup{flex:1 0 auto}
+  .top-actions{flex-basis:100%}
+  .privacy-disclosure{position:static}
+  .privacy-popover{left:auto;right:16px;top:54px;z-index:2}
+  .privacy-popover::before{display:none}
   .wrap{display:grid;grid-template-columns:1fr;flex:none;min-height:auto}
   .splitter{display:none}
   .pane{overflow:visible;min-height:0}
@@ -428,10 +459,14 @@ footer{flex:0 0 auto;padding:6px 16px;color:var(--ink-faint);font-size:10.5px;
   footer{white-space:normal}
 }
 @media (max-width:650px){
-  .top{gap:8px;padding:8px 10px}
+  .top{display:grid;grid-template-columns:1fr auto;gap:8px;padding:8px 10px}
   .mark{font-size:20px}
-  .privacy-disclosure{order:2}
-  .top-actions{order:3;flex-basis:100%;display:grid;grid-template-columns:1fr 1fr}
+  .privacy-disclosure{grid-row:1;grid-column:2}
+  .mode-link{min-width:0;padding:6px}
+  .privacy-popover{top:43px}
+  .theme-switch{justify-self:end}
+  #theme-toggle,.theme-switch summary{width:40px;min-height:40px}
+  .top-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;margin-left:0}
   .top-actions .btn{width:100%}
   .editor-head{align-items:flex-start}
   #proc-name{order:4;flex-basis:100%;margin-left:0!important}
@@ -443,7 +478,7 @@ footer{flex:0 0 auto;padding:6px 16px;color:var(--ink-faint);font-size:10.5px;
   .complexity-status{flex:1}
   .output-head .tabs{flex:1}
   .command-menus{margin-left:0}
-  .output-head .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .output-head .opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;gap:8px}
   .output-head .opt{justify-content:space-between}
   .output-head .opt select{min-width:0;max-width:120px}
 }
