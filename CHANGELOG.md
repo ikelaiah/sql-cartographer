@@ -4,6 +4,14 @@ All notable SQL Cartographer release changes are recorded here. Candidate
 entries identify their publication state. Detailed verification evidence lives
 in the canonical note under `docs/releases/`.
 
+## v4.1.1 — Diagram navigation and Query builder fixes
+
+Released 27 December 2026. See [the release note](docs/releases/v4.1.1.md).
+
+- Keep zoom controls below the diagram and fit the full chart after scrolling or resizing.
+- Bring keyboard-focused steps into view and improve control contrast in both themes.
+- Dock Query builder beside or below the ERD and keep the floating resize grip reachable.
+
 ## v4.1.0 — Themes and responsive workspaces
 
 Released 26 December 2026. See [the release note](docs/releases/v4.1.0.md).

@@ -47,12 +47,13 @@ match `package.json`.
 
 ## Current release
 
-[v4.1.0 — Themes and responsive workspaces](releases/v4.1.0.md)
+[v4.1.1 — Diagram navigation and Query builder fixes](releases/v4.1.1.md)
 
 ## Historical releases
 
 Canonical notes, newest first:
 
+- [v4.1.0 — Themes and responsive workspaces](releases/v4.1.0.md)
 - [v4.0.0 — Investigate joins and schema changes](releases/v4.0.0.md)
 - [v3.2.2 — Readable menus and Data Sources](releases/v3.2.2.md)
 - [v3.2.1 — Free canvas panning](releases/v3.2.1.md)
