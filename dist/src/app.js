@@ -957,6 +957,30 @@
         $('flow-legend').open = false;
         fit('overview');
     };
+    // The clipped canvas cannot scroll a tabbed SVG step into view natively.
+    stage.addEventListener('focusin', function (event) {
+        const target = event.target;
+        if (!(target instanceof Element) || !target.matches('.node:focus-visible'))
+            return;
+        const box = target.getBoundingClientRect(), frame = canvas.getBoundingClientRect();
+        const inspector = $('flow-inspector').getBoundingClientRect();
+        const right = inspector.top < frame.bottom && inspector.left > frame.left ? inspector.left : frame.right;
+        const gap = 6;
+        function shift(start, end, min, max) {
+            if (end - start > max - min - gap * 2)
+                return (min + max - start - end) / 2;
+            if (start < min + gap)
+                return min + gap - start;
+            return Math.min(0, max - gap - end);
+        }
+        const dx = shift(box.left, box.right, frame.left, right);
+        const dy = shift(box.top, box.bottom, frame.top, frame.bottom);
+        if (dx || dy) {
+            panX += dx;
+            panY += dy;
+            apply();
+        }
+    });
     $('flow-clear-focus').onclick = function () {
         beforeFind = null;
         flowFind.release();

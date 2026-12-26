@@ -297,6 +297,15 @@
       grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
       record('keyboard resize shrinks the window',
         get('qb-float').getBoundingClientRect().width<grownRect.width);
+      for(let step=0;step<24;step++){
+        for(const key of ['ArrowDown','ArrowRight']){
+          grip.dispatchEvent(new KeyboardEvent('keydown',{key,shiftKey:true,bubbles:true}));
+        }
+      }
+      const paneRect=get('view-erd-diagram').getBoundingClientRect();
+      const finalGrip=grip.getBoundingClientRect();
+      record('growing a floating builder keeps the resize grip inside the pane',
+        finalGrip.width>0&&finalGrip.right<=paneRect.right+1&&finalGrip.bottom<=paneRect.bottom+1);
       get('btn-qb-float').click();
 
       /* ---- disconnected problem and resolutions ---- */

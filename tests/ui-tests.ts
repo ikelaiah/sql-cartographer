@@ -771,6 +771,16 @@
               pass:!get('flow-inspector').hidden&&get('flow-inspector').getBoundingClientRect().top>=
                 get('z-fit').getBoundingClientRect().bottom});
             get('flow-clear-focus').click();
+            const lastStep=Array.from(d.querySelectorAll<SVGElement>('#stage .node[tabindex]')).pop();
+            get('canvas').dispatchEvent(new MouseEvent('mousedown',{button:0}));
+            w.dispatchEvent(new MouseEvent('mousemove',{clientX:-3000,clientY:-3000}));
+            w.dispatchEvent(new MouseEvent('mouseup'));
+            get('z-out').focus();
+            lastStep.focus();
+            const focusedBox=lastStep.getBoundingClientRect(),focusFrame=get('canvas').getBoundingClientRect();
+            results.push({name:'keyboard focus reveals a clipped diagram step without selecting it',
+              pass:d.activeElement===lastStep&&focusedBox.bottom>focusFrame.top&&focusedBox.top<focusFrame.bottom&&
+                focusedBox.right>focusFrame.left&&focusedBox.left<focusFrame.right&&get('flow-inspector').hidden});
             get('flow-legend').open=true;
             get('z-fit').click();
             const chartRect=get('canvas').getBoundingClientRect();

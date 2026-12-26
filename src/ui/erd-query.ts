@@ -726,9 +726,10 @@
   const floatBtn=$('btn-qb-float');
   function setFloating(floating:boolean):void {
     if(!floating&&floatEl.classList.contains('floating')){
+      if(document.activeElement===resizeEl) collapseBtn.focus({preventScroll:true});
       endDrag();
       endResize();
-      for(const property of ['left','right','top','width','height','max-height']){
+      for(const property of ['left','right','top','width','height']){
         floatEl.style.removeProperty(property);
       }
     }
@@ -856,15 +857,16 @@
     } catch(_err){ /* pointer capture is best-effort */ }
   }
 
+  function positionBuilder(left:number,top:number):void {
+    var parent=floatEl.offsetParent as HTMLElement;
+    if(!parent) return;
+    floatEl.style.left=Math.max(0,Math.min(parent.clientWidth-floatEl.offsetWidth,left))+'px';
+    floatEl.style.top=Math.max(0,Math.min(parent.clientHeight-floatEl.offsetHeight,top))+'px';
+  }
+
   function moveDrag(event: PointerEvent): void {
     if(!dragging) return;
-    var parent=floatEl.offsetParent as HTMLElement;
-    var maxLeft=parent?parent.clientWidth-60:0;
-    var maxTop=parent?parent.clientHeight-60:0;
-    var left=Math.max(-40,Math.min(maxLeft,dragOriginLeft+event.clientX-dragStartX));
-    var top=Math.max(0,Math.min(maxTop,dragOriginTop+event.clientY-dragStartY));
-    floatEl.style.left=left+'px';
-    floatEl.style.top=top+'px';
+    positionBuilder(dragOriginLeft+event.clientX-dragStartX,dragOriginTop+event.clientY-dragStartY);
   }
 
   function endDrag(): void {
@@ -878,7 +880,6 @@
     event.preventDefault();
     var rect=floatEl.getBoundingClientRect();
     anchorToLeftTop();
-    floatEl.style.maxHeight='none';
     floatEl.style.width=rect.width+'px';
     floatEl.style.height=rect.height+'px';
     resizeStartX=event.clientX;
@@ -894,15 +895,15 @@
 
   function moveResize(event: PointerEvent): void {
     if(!resizing) return;
-    var parent=floatEl.offsetParent as HTMLElement;
-    var maxWidth=parent?parent.clientWidth-20:1200;
-    var maxHeight=parent?parent.clientHeight-20:1200;
-    var width=Math.max(QB_MIN_WIDTH,
-      Math.min(maxWidth,resizeStartW+event.clientX-resizeStartX));
-    var height=Math.max(QB_MIN_HEIGHT,
-      Math.min(maxHeight,resizeStartH+event.clientY-resizeStartY));
-    floatEl.style.width=width+'px';
-    floatEl.style.height=height+'px';
+    resizeBuilder(resizeStartW+event.clientX-resizeStartX,resizeStartH+event.clientY-resizeStartY);
+  }
+
+  function resizeBuilder(width:number,height:number):void {
+    const parent=floatEl.offsetParent as HTMLElement;
+    if(!parent) return;
+    floatEl.style.width=Math.min(parent.clientWidth,Math.max(QB_MIN_WIDTH,width))+'px';
+    floatEl.style.height=Math.min(parent.clientHeight,Math.max(QB_MIN_HEIGHT,height))+'px';
+    positionBuilder(floatEl.offsetLeft,floatEl.offsetTop);
   }
 
   function endResize(): void {
@@ -923,9 +924,7 @@
     else height-=step;
     event.preventDefault();
     anchorToLeftTop();
-    floatEl.style.maxHeight='none';
-    floatEl.style.width=Math.max(QB_MIN_WIDTH,width)+'px';
-    floatEl.style.height=Math.max(QB_MIN_HEIGHT,height)+'px';
+    resizeBuilder(width,height);
   }
 
   /* Hovering a join card lights up the exact edge and both endpoint cards,
@@ -970,9 +969,13 @@
     floatBtn.addEventListener('click',function(){setFloating(!floatEl.classList.contains('floating'));});
     // The divider can narrow the pane without a window resize.
     if(typeof ResizeObserver!=='undefined'){
-      new ResizeObserver(function(){
-        if(floatEl.classList.contains('floating')&&floatEl.offsetWidth&&!floatBtn.offsetWidth) setFloating(false);
-      }).observe(floatEl.parentElement);
+      const observer=new ResizeObserver(function(){
+        if(!floatEl.classList.contains('floating')||!floatEl.offsetWidth) return;
+        if(!floatBtn.offsetWidth) setFloating(false);
+        else if(floatEl.style.left) positionBuilder(floatEl.offsetLeft,floatEl.offsetTop);
+      });
+      observer.observe(floatEl.parentElement);
+      observer.observe(floatEl);
     }
     if(closeBtn) closeBtn.addEventListener('click',function(){ setActive(false); toggleBtn.focus(); });
     if(collapseBtn) collapseBtn.addEventListener('click',function(){

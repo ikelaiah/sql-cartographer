@@ -153,6 +153,9 @@ The **Diagram key** lists the provenance and relationship kinds present in the
 current view. A node click opens context only; **Go to source** and **Open
 object** are explicit navigation actions.
 
+Use Tab or Shift+Tab to move between steps. The canvas pans to reveal the
+focused step without selecting it. Press Enter or Space to inspect it.
+
 Both workspaces keep zoom controls below the drawing. Drag the flow canvas
 or a diagram node to pan without selecting it. The **+** and **−** buttons
 zoom around the centre. Hold Ctrl or Command while scrolling to zoom around
@@ -792,7 +795,10 @@ otherwise. Collapse it to give the diagram more space without losing picks.
 
 On wide screens, choose **Float** to move the builder by its header or
 resize it with the corner grip. Arrow keys also work on the grip. Choose
-**Dock** to return to the shared layout. The builder includes these controls.
+**Dock** to return to the shared layout. The floating panel stays within
+the diagram pane. If narrowing the pane hides the resize grip, keyboard
+focus moves from the grip to the collapse button. The builder includes
+these controls.
 
 - **Dialect**, **Distinct**, a row cap, and **Comments** for the provenance
   header. The SQL is marked up with syntax colours and **Copy SQL** copies the
