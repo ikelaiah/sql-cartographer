@@ -42,6 +42,31 @@ order and p95 uses observation 19. Local machine load varied between runs.
 
 ### ERD interactions
 
+#### UI polish recheck, 27 December 2026
+
+The same harness ran on Windows with Chrome 159 and Firefox 157 after
+the builder changes in `40a6342`. These are **warm p95 milliseconds** for
+20 runs. Other checks ran concurrently during parts of the first pass.
+
+| Browser | Tables | Overview | Broad search | One hop | Clear stale drawing on edit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chrome | 100 | 67.5 | 33.6 | 136.8 | 38.7 |
+| Firefox | 100 | 83 | 34 | 269 | 45 |
+| Chrome | 500 | 150.1 | 36.3 | 138.1 | 66.5 |
+| Firefox | 500 | 133 | 47 | 200 | 42 |
+| Chrome | 1,000 | 316.9 | 32.9 | 123.6 | 42 |
+| Firefox | 1,000 | 430 | 53 | 336 | 78 |
+| Firefox, isolated repeat | 1,000 | 233 | 50 | 182 | 40 |
+
+Firefox exceeded the 250 ms one-hop target at 1,000 tables on the first
+pass. A fresh run with no concurrent checks met it. The 100-table case
+with expanded columns also warrants attention. Every size retained the
+60-card, 118-route projection and passed the paging and replacement checks.
+The Node 25.8.1 dependency benchmark recorded median analysis times of
+50.9, 282.2 and 576.8 ms for 100, 750 and 2,000 definitions respectively.
+
+#### Original Explorer measurements
+
 | Browser | Tables / FKs | Overview | Broad search | One hop | Clear stale drawing on edit |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Chrome | 100 / 200 | 233.5 / 49.8 / 50 | 25.6 / 33.2 / 33.6 | 384.3 / 182.3 / 196.2 | 57.6 / 27.8 / 31.5 |

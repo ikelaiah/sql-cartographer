@@ -6,6 +6,7 @@
   --toolbar:#16232c;
   --canvas:#101b23;
   --rule:#2b3d4a;
+  --control-border:#758b9b;
   --rule-soft:#233542;
   --ink:#e7eef3;
   --ink-dim:#adc1cf;
@@ -36,6 +37,7 @@
     --toolbar:#f0f3f6;
     --canvas:#fafbfc;
     --rule:#d3dae1;
+    --control-border:#73808e;
     --rule-soft:#e2e7ec;
     --ink:#1c2b36;
     --ink-dim:#4c5f6e;
@@ -137,7 +139,7 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
 #theme-options button:focus-visible{outline-color:var(--marigold);outline-offset:-2px}
 
 .btn{
-  background:var(--panel-2);border:1px solid var(--rule);border-radius:var(--r);
+  background:var(--panel-2);border:1px solid var(--control-border);border-radius:var(--r);
   padding:7px 13px;cursor:pointer;color:var(--ink);
   font-family:var(--cond);text-transform:uppercase;letter-spacing:.08em;font-size:11px;font-weight:600;
   transition:border-color .15s,background .15s;
@@ -159,7 +161,7 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
   gap:0;background:var(--rule);flex:1;min-height:0}
 .splitter{position:relative;background:var(--bg);cursor:col-resize;touch-action:none}
 .splitter::before{content:"";position:absolute;top:0;bottom:0;left:calc(50% - .5px);
-  width:1px;background:var(--rule)}
+  width:1px;background:var(--control-border)}
 .splitter:hover::before,.splitter.active::before{background:var(--marigold);width:2px;
   left:calc(50% - 1px)}
 .splitter:focus-visible{outline:2px solid var(--marigold);outline-offset:-2px}
@@ -278,7 +280,7 @@ button,select,textarea,input{font-family:inherit;font-size:inherit;color:inherit
 .opts{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .opt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-dim)}
 .opt.off{opacity:.42}
-select{background:var(--panel-2);border:1px solid var(--rule);border-radius:var(--r);padding:4px 7px;font-size:12px}
+select{background:var(--panel-2);border:1px solid var(--control-border);border-radius:var(--r);padding:4px 7px;font-size:12px}
 input[type=checkbox]{accent-color:var(--marigold);width:14px;height:14px}
 .command-menu{position:relative}
 .command-menu>summary{display:flex;align-items:center;gap:7px;list-style:none;white-space:nowrap}
@@ -368,6 +370,7 @@ input[type=checkbox]{accent-color:var(--marigold);width:14px;height:14px}
 #stage .node[role="button"]{cursor:pointer}
 #stage .node.flow-node-selected :is(rect,polygon,ellipse,path){stroke:var(--marigold)!important;stroke-width:3px!important}
 #stage .node.flow-node-muted{opacity:.24}
+#stage .node:focus-visible{opacity:1;outline:3px solid var(--marigold);outline-offset:2px}
 #stage .edgePath.flow-edge-connected path{stroke:var(--marigold)!important;stroke-width:2.8px!important}
 #stage .edgePath.flow-edge-muted path{opacity:.12}
 .flow-inspector{position:absolute;z-index:4;top:12px;right:12px;display:flex;flex-direction:column;gap:9px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 76px);overflow:auto;padding:13px;background:var(--panel);border:1px solid var(--rule);box-shadow:0 8px 26px #0006}
@@ -526,7 +529,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
   transform-origin:0 0;transform:scale(var(--erd-zoom,1))}
 .erd-overlay{position:absolute;top:0;left:0;pointer-events:none;z-index:0}
 .zoomed-out #erd-overlay text{display:none}
-.erd-card{position:absolute;width:260px;background:var(--panel);border:1px solid var(--rule);
+.erd-card{position:absolute;width:260px;background:var(--panel);border:1px solid var(--control-border);
   border-radius:5px;overflow:hidden;cursor:grab;transition:border-color .15s;align-self:start}
 .erd-card.moving{cursor:grabbing;z-index:30;box-shadow:0 14px 30px rgba(0,0,0,.5);
   user-select:none}
@@ -546,7 +549,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .diagram-find .opt{min-width:0}
 .diagram-find input[type=search]::-webkit-search-cancel-button{display:none}
 .diagram-find input{
-  width:145px;max-width:100%;padding:5px 7px;border:1px solid var(--rule);border-radius:3px;
+  width:145px;max-width:100%;padding:5px 7px;border:1px solid var(--control-border);border-radius:3px;
   background:var(--editor);color:var(--ink);font:12px var(--mono)
 }
 .diagram-find [role=status]{font:11px var(--mono);color:var(--ink-dim)}
@@ -568,7 +571,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .diagram-find :is(input,button):focus-visible{outline:2px solid var(--steel);outline-offset:1px}
 .erd-cols li.find-current{outline:2px solid var(--steel);outline-offset:-2px}
 .find-declaration{font:12px/1.5 var(--mono);overflow-wrap:anywhere;margin:6px 0}
-#stage .node.find-match{outline:2px dashed var(--steel);outline-offset:3px}
+#stage .node.find-match:not(:focus-visible){outline:2px dashed var(--steel);outline-offset:3px}
 @media(max-width:650px){
   .output-head .diagram-find{grid-column:1/-1}
 }
@@ -581,8 +584,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     }
   }
 }
-.erd-card.unresolved{border-style:dashed;border-color:#6b3a38;background:var(--danger-bg)}
-.erd-card.erd-view{border-color:#2f4a63}
+.erd-card.unresolved{border-style:dashed;border-color:var(--coral);background:var(--danger-bg)}
+.erd-card.erd-view{border-color:var(--steel)}
 .erd-card header{display:flex;align-items:center;gap:8px;padding:8px 10px;
   border-bottom:1px solid var(--rule);background:var(--toolbar)}
 .erd-card h3{margin:0;font-size:13px;font-family:var(--mono);font-weight:600;
@@ -598,7 +601,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .erd-pin:hover{color:var(--ink)}
 .erd-pin.pinned{color:var(--pin)}
 .erd-pin:focus-visible{outline:2px solid var(--marigold);outline-offset:1px}
-.erd-card.pinned{border-color:#4d3a5c;box-shadow:0 0 0 1px rgba(201,154,224,.28)}
+.erd-card.pinned{border-color:var(--pin);box-shadow:0 0 0 1px rgba(201,154,224,.28)}
 .erd-layout-direction{display:flex;align-items:center;justify-content:space-between;
   gap:8px;padding:7px 8px}
 .erd-layout-direction select{min-width:120px}
@@ -714,8 +717,8 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 
 /* Query builder shares the diagram pane unless explicitly floated. */
 .qb-float{
-  position:absolute;right:14px;top:56px;z-index:6;display:flex;flex-direction:column;
-  width:min(540px,calc(100% - 28px));max-height:min(74vh,760px);
+  position:absolute;right:14px;top:0;z-index:6;display:flex;flex-direction:column;
+  width:min(540px,calc(100% - 28px));max-width:100%;max-height:100%;
   border:1px solid var(--rule);border-radius:5px;background:var(--panel);
   box-shadow:0 18px 44px rgba(0,0,0,.5);overflow:hidden
 }
