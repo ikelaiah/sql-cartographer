@@ -18,8 +18,8 @@ dependencies, column lineage, report dependencies, and entity relationship
 diagrams from schema DDL. It runs locally in the browser: no backend, database
 connection, sign-in, or installation is required.
 
-The [v4.0.0 release](docs/releases/v4.0.0.md) adds tools for
-investigating joins, reviewing schema changes and exploring large databases.
+The [v4.1.0 release](docs/releases/v4.1.0.md) adds **Go to diagram** and
+**Back to SQL** so you can keep your place in long scripts on smaller screens.
 Both editors highlight SQL. Use the sun or moon in the header to switch
 between light and dark, or choose **Use system theme** from the adjacent menu.
 
@@ -67,7 +67,7 @@ alongside the graph before sharing a JSON or Markdown assessment. See
 ## Quick start
 
 1. Download and extract the runtime ZIP from the
-   [v4.0.0 release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v4.0.0) or clone this repository.
+   [v4.1.0 release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v4.1.0) or clone this repository.
 2. Open `index.html` in a current Chromium, Firefox, or Edge browser.
 3. Paste SQL or import local files, select a dialect or **Auto**, and choose
    **Refresh**.
@@ -233,7 +233,7 @@ in the browser.
 
 ## Supported dialects
 
-SQL Cartographer v4.0.0 supports Microsoft T-SQL, IBM DB2 SQL PL, PostgreSQL
+SQL Cartographer v4.1.0 supports Microsoft T-SQL, IBM DB2 SQL PL, PostgreSQL
 PL/pgSQL, and SQLite. Detection is automatic but can be overridden. Vendor
 extensions outside these tested constructs may produce diagnostics or reduced
 coverage; see [Accuracy](docs/ACCURACY.md).
@@ -308,6 +308,7 @@ learning path for users, contributors, and reviewers.
   are explicit, versioned, and fingerprint-pruned.
 - [ADR-003](docs/decisions/ADR-003-aggregates-derive-group-by.md) — why
   aggregates derive their `GROUP BY` from the remaining picks.
+- [v4.1.0 release note](docs/releases/v4.1.0.md) — themes and responsive workspaces.
 - [v4.0.0 release note](docs/releases/v4.0.0.md) — new workflows and compatibility.
 - [v3.2.2 release note](docs/releases/v3.2.2.md) — theme fixes and Data Sources.
 - [v3.2.0 release note](docs/releases/v3.2.0.md) and

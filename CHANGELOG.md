@@ -4,6 +4,14 @@ All notable SQL Cartographer release changes are recorded here. Candidate
 entries identify their publication state. Detailed verification evidence lives
 in the canonical note under `docs/releases/`.
 
+## v4.1.0 — Themes and responsive workspaces
+
+Released 26 December 2026. See [the release note](docs/releases/v4.1.0.md).
+
+- Switch between light, dark and system themes in Flowchart and ERD.
+- Jump between a long script and its diagram on smaller screens without losing your place.
+- Read larger SQL text and find steps or tables from a consistent toolbar position.
+
 ## v4.0.0 — Investigate joins and schema changes
 
 Released 26 December 2026. See [the release note](docs/releases/v4.0.0.md).
