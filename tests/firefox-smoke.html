@@ -13,12 +13,39 @@ iframe{position:absolute;width:1280px;height:800px;left:-10000px}
 <body>
 <h1>SQL Cartographer Firefox smoke</h1>
 <p id="summary">Running…</p>
+<script src="../dist/tests/impact-scale.js"></script>
 <iframe id="app" src="../index.html"></iframe>
 <iframe id="erd" src="../erd.html"></iframe>
 <script>
 (function(){
   var appFrame=document.getElementById('app'), erdFrame=document.getElementById('erd');
   var checks=[], pending={app:false,erd:false};
+  async function checkExplorer(w,d,get){
+    const storage=()=>JSON.stringify([w.localStorage,w.sessionStorage,w.location.href]);
+    const before=storage();
+    get('opt-dialect').value='tsql';
+    get('opt-scope').value='dependencies';
+    get('sql').value=estateWorkload(250).files[0].text;
+    get('sql').dispatchEvent(new Event('input'));
+    get('btn-draw').click();
+    checks.push(!!get('estate-start-search')&&!d.querySelector('#stage svg'));
+    get('estate-start-cycles').click();
+    checks.push(d.querySelectorAll('.estate-start .estate-path article').length===2);
+    const find=get('flow-find');
+    find.value='dbo.Reader0244';
+    find.dispatchEvent(new Event('input'));
+    find.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    const deadline=Date.now()+10000;
+    while(!d.querySelector('#stage .node')&&Date.now()<deadline){
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    checks.push(d.querySelectorAll('#stage .node').length===2&&
+      get('flow-inspector-title').textContent.includes('Reader0244')&&
+      get('mermaid-out').textContent.includes('250 objects and 249 links omitted'));
+    find.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    checks.push(!d.querySelector('#stage svg')&&
+      d.querySelector('.estate-start .estate-path')?.textContent.includes('Closed path')&&storage()===before);
+  }
   function maybeFinish(){
     if(!pending.app||!pending.erd) return;
     var pass=checks.every(function(value){return value;});
@@ -44,8 +71,14 @@ iframe{position:absolute;width:1280px;height:800px;left:-10000px}
     get('btn-report-apply').click();
     checks.push(/1 report/.test(get('report-status').textContent||''));
     checks.push(typeof w.toDrawio==='function'&&typeof w.buildWorkspaceSnapshot==='function');
-    setTimeout(function(){
+    setTimeout(async function(){
       checks.push(!!d.querySelector('#stage svg'));
+      try{
+        await checkExplorer(w,d,get);
+      }catch(error){
+        console.error(error);
+        checks.push(false);
+      }
       pending.app=true;
       maybeFinish();
     },1000);

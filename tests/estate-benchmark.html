@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Estate Explorer benchmark</title>
+<h1>Estate Explorer benchmark</h1>
+<p id="status">Keep this tab visible until all samples finish.</p>
+<iframe title="Schema diagram" width="1366" height="768"></iframe>
+<pre id="samples"></pre>
+<script src="../dist/tests/impact-scale.js"></script>
+<script>
+// Serve on loopback. The harness wraps runtime functions only in the test
+// frame. The same page can measure an earlier build without Explorer.
+const frame=document.querySelector('iframe'),statusLine=document.querySelector('#status');
+const output=document.querySelector('#samples'),params=new URLSearchParams(location.search);
+const now=()=>performance.now();
+function check(ok,message){if(!ok) throw Error(message);}
+const round=x=>Math.round(x*100)/100;
+async function measure(size){
+  const data=impactWorkload(size);
+  await new Promise(resolve=>{frame.onload=resolve;frame.src='../erd.html';});
+  const w=frame.contentWindow,d=w.document,get=id=>d.getElementById(id);
+  const editor=get('erd-sql'),find=get('erd-find'),overlay=get('erd-overlay');
+  const explorer=!!w.estateOrder,rows=[],tasks=[];
+  const observer=PerformanceObserver.supportedEntryTypes.includes('longtask')?
+    new PerformanceObserver(entries=>tasks.push(...entries.getEntries().map(t=>round(t.duration)))):null;
+  observer?.observe({type:'longtask'});
+  const nextFrame=()=>new Promise(resolve=>w.requestAnimationFrame(resolve));
+  const paint=async()=>{await nextFrame();await nextFrame();};
+  const cards=()=>d.querySelectorAll('.erd-card').length;
+  const edges=()=>overlay.querySelectorAll('path[data-relationship]').length;
+  let sample=null,schema=null;
+  function wrap(target,key,metric,after){
+    const fn=target[key];
+    target[key]=function(...args){
+      const start=now(),result=fn.apply(this,args);
+      if(sample) sample[metric]=(sample[metric]||0)+now()-start;
+      if(after) after(result,args);
+      return result;
+    };
+  }
+  wrap(w,'schemaResolve','resolution');
+  wrap(w,'parseSchema','parseTotal',result=>{schema=result;});
+  wrap(w,'erdAutoLayout','layout',(_,args)=>{
+    if(sample){
+      sample.layoutNodes=args[0].entities.length;
+      sample.layoutLinks=args[0].relationships.length;
+    }
+  });
+  if(explorer){
+    wrap(w,'schemaEstate','model');
+    wrap(w,'indexEstate','index',result=>wrap(result,'groupBy','grouping'));
+    wrap(w,'estateOrder','cycles');
+  }
+  // Approximate each overlay pass from setting its width to its last
+  // inserted SVG element. Sum repeated passes in the same interaction.
+  const set=overlay.setAttribute,append=overlay.appendChild;
+  let last=0;
+  overlay.setAttribute=function(key,value){
+    if(key==='width') last=now();
+    return set.call(this,key,value);
+  };
+  overlay.appendChild=function(child){
+    const result=append.call(this,child);
+    if(sample&&last){
+      const end=now();
+      sample.routing=(sample.routing||0)+end-last;
+      last=end;
+    }
+    return result;
+  };
+  async function timed(key,action){
+    const t=now();
+    action();
+    await paint();
+    sample[key]=now()-t;
+  }
+  function search(value){
+    find.focus();
+    find.value=value;
+    find.dispatchEvent(new w.Event('input',{bubbles:true}));
+  }
+  function refresh(text){
+    editor.value=text;
+    get('btn-erd-draw').click();
+  }
+  await paint();
+  for(let run=0;run<=20;run++){
+    statusLine.textContent=size+' tables · run '+run+' of 20';
+    sample={run};
+    await timed('ready',()=>refresh(data.ddl));
+    check(schema.stats.tables===size&&schema.relationships.length===data.edges&&
+      schema.relationships.every(r=>r.resolution==='exact'),'Unexpected schema or FK resolution');
+    check(explorer?get('estate-start-search')&&!cards()&&!edges():cards()===size&&edges()===data.edges,
+      'Wrong initial projection');
+    sample.dom=d.getElementsByTagName('*').length;
+    if(!explorer){
+      sample.initialRouting=sample.routing;
+      sample.initialLayout=sample.layout;
+      sample.initialNodes=sample.layoutNodes;
+      sample.initialLinks=sample.layoutLinks;
+      delete sample.routing;
+    }
+    sample.parse=sample.parseTotal-sample.resolution;
+    await timed('broad',()=>search('K0'));
+    check(get('erd-find-count').textContent.includes(String(size-2)),'Wrong broad search count');
+    await timed('noMatch',()=>search('NotInThisWorkload'));
+    await timed('clear',()=>search(''));
+    if(explorer){
+      await timed('order',()=>get('estate-start-cycles').click());
+      check(d.querySelector('.estate-order-summary').textContent.includes(size===100?'No confirmed cycles':'1 cycle group'),'Wrong cycle count');
+      get('estate-start-cycles').click();
+      search('dbo.Student');
+      await paint();
+      await timed('hop',()=>find.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+      check(cards()===60&&edges()===118&&sample.layoutNodes===60&&sample.layoutLinks===118,'Wrong hub projection');
+      sample.hopDom=d.getElementsByTagName('*').length;
+      sample.hopRouting=sample.routing;
+      sample.hopLayout=sample.layout;
+      sample.hopNodes=sample.layoutNodes;
+      sample.hopLinks=sample.layoutLinks;
+      delete sample.routing;
+      const next=[...d.querySelectorAll('.neighbourhood button')].find(b=>b.textContent==='Next');
+      const pages=Math.ceil((size-2)/59);
+      const seen=new Set();
+      for(let i=1;i<=pages;i++){
+        if(i===pages) await timed('lastPage',()=>next.click());
+        else if(i>1) next.click();
+        for(const p of overlay.querySelectorAll('path[data-relationship]')) seen.add(p.dataset.relationship);
+      }
+      check(next.disabled&&seen.size===2*(size-2),'Incomplete neighbour pages');
+    }
+    const start=now(),code=w.toMermaidER(schema);
+    sample.export=now()-start;
+    check(code.includes('relationships='+data.edges),'Incomplete export');
+    sample.heapMiB=w.performance.memory?.usedJSHeapSize/1048576||null;
+    if(explorer){
+      await timed('cancel',()=>{
+        editor.value='CREATE TABLE Cancelled(Id INT);'.padEnd(100001,' ');
+        editor.dispatchEvent(new w.Event('input',{bubbles:true}));
+      });
+      check(!cards()&&!edges()&&get('btn-estate').disabled,'Stale projection after edit');
+    }
+    await timed('replace',()=>refresh('CREATE TABLE Replacement(Id INT PRIMARY KEY);'));
+    check(cards()===1&&!edges()&&schema.entities[0].name==='Replacement','Stale schema after replacement');
+    for(const key of ['layout','layoutNodes','layoutLinks','routing']) delete sample[key];
+    for(const [key,value] of Object.entries(sample)) if(typeof value==='number') sample[key]=round(value);
+    rows.push(sample);
+    sample=null;
+    refresh('');
+    await paint();
+  }
+  observer?.disconnect();
+  const summary={};
+  for(const key of Object.keys(rows[0])){
+    if(key==='run'||rows[0][key]===null) continue;
+    const sorted=rows.slice(1).map(row=>row[key]).sort((a,b)=>a-b);
+    summary[key]={cold:rows[0][key],median:round((sorted[9]+sorted[10])/2),p95:sorted[18]};
+  }
+  return {size,seed:data.seed,edges:data.edges,explorer,summary,rows,longTasks:observer?tasks:null};
+}
+(async()=>{
+  const results={browser:navigator.userAgent,build:params.get('build'),mode:location.protocol,
+    theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',workloads:[]};
+  for(const size of [100,500,1000]){
+    if(params.has('size')&&Number(params.get('size'))!==size) continue;
+    results.workloads.push(await measure(size));
+    output.textContent=JSON.stringify(results,null,2);
+  }
+  statusLine.textContent='Complete';
+})().catch(error=>{statusLine.textContent='Failed · '+error.message;console.error(error);});
+</script>
+</html>
