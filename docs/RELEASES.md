@@ -28,13 +28,15 @@ release and points here and to `CHANGELOG.md` for the history.
 5. Publish the GitHub release from that tag with the runtime ZIP and checksum:
 
    ```text
-   gh release create vX.Y.Z \
+   sed '1,2d' docs/releases/vX.Y.Z.md | gh release create vX.Y.Z --verify-tag \
      --title "vX.Y.Z — <title>" \
-     --notes-file docs/releases/vX.Y.Z.md \
+     --notes-file - \
      .release/sql-cartographer-vX.Y.Z.zip .release/SHA256SUMS.txt
    ```
 
-   Verify the uploaded ZIP digest against `.release/SHA256SUMS.txt`.
+   The command skips the note's heading and blank line because GitHub displays
+   the title separately. Verify the body and check the uploaded ZIP digest
+   against `.release/SHA256SUMS.txt`.
 6. Rebuild `dist/` before merging any source change; the correctness workflow
    fails when the committed generated JavaScript is stale.
 
@@ -45,12 +47,13 @@ match `package.json`.
 
 ## Current release
 
-[v4.0.0 — Investigate joins and schema changes](releases/v4.0.0.md)
+[v4.1.0 — Themes and responsive workspaces](releases/v4.1.0.md)
 
 ## Historical releases
 
 Canonical notes, newest first:
 
+- [v4.0.0 — Investigate joins and schema changes](releases/v4.0.0.md)
 - [v3.2.2 — Readable menus and Data Sources](releases/v3.2.2.md)
 - [v3.2.1 — Free canvas panning](releases/v3.2.1.md)
 - [v3.2.0](releases/v3.2.0.md)

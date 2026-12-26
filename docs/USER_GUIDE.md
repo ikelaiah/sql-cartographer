@@ -27,8 +27,8 @@ SSRS/RDL report definition and renders an explorable diagram.
 
 ## First run
 
-1. Download the v4.0.0 runtime ZIP from the
-   [GitHub release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v4.0.0)
+1. Download the v4.1.0 runtime ZIP from the
+   [GitHub release](https://github.com/ikelaiah/sql-cartographer/releases/tag/v4.1.0)
    and extract it.
 2. Open `index.html` in a current Chromium, Firefox, or Edge browser. The
    runtime does not require a server or a database connection.
