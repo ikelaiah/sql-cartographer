@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const repositoryRoot = process.env.SQL_CARTOGRAPHER_SMOKE_ROOT
   ? resolve(process.env.SQL_CARTOGRAPHER_SMOKE_ROOT)
   : dirname(dirname(fileURLToPath(import.meta.url)));
-const smokePage = join(repositoryRoot, "index.html");
+const erd = process.argv.includes("--erd");
+const smokePage = join(repositoryRoot, erd ? "erd.html" : "index.html");
 const explicitBrowser = (process.env.CHROME_PATH || "").trim();
 
 function browserCandidates() {
@@ -93,7 +94,9 @@ if (!existsSync(smokePage)) {
         fail(`browser exited with status ${result.status}`, result.stderr || output);
       } else if (!/data-sql-cartographer-ready="true"/.test(output)) {
         fail("application did not initialize its local runtime", output || result.stderr);
-      } else if (!/data-workspace-optin="1"/.test(output)) {
+      } else if (!/id="estate-dialog"/.test(output) || !/class="neighbourhood"/.test(output)) {
+        fail("Estate Explorer failed to initialize", fileUrl);
+      } else if (!erd && !/data-workspace-optin="1"/.test(output)) {
         /* v1.8.0 extended local-only check: the app must initialise with
            workspace persistence marked opt-in. Nothing is written to or
            restored from browser storage on load — Save/Restore/Forget are the

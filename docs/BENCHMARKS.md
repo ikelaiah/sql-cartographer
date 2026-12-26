@@ -1,5 +1,144 @@
 # Browser benchmarks
 
+## Database Estate Explorer
+
+### What the fixtures establish
+
+| Input | Expected evidence | Limits |
+| --- | --- | --- |
+| T-SQL | Bracketed procedure names, reciprocal EXEC calls, selecting the caller's statement | Temporary objects have no target definition |
+| DB2 SQL PL | Quoted procedure names and reciprocal CALL statements | A missing callee keeps its use site only |
+| PL/pgSQL | Dollar-quoted bodies with calls to quoted procedures | Dynamic SQL cannot establish a confirmed call |
+| SQLite | Quoted views with reciprocal reads | Reads do not form a routine call cycle |
+| Shared ERD parser | Bracketed, double-quoted and qualified FK targets, exact column pairs and declaration spans | Truncated DDL is diagnosed. Unverified references cannot establish order |
+| Report dependencies | 25 embedded datasets with XML locations and distinct external reads | Reports have their own graph outside the Explorer |
+
+The scale checks in `tests/scalability.ts` cover two components in each
+schema. The larger schemas each have one cycle group of 498 or 998 tables.
+The separate SQL fixture has N definitions, N links and N + 2 graph nodes.
+It includes a reader hub, a mutual procedure call, a write, an isolated
+view, a temporary table and an external target. The checks visit all
+N − 5 readers once across pages, verify evidence and enforce the 60-object
+and 120-link bounds. The clocks below are advisory.
+
+### Reproduce the measurements
+
+Build with `npm run build` and serve the checkout on loopback. Open
+`/tests/estate-benchmark.html?build=c97e570&size=1000` in the foreground.
+Use a fresh page per size (100, 500, 1000). The page prints JSON with
+the individual observations. Run `node --max-old-space-size=2048 scripts/benchmark.mjs --estate`
+for dependency analysis. To repeat on the previous builds, serve the
+same benchmark page and compiled `dist/tests/impact-scale.js` with their
+runtime files and use the same benchmark script. Set the build label to
+match the checkout.
+
+Measurements used Windows x64 build 26300, Core i7-11800H, 16 GB RAM,
+Chrome 159.0.8154.113, Firefox 157 and Node 25.8.1. Browser timings used
+headless HTTP sessions, light theme, a 1366 × 768 frame and seed 1729.
+Each size has one cold run in a fresh frame or VM followed by 20 warm
+runs. Cold starts with the runtime loaded. Cells give **cold / median /
+p95 in ms**. The median averages warm observations 10 and 11 in sorted
+order and p95 uses observation 19. Local machine load varied between runs.
+
+### ERD interactions
+
+| Browser | Tables / FKs | Overview | Broad search | One hop | Clear stale drawing on edit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chrome | 100 / 200 | 233.5 / 49.8 / 50 | 25.6 / 33.2 / 33.6 | 384.3 / 182.3 / 196.2 | 57.6 / 27.8 / 31.5 |
+| Firefox | 100 / 200 | 116 / 66.5 / 68 | 33 / 67 / 68 | 470 / 384 / 396 | 47 / 40.5 / 59 |
+| Chrome | 500 / 1,500 | 145 / 83.1 / 83.7 | 33.1 / 33.2 / 33.7 | 158.5 / 106.4 / 115.6 | 30.6 / 23 / 29.9 |
+| Firefox | 500 / 1,500 | 139 / 93.5 / 101 | 66 / 66 / 83 | 228 / 197 / 216 | 38 / 31 / 43 |
+| Chrome | 1,000 / 4,000 | 242.9 / 166.5 / 186.3 | 32.9 / 32.9 / 34.9 | 163.3 / 107.8 / 117 | 22.4 / 26.4 / 31.3 |
+| Firefox | 1,000 / 4,000 | 245 / 211 / 234 | 67 / 66 / 84 | 211 / 202.5 / 214 | 39 / 37.5 / 79 |
+
+Timings run from dispatch through two animation frames, an approximation
+of visible feedback. Overview starts at Refresh. Search matches K0 on
+every child table. One hop starts at Enter on dbo.Student and includes
+60 cards and 118 routes. Cancellation measures invalidating an existing
+projection on a large edit. Synchronous parsing cannot be interrupted.
+These measurements meet the proposed 1,000-table targets of 3 s for
+overview and 100 / 250 / 100 ms for search, one hop and edit feedback.
+
+| 1,000 tables | Chrome | Firefox |
+| --- | ---: | ---: |
+| Parse excluding resolution | 75.3 / 54.3 / 60.4 | 90 / 70.5 / 88 |
+| Resolution | 10.3 / 9.9 / 11.3 | 14 / 11.5 / 14 |
+| Model | 7 / 7 / 10.2 | 23 / 8 / 18 |
+| Index | 4.4 / 2 / 2.7 | 6 / 4 / 9 |
+| Grouping | 1.7 / 1.2 / 1.4 | 3 / 1 / 3 |
+| Cycle analysis | 6.4 / 4 / 5.6 | 8 / 4 / 7 |
+| One-hop layout | 3 / 0.6 / 0.7 | 3 / 1 / 2 |
+| One-hop SVG routing estimate | 31.7 / 23.1 / 25.8 | 51 / 41.5 / 46 |
+| No matches | 33.5 / 33.3 / 33.8 | 32 / 33 / 37 |
+| Clear search | 33.1 / 33.2 / 33.4 | 33 / 33 / 34 |
+| Last page | 120.2 / 88.3 / 95.8 | 129 / 144.5 / 180 |
+| Replace with one table | 30.9 / 32.2 / 36.8 | 103 / 49.5 / 74 |
+| Serialize full Mermaid | 71.6 / 71.5 / 75.7 | 121 / 79 / 92 |
+
+The steps overlap. Routing sums time from setting overlay width to the
+last SVG append in each pass. With columns expanded at 100 tables, Firefox
+spent a median 272.5 ms routing versus 41.5 ms in compact mode at 1,000.
+The smaller case exceeded 250 ms for one hop. Profile card geometry
+reads and SVG updates together before changing layout.
+
+At 1,000 tables both browsers had 554 DOM elements in the warm overview
+and 2,166 after one hop. Chrome reported a median 41.5 MiB used JS heap
+after export and no long-task entries for this run. The observer can
+miss work inside frame callbacks. Firefox provided neither metric.
+
+### Earlier builds
+
+The first view changed from a full diagram to a grouped overview.
+The comparison measures time to the first usable view. The two views
+perform different amounts of drawing. Broad search uses the same K0 input.
+
+| Build at 1,000 tables | Chrome first view | Firefox first view | Chrome search p95 | Firefox search p95 |
+| --- | ---: | ---: | ---: | ---: |
+| v3.2.2 | 1935.6 / 1753.8 / 2172.9 | 2662 / 2617.5 / 3183 | 386.9 | 451 |
+| 99f0f7d (before Explorer) | 1680.6 / 1512.6 / 1723.6 | 2830 / 2768.5 / 3527 | 254.7 | 443 |
+| c97e570 | 242.9 / 166.5 / 186.3 | 245 / 211 / 234 | 34.9 | 84 |
+
+### SQL dependencies
+
+Each Node VM analyses one T-SQL script, then builds the Explorer model
+and serializes the complete graph to Mermaid. Analysis includes object
+splitting, SQL analysis, resolution and graph construction. The metrics
+below exclude UI rendering, clipboard and file I/O.
+
+| Definitions | Analysis v3.2.2 | Analysis 99f0f7d | Analysis c97e570 | Full export c97e570 |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 88.4 / 28.5 / 37.2 | 71.4 / 30.6 / 37 | 72.4 / 30.9 / 44.6 | 2.9 / 1 / 1.8 |
+| 750 | 855.5 / 848.6 / 992.9 | 853.7 / 904 / 1100.5 | 856.9 / 842.9 / 990.9 | 8.9 / 7.7 / 18.9 |
+| 2,000 | 6249.2 / 6867.2 / 7978.4 | 6853.8 / 7023.5 / 7845.5 | 6698.4 / 6396.6 / 8137.3 | 21.7 / 20.6 / 582.1 |
+
+At 2,000 definitions the median cost after analysis was 12.1 ms for the
+model, 2.6 ms for indexing, 3.2 ms for grouping, 3.5 ms for call order,
+2.3 ms for adjacency and 3.1 ms for the first page. Large scripts still
+carry a significant pause. Profile how column definitions accumulate
+across units before adding concurrency or caching. The high export p95
+also warrants a repeat with memory tracing before attributing a cause.
+
+### Workflow checks and open questions
+
+Chrome and Firefox exercised both themes over loopback and from an
+extracted runtime ZIP. The Flowchart exercise imported 250 definitions,
+inspected a closed call path, opened SQL and returned, found a late reader,
+checked SVG and draw.io scope and restored an opt-in workspace. ERD
+covered import, Find, layout restore and saved query restore. The runs
+also loaded all four Flowchart samples and both ERD samples. Exploration
+left storage and the page URL unchanged. No external requests were seen.
+
+Layout checks covered 1366 × 768, 1920 × 1080 and 768 × 1024. Keyboard
+checks included a 683 × 384 viewport at device scale 2, equivalent in
+available CSS pixels to 200% zoom at 1366 × 768. Native browser zoom
+remains unverified. The path's **View SQL** button had text contrast of
+12.79:1 in light and 12.34:1 in dark. The focus outline against the
+panel measured 7.59:1 and 6.40:1 respectively.
+
+Before a release decision, have two developers new to Explorer locate
+an object, explain one link using its source and return to their starting
+view. These independent walkthroughs remain pending.
+
 ## Schema comparison
 
 Build and serve the checkout as described below. Open

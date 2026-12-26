@@ -150,6 +150,12 @@ any object in the current input or filtered graph, including later pages.
   still use the full schema. Layout files record positions for visited or
   imported cards. Unvisited cards are arranged when first opened.
 
+The diagram limits apply after SQL analysis. Importing a script with
+thousands of dependent views can still pause the page. If you split it
+into smaller inputs, references to omitted definitions stay unverified.
+See the [Estate Explorer checks and timings](docs/BENCHMARKS.md#database-estate-explorer)
+for tested SQL profiles, workload sizes and browser results.
+
 ### Explore schema DDL
 
 For schema DDL, open `erd.html`, paste or import `CREATE TABLE` / `ALTER TABLE`

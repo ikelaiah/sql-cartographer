@@ -45,6 +45,24 @@ function impactWorkload(size) {
         expected: { direct: direct, downstream: downstream, constraints: constraints, unknown: size === 1000 ? 2 : 1,
             references: references, findings: findings } };
 }
+// A separate dependency graph with one reader hub, a mutual call, an
+// external source, a temporary table and an isolated view.
+function estateWorkload(count) {
+    const seed = 1729;
+    const definitions = [
+        'CREATE VIEW dbo.Root AS SELECT Id FROM dbo.ExternalSource;',
+        'CREATE PROC ops.ApplyChanges AS BEGIN EXEC ops.Validate; UPDATE dbo.Root SET Id=1; END;',
+        'CREATE PROC ops.Validate AS EXEC ops.ApplyChanges;',
+        'CREATE PROC ops.Stage AS SELECT Id FROM #Pending;',
+        'CREATE VIEW archive.Island AS SELECT 1 AS Id;'
+    ];
+    const readers = count - definitions.length;
+    for (let i = 0; i < readers; i++) {
+        const name = 'dbo.Reader' + String((i + seed) % readers).padStart(4, '0');
+        definitions.push('CREATE VIEW ' + name + ' AS SELECT Id FROM dbo.Root;');
+    }
+    return { seed, count, readers, files: [{ name: 'estate.sql', text: definitions.join('\nGO\n') }] };
+}
 // Use the existing workload unchanged. The selected numeric change is
 // separate from the supplied consumer SQL and diagram layout.
 function numericWorkload(schema, api = { compareSchemaColumns, comparisonChanges, comparisonProposal }) {

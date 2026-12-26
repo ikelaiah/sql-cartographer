@@ -57,13 +57,15 @@ try {
   if (missing.length) throw new Error(`package missing: ${missing.join(", ")}`);
   if (names.some((name) => /^(dist\/tests\/|tests\/|src\/|node_modules\/|package(-lock)?\.json$)/.test(name)))
     throw new Error("package contains development files");
-  const smoke = spawnSync(process.execPath, [join(root, "scripts", "file-smoke.mjs")], {
-    encoding: "utf8", windowsHide: true,
-    env: { ...process.env, SQL_CARTOGRAPHER_SMOKE_ROOT: out }
-  });
-  if (smoke.status !== 0) {
-    process.stdout.write(`package: archive structure passed; browser smoke unavailable or failed\n${smoke.stderr || smoke.stdout || ""}`);
-    process.exit(smoke.status || 1);
+  for (const args of [[], ["--erd"]]) {
+    const smoke = spawnSync(process.execPath, [join(root, "scripts", "file-smoke.mjs"), ...args], {
+      encoding: "utf8", windowsHide: true,
+      env: { ...process.env, SQL_CARTOGRAPHER_SMOKE_ROOT: out }
+    });
+    if (smoke.status !== 0) {
+      process.stdout.write(`package: archive structure passed; browser smoke unavailable or failed\n${smoke.stderr || smoke.stdout || ""}`);
+      process.exit(smoke.status || 1);
+    }
   }
   process.stdout.write(`package: archive structure and local-file smoke passed (${archive})\n`);
 } finally {
