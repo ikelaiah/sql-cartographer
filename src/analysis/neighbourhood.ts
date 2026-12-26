@@ -13,21 +13,6 @@ interface EstateCursor {
   page:number;
 }
 interface EstateArc {from:string;to:string;label:string}
-interface EstatePeer {id:string;edge:number;direction:string}
-interface EstateSlice {
-  anchor:string;
-  trailIds:Set<string>;
-  trailEdges:Set<number>;
-  ids:string[];
-  edges:number[];
-  peers:EstatePeer[];
-  pages:number;
-  neighbours:number;
-  links:number;
-  start:number;
-  end:number;
-  scope:string;
-}
 
 function estateCursor(id:string):EstateCursor {
   return {trail:[{id}],position:0,filter:'',page:0};
