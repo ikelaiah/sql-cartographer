@@ -1085,9 +1085,15 @@ function dependencyGraph(objects, opts, diagnostics = []) {
     function target(name, type) {
         const keyName = name.toUpperCase();
         const known = definitions.get(keyName);
-        if ((known === null || known === void 0 ? void 0 : known.length) === 1)
-            return nodes[known[0]].id;
-        if (known) {
+        // A script's display name (even the default "Script"), view or trigger
+        // is not evidence of a callable routine. Preserve the unmatched call
+        // as an external target instead of inventing local recursion.
+        if ((known === null || known === void 0 ? void 0 : known.length) === 1) {
+            const kind = objects[known[0]].kind;
+            if (type !== 'call' || kind === 'PROCEDURE' || kind === 'FUNCTION')
+                return nodes[known[0]].id;
+        }
+        else if (known) {
             if (!ambiguousTargets.has(keyName)) {
                 const candidates = known.map(index => objects[index].file + ' (' + objects[index].id + ')');
                 const message = 'Ambiguous definition of ' + name + ' in ' + candidates.join(', ');

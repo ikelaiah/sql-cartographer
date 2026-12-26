@@ -96,14 +96,15 @@ function dependencyEstate(graph, objects) {
     }
     return { members, links };
 }
+function compareEstateMembers(a, b) {
+    for (const field of ['name', 'kind', 'origin', 'id']) {
+        if (a[field] !== b[field])
+            return a[field] < b[field] ? -1 : 1;
+    }
+    return 0;
+}
 function indexEstate(model) {
-    const members = model.members.slice().sort((a, b) => {
-        for (const field of ['name', 'kind', 'origin', 'id']) {
-            if (a[field] !== b[field])
-                return a[field] < b[field] ? -1 : 1;
-        }
-        return 0;
-    });
+    const members = model.members.slice().sort(compareEstateMembers);
     const byId = new Map(members.map(m => [m.id, m]));
     const incident = new Map(), neighbours = new Map();
     for (const member of members) {
@@ -177,5 +178,120 @@ function indexEstate(model) {
         return { groups: Array.from(groups.values()), membership, bridges };
     }
     return { members, byId, incident, neighbours, confirmed, uncertain, declarations, components, groupBy };
+}
+// Compute on the complete scoped model, before any grouping, search or
+// neighbourhood paging. An unresolved edge cannot close a confirmed path.
+function estateOrder(model, family) {
+    var _a;
+    const members = model.members.slice().sort(compareEstateMembers);
+    const rank = new Map(members.map((member, i) => [member.id, i]));
+    const outgoing = members.map(() => []);
+    const incoming = members.map(() => []);
+    let confirmed = 0, unverified = 0, missingSource = 0;
+    for (const link of model.links) {
+        if (link.role !== family)
+            continue;
+        const from = rank.get(link.from), to = rank.get(link.to);
+        if (link.issue || from === undefined || to === undefined) {
+            unverified++;
+            continue;
+        }
+        outgoing[from].push(link);
+        incoming[to].push(from);
+        confirmed++;
+        if (family === 'calls' ? !((_a = link.uses) === null || _a === void 0 ? void 0 : _a.length) : !link.declarations.length)
+            missingSource++;
+    }
+    for (const edges of outgoing) {
+        edges.sort((a, b) => rank.get(a.to) - rank.get(b.to));
+    }
+    // Iterative Kosaraju. Each frame resumes at its next outgoing edge,
+    // so a long chain never consumes the JavaScript call stack.
+    const seen = new Set(), finished = [];
+    for (let root = 0; root < members.length; root++) {
+        if (seen.has(root))
+            continue;
+        seen.add(root);
+        const stack = [{ node: root, next: 0 }];
+        while (stack.length) {
+            const top = stack[stack.length - 1];
+            const edge = outgoing[top.node][top.next++];
+            if (!edge) {
+                finished.push(top.node);
+                stack.pop();
+                continue;
+            }
+            const node = rank.get(edge.to);
+            if (!seen.has(node)) {
+                seen.add(node);
+                stack.push({ node, next: 0 });
+            }
+        }
+    }
+    const component = new Map();
+    const parts = [];
+    while (finished.length) {
+        const root = finished.pop();
+        if (component.has(root))
+            continue;
+        const part = [], pending = [root];
+        component.set(root, parts.length);
+        while (pending.length) {
+            const node = pending.pop();
+            part.push(node);
+            for (const next of incoming[node]) {
+                if (component.has(next))
+                    continue;
+                component.set(next, parts.length);
+                pending.push(next);
+            }
+        }
+        parts.push(part.sort((a, b) => a - b));
+    }
+    // Find one closed path through the first member. Ignore a trivial loop
+    // in a multi-member component. Keep the actual edges for SQL navigation.
+    function witness(part) {
+        const root = part[0];
+        if (part.length === 1) {
+            const loop = outgoing[root].find(edge => rank.get(edge.to) === root);
+            return loop ? [loop] : [];
+        }
+        const via = new Map(), queue = [root];
+        for (let head = 0; head < queue.length; head++) {
+            const from = queue[head];
+            for (const edge of outgoing[from]) {
+                const to = rank.get(edge.to);
+                if (component.get(to) !== component.get(root) || via.has(to))
+                    continue;
+                if (to === root) {
+                    if (from === root)
+                        continue;
+                    const path = [edge];
+                    for (let at = from; at !== root; at = rank.get(via.get(at).from))
+                        path.push(via.get(at));
+                    return path.reverse();
+                }
+                via.set(to, edge);
+                queue.push(to);
+            }
+        }
+        throw new Error('Missing return path inside a strongly connected component');
+    }
+    // The transpose pass discovers dependants first. Reverse its order so
+    // every edge between groups points to an earlier prerequisite.
+    const position = (node) => parts.length - 1 - component.get(node);
+    const groups = parts.reverse().map((part, i) => {
+        const prerequisites = new Set();
+        for (const node of part) {
+            for (const edge of outgoing[node]) {
+                const target = position(rank.get(edge.to));
+                if (target !== i)
+                    prerequisites.add(target);
+            }
+        }
+        return { members: part.map(node => members[node]), witness: witness(part),
+            prerequisites: [...prerequisites].sort((a, b) => a - b) };
+    });
+    return { groups, confirmed, unverified, missingSource, cycles: groups.filter(g => g.witness.length).length };
 }
 //# sourceMappingURL=estate.js.map

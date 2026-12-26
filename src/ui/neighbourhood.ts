@@ -97,7 +97,10 @@ function createEstateBrowser<Camera>(view:HTMLElement,overview:ReturnType<typeof
     }
     draw(slice,camera);
     if(moveFocus){
-      if(!slice) start.querySelector('select')?.focus();
+      if(!slice){
+        const current=start.querySelector<HTMLElement>('.estate-order-list [aria-current],select');
+        (current||start.querySelector('button'))?.focus();
+      }
       else if(!bar.contains(document.activeElement)||document.activeElement.matches(':disabled')) trail.focus();
     }
   }

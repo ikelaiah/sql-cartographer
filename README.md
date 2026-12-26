@@ -108,6 +108,26 @@ when its source range is available.
 Counts describe the supplied input. A name-only match, missing definition
 or ambiguous target stays unverified and cannot join two components.
 
+#### Inspect cycles and dependency order
+
+Choose **Cycles & order** inside **Estate overview**. ERD follows exact
+foreign keys from child to parent. In **Object dependencies**, Flowchart
+follows calls from caller to callee within the active filters. Only local
+procedures and functions qualify as call targets. Reads, writes, unresolved
+targets and name-only matches cannot close a confirmed cycle. The check
+uses every supplied definition in scope, including objects on other pages.
+
+A cycle group contains members that can all reach one another. A single
+member needs a self-loop to qualify. The closed path shows one example,
+which can cover a subset of the group. **View SQL** selects the declaration
+or calling statement. Use **Esc** or **Back to path** to resume inspection.
+
+Clear **Cycles only** to see all groups, including isolated objects. Each
+group follows its prerequisites. Members of a cycle share a position.
+Missing definitions, dynamic SQL, filters and parser gaps can hide cycles.
+The order describes dependencies and cannot establish a safe migration
+or deployment sequence.
+
 #### Follow neighbours in large diagrams
 
 ERD and Object dependencies start with the grouped overview when the
