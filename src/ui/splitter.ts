@@ -1,4 +1,4 @@
-/* sql-cartographer v2.1.0 — shared resizable pane divider.
+/* Shared workspace navigation and resizable pane divider.
    Works on any page with a `.wrap` grid and a `#splitter` element between the
    two panes. Pointer, double-click reset, and arrow-key resizing; the width is
    session-only and never persisted. */
@@ -7,6 +7,26 @@
   var wrap=document.querySelector('.wrap') as HTMLElement | null;
   var splitter=document.getElementById('splitter');
   if(!wrap||!splitter) return;
+  const editor=wrap.querySelector<HTMLTextAreaElement>('.editor textarea');
+  const diagramTab=wrap.querySelector<HTMLButtonElement>('.output-head [role="tab"]');
+  const header=document.querySelector<HTMLElement>('.top');
+  function reveal(target:HTMLElement):void {
+    const top=header&&getComputedStyle(header).position==='sticky'?header.offsetHeight:0;
+    const pane=target.closest('.pane');
+    target.focus({preventScroll:true});
+    window.scrollBy(0,pane.getBoundingClientRect().top-top);
+  }
+  document.getElementById('go-diagram')?.addEventListener('click',()=>{
+    diagramTab.click();
+    reveal(diagramTab);
+  });
+  document.getElementById('back-sql')?.addEventListener('click',()=>{
+    // Focus can scroll the textarea to the caret even with preventScroll.
+    const {scrollTop,scrollLeft}=editor;
+    reveal(editor);
+    editor.scrollTop=scrollTop;
+    editor.scrollLeft=scrollLeft;
+  });
   var MIN_LEFT=240, MIN_RIGHT=260, SPLITTER=7;
   var dragging=false, startX=0, startLeft=0;
   function leftWidth(): number {
@@ -48,6 +68,8 @@
     else if(event.key==='Home'){ event.preventDefault(); reset(); }
   });
   window.addEventListener('resize',function(){
-    if(wrap.style.getPropertyValue('--pane-left')) setLeft(leftWidth());
+    // A stacked pane spans the page. Retain the last desktop width.
+    const width=wrap.style.getPropertyValue('--pane-left');
+    if(splitter.offsetWidth&&width) setLeft(parseFloat(width));
   });
 })();

@@ -68,6 +68,7 @@
 <main class="wrap">
   <section class="pane">
     <div class="pane-head editor-head"><span class="pane-title">SQL source</span>
+      <button class="btn pane-jump" id="go-diagram" type="button" aria-controls="view-chart">Go to diagram</button>
       <label class="opt object-picker" id="lbl-object" hidden>Object
         <select id="object-select"></select>
       </label>
@@ -92,7 +93,7 @@
     </div>
     <div class="editor">
       <div class="gutter" id="gutter">1</div>
-      <textarea id="sql" spellcheck="false" placeholder="Paste a procedure, function, trigger or script — T-SQL, DB2 SQL PL, PL/pgSQL or SQLite. Or press Load sample."></textarea>
+      <textarea id="sql" aria-label="SQL source" spellcheck="false" placeholder="Paste a procedure, function, trigger or script — T-SQL, DB2 SQL PL, PL/pgSQL or SQLite. Or press Load sample."></textarea>
     </div>
     <div class="large-input-notice" id="large-input-notice" role="status"
          aria-live="polite" hidden></div>
@@ -129,57 +130,23 @@
         <button class="tab" id="tab-chart" role="tab" aria-selected="true" aria-controls="view-chart">Flowchart</button>
         <button class="tab" id="tab-code" role="tab" aria-selected="false" aria-controls="view-code">Mermaid</button>
       </div>
-      <div class="opts">
-        <label class="opt">Scope
-          <select id="opt-scope">
-            <option value="internal">Internal logic</option>
-            <option value="dependencies">Object dependencies</option>
-            <option value="report">Report dependencies</option>
-          </select>
-        </label>
-        <label class="opt">Direction
-          <select id="opt-dir">
-            <option value="TD">Top-down</option>
-            <option value="LR">Left-right</option>
-          </select>
-        </label>
-        <label class="opt">Detail
-          <select id="opt-detail">
-            <option value="summary">Summarised</option>
-            <option value="full">Full statement</option>
-          </select>
-        </label>
-        <label class="opt">View
-          <select id="opt-view">
-            <option value="auto">Auto</option>
-            <option value="flow">Control flow</option>
-            <option value="query">Query structure</option>
-          </select>
-        </label>
-        <button class="btn" id="btn-estate" type="button" aria-haspopup="dialog" hidden disabled>Estate overview</button>
-        <div class="diagram-find" role="search" aria-label="Find in visible graph">
-          <label class="opt">Find
-            <input type="search" id="flow-find" placeholder="step or object" spellcheck="false"
-              aria-controls="flow-find-results" aria-keyshortcuts="Enter Shift+Enter ArrowDown ArrowUp Escape"
-              aria-label="Find in visible graph" autocomplete="off">
-          </label>
-          <span id="flow-find-count" role="status" aria-live="polite"></span>
-          <div class="find-controls" hidden>
-            <button class="btn" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
-            <button class="btn" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
-            <button class="btn" type="button" hidden>Back</button>
-            <button class="btn" type="button" aria-label="Clear Find" title="Clear Find (Escape)">Clear</button>
-          </div>
-          <div class="find-panel" id="flow-find-results" hidden>
-            <strong></strong>
-            <ol aria-label="Search results"></ol>
-          </div>
-        </div>
-      </div>
+      <button class="btn pane-jump" id="back-sql" type="button" aria-controls="sql">Back to SQL</button>
       <div class="command-menus">
         <details class="command-menu" id="view-settings-menu">
           <summary class="btn">View settings</summary>
           <div class="command-menu-panel settings-panel">
+            <label class="opt">Direction
+              <select id="opt-dir">
+                <option value="TD">Top-down</option>
+                <option value="LR">Left-right</option>
+              </select>
+            </label>
+            <label class="opt">Detail
+              <select id="opt-detail">
+                <option value="summary">Summarised</option>
+                <option value="full">Full statement</option>
+              </select>
+            </label>
             <label class="opt" id="lbl-group"><input type="checkbox" id="opt-group" checked> Group straight runs</label>
             <label class="opt" id="lbl-number"><input type="checkbox" id="opt-number"> Number the steps</label>
             <label class="opt" id="lbl-fanin"><input type="checkbox" id="opt-fanin"> Error path per step</label>
@@ -289,6 +256,41 @@
             <button class="menu-action" id="btn-report-filter-reset">Reset filters</button>
           </div>
         </details>
+      </div>
+      <div class="opts">
+        <div class="diagram-find" role="search" aria-label="Find in visible graph">
+          <label class="opt">Find
+            <input type="search" id="flow-find" placeholder="step or object" spellcheck="false"
+              aria-controls="flow-find-results" aria-keyshortcuts="Enter Shift+Enter ArrowDown ArrowUp Escape"
+              aria-label="Find in visible graph" autocomplete="off">
+          </label>
+          <span id="flow-find-count" role="status" aria-live="polite"></span>
+          <div class="find-controls" hidden>
+            <button class="btn" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+            <button class="btn" type="button" aria-label="Next match" title="Next match (Enter)">↓</button>
+            <button class="btn" type="button" hidden>Back</button>
+            <button class="btn" type="button" aria-label="Clear Find" title="Clear Find (Escape)">Clear</button>
+          </div>
+          <div class="find-panel" id="flow-find-results" hidden>
+            <strong></strong>
+            <ol aria-label="Search results"></ol>
+          </div>
+        </div>
+        <label class="opt">Scope
+          <select id="opt-scope">
+            <option value="internal">Internal logic</option>
+            <option value="dependencies">Object dependencies</option>
+            <option value="report">Report dependencies</option>
+          </select>
+        </label>
+        <label class="opt">View
+          <select id="opt-view">
+            <option value="auto">Auto</option>
+            <option value="flow">Control flow</option>
+            <option value="query">Query structure</option>
+          </select>
+        </label>
+        <button class="btn" id="btn-estate" type="button" aria-haspopup="dialog" hidden disabled>Estate overview</button>
       </div>
     </div>
     <div class="msg" id="msg"></div>

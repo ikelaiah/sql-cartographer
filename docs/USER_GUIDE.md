@@ -33,14 +33,26 @@ SSRS/RDL report definition and renders an explorable diagram.
 2. Open `index.html` in a current Chromium, Firefox, or Edge browser. The
    runtime does not require a server or a database connection.
 3. Paste SQL, choose **Auto** or a dialect, and select **Refresh**.
-4. Use the **Object**, **Scope**, and **Direction** controls to focus the
-   diagram. The source and diagnostics panels remain the authority for review.
+4. Choose **Object** and **Scope** to focus the diagram. Open **View settings**
+   for **Direction** and **Detail**. Check the source and diagnostics before
+   relying on a relationship.
 
 For a repeatable local server, run `python -m http.server 8000` in the runtime
 directory and open `http://127.0.0.1:8000/`.
 
 Choose **Guided lessons** for a short task with inspection steps. **Load sample**
 keeps the larger representative dialect examples for broader exploration.
+
+### Move between source and diagram
+
+On wide screens, drag the divider or focus it and press the left and right
+arrow keys. Press Home to reset the split. When the panes stack, the editor
+scrolls independently. **Go to diagram** opens the visual tab, even from
+Mermaid. **Back to SQL** returns focus to the editor with the current
+selection and scroll position.
+
+On both pages **Find** starts the row below the diagram commands. In ERD,
+open **Layout** for **Compact boxes**, direction and spacing.
 
 ### Choose a theme
 

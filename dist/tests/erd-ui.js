@@ -1760,6 +1760,20 @@
             record('a name-only return edge cannot close a confirmed cycle', get('estate-dialog').textContent.includes('No confirmed cycles') &&
                 get('estate-dialog').textContent.includes('1 unverified link excluded') && !d.querySelector('.estate-path article'));
             get('estate-dialog').close();
+            frame.style.width = '390px';
+            editor.value = '-- row\n'.repeat(500) + 'CREATE TABLE dbo.T (id INT);';
+            editor.dispatchEvent(new Event('input'));
+            const createStart = editor.value.indexOf('CREATE');
+            editor.setSelectionRange(createStart, createStart + 6);
+            editor.scrollTop = editor.scrollHeight;
+            const stackedScroll = editor.scrollTop;
+            get('tab-erd-mermaid').click();
+            get('go-diagram').click();
+            record('stacked diagram opens with Find and compact layout settings available', d.activeElement === get('tab-erd-diagram') && get('view-erd-diagram').classList.contains('active') &&
+                get('erd-find').offsetWidth > 0 && get('erd-layout-menu').contains(get('erd-compact')));
+            get('back-sql').click();
+            record('long DDL stays bounded and retains its selected text on return', d.activeElement === editor && stackedScroll > 0 && editor.scrollTop === stackedScroll &&
+                editor.clientHeight <= 440 && editor.value.slice(editor.selectionStart, editor.selectionEnd) === 'CREATE');
             finish();
         })().catch(function (err) {
             record('suite completed without exceptions', false, String(err && err.stack || err));

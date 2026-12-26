@@ -130,6 +130,7 @@ function diagnosticSelectSource(sql: HTMLTextAreaElement, gutter: HTMLElement | 
   sql.focus();
   sql.setSelectionRange(start,end);
   var line=sql.value.slice(0,start).split('\n').length-1;
-  sql.scrollTop=Math.max(0,line*20-80);
+  const lineHeight=parseFloat(getComputedStyle(sql).lineHeight);
+  sql.scrollTop=Math.max(0,(line-4)*lineHeight);
   if(gutter) gutter.scrollTop=sql.scrollTop;
 }
